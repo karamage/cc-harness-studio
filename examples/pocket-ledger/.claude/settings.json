@@ -1,0 +1,11 @@
+{
+  "permissions": { "deny": ["Read(./.env)"] },
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "pnpm eslint --fix $CLAUDE_FILE_PATHS" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "pnpm test --silent" }] }
+    ]
+  }
+}
