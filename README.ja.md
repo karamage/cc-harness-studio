@@ -103,7 +103,7 @@ AI の機能はすべて手元の `claude -p` を使います。API キーは要
 ## インストール
 
 ```bash
-git clone <this repository>
+git clone https://github.com/karamage/cc-harness-code.git
 cd cc-harness-code
 scripts/bundle.sh          # target/CC Harness Code.app（アドホック署名）
 ```
