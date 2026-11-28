@@ -110,7 +110,7 @@ p code, li code, dd code {
   position: relative;
   min-height: 92svh;
   display: flex; flex-direction: column; justify-content: space-between;
-  padding: calc(var(--nav) + clamp(32px, 7vh, 84px)) var(--edge) clamp(32px, 5vh, 52px);
+  padding: calc(var(--nav) + clamp(18px, 3vh, 36px)) var(--edge) clamp(32px, 5vh, 52px);
   overflow: hidden;
   isolation: isolate;
   background:
@@ -231,13 +231,11 @@ h2 {
 .intro { max-width: 44em; color: var(--mist); margin-top: 18px; font-size: 1.0625rem; line-height: 1.65; }
 h3 { font-size: 1.0625rem; font-weight: 600; margin: 0; }
 
-/* --- Eyecatch Showcase --- */
-.eyecatch-sec {
-  padding: clamp(16px, 3vh, 36px) var(--edge) clamp(24px, 4vh, 48px);
-}
+/* --- Eyecatch Hero Frame --- */
 .eyecatch-frame {
+  width: 100%;
   max-width: 1120px;
-  margin: 0 auto;
+  margin: 0 auto clamp(36px, 6vh, 64px);
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--hair-2), 0 36px 100px -28px rgb(0 0 0 / 0.85);
