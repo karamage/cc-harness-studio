@@ -85,15 +85,15 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        None => run_desktop(resolve_initial_repo(cli.repo)),
-        Some(Commands::Desktop { path }) => run_desktop(resolve_initial_repo(path.or(cli.repo))),
+        None => run_desktop(resolve_initial_repo(cli.repo, true)),
+        Some(Commands::Desktop { path }) => run_desktop(resolve_initial_repo(path.or(cli.repo), true)),
         Some(Commands::Studio { path, port, open }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo));
+            let repo = resolve_initial_repo(path.or(cli.repo), true);
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(run_studio_server(repo, port, open))
         }
         Some(Commands::Check { path, json }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo));
+            let repo = resolve_initial_repo(path.or(cli.repo), false);
             run_cli_check(repo, json)
         }
         Some(Commands::Compile {
@@ -101,7 +101,7 @@ fn main() -> Result<()> {
             workflow,
             write,
         }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo));
+            let repo = resolve_initial_repo(path.or(cli.repo), false);
             run_cli_compile(repo, workflow, write)
         }
         Some(Commands::Run {
@@ -109,49 +109,53 @@ fn main() -> Result<()> {
             workflow,
             execute_gates,
         }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo));
+            let repo = resolve_initial_repo(path.or(cli.repo), false);
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(run_cli_workflow(repo, workflow, execute_gates))
         }
     }
 }
 
-fn resolve_initial_repo(explicit: Option<PathBuf>) -> PathBuf {
+/// 初期リポジトリを決定する。
+/// 優先順位: 明示パス → カレントディレクトリ（ハーネス資産あり）→ 前回開いていたフォルダ（GUI のみ）→ サンプル → カレントディレクトリ。
+fn resolve_initial_repo(explicit: Option<PathBuf>, restore_last: bool) -> PathBuf {
     if let Some(p) = explicit {
         if p.is_dir() {
             return p.canonicalize().unwrap_or(p);
         }
     }
-    if let Some(sample) = server::find_sample_repo() {
-        // カレントディレクトリに .harness / .claude / AGENTS.md がなければサンプルを優先
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        if cwd.join("AGENTS.md").exists() || cwd.join(".claude").exists() || cwd.join(".harness").exists() {
-            return cwd;
-        }
-        return sample;
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if cwd.join("AGENTS.md").exists() || cwd.join(".claude").exists() || cwd.join(".harness").exists() {
+        return cwd;
     }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    if restore_last {
+        if let Some(last) = state::last_opened_repo() {
+            return last;
+        }
+    }
+    server::find_sample_repo().unwrap_or(cwd)
 }
 
 fn run_desktop(repo: PathBuf) -> Result<()> {
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async move {
             let state = state::StudioState::new(repo);
-            let app = server::build_router(state);
+            let app = server::build_router(state.clone());
             let listener = TcpListener::bind("127.0.0.1:0")
                 .await
                 .expect("bind loopback");
             let addr = listener.local_addr().expect("local addr");
             let url = format!("http://127.0.0.1:{}", addr.port());
-            let _ = tx.send(url);
+            // ネイティブメニューから状態を操作できるよう、ランタイムハンドルと状態も渡す
+            let _ = tx.send((url, tokio::runtime::Handle::current(), state));
             let _ = axum::serve(listener, app).await;
         });
     });
 
-    let url = rx.recv()?;
-    desktop::launch_desktop_window(&url)
+    let (url, handle, state) = rx.recv()?;
+    desktop::launch_desktop_window(&url, handle, state)
 }
 
 async fn run_studio_server(repo: PathBuf, port: u16, open_browser: bool) -> Result<()> {

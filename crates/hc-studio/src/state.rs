@@ -12,8 +12,56 @@ use tokio::sync::{RwLock, broadcast};
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum WsEvent {
     GraphChanged { repo_root: String },
+    /// 開いているリポジトリ自体が切り替わった（UI 選択状態のリセット・ネイティブメニュー更新用）
+    RepoChanged { repo_root: String },
     Trace(TraceEvent),
     RunFinished { run_id: String, status: String },
+}
+
+const MAX_RECENT: usize = 8;
+
+/// 最近開いたフォルダの保存先（macOS: `~/Library/Application Support/CC Harness Studio/recent.json`）。
+/// テストや一時利用では `HC_STUDIO_CONFIG_DIR` で上書きできる。
+fn recent_store_path() -> Option<PathBuf> {
+    let base = match std::env::var_os("HC_STUDIO_CONFIG_DIR") {
+        Some(dir) => PathBuf::from(dir),
+        None => dirs::config_dir()?.join("CC Harness Studio"),
+    };
+    Some(base.join("recent.json"))
+}
+
+/// 保存済みの「最近開いたフォルダ」を読み込む。存在しなくなったフォルダは除外する。
+pub fn load_recent_repos() -> Vec<String> {
+    let Some(path) = recent_store_path() else {
+        return Vec::new();
+    };
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let list: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
+    list.into_iter()
+        .filter(|p| Path::new(p).is_dir())
+        .take(MAX_RECENT)
+        .collect()
+}
+
+/// 前回最後に開いていたフォルダ（存在するもののみ）。
+pub fn last_opened_repo() -> Option<PathBuf> {
+    load_recent_repos().into_iter().next().map(PathBuf::from)
+}
+
+fn save_recent_repos(list: &[String]) {
+    let Some(path) = recent_store_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(list) {
+        if let Err(e) = std::fs::write(&path, json) {
+            tracing::warn!("最近開いたフォルダの保存に失敗: {e}");
+        }
+    }
 }
 
 pub struct StudioState {
@@ -39,7 +87,13 @@ impl StudioState {
             }
         });
 
-        let recent = vec![initial_repo.to_string_lossy().to_string()];
+        // 前回までの「最近開いたフォルダ」を復元し、初期リポジトリを先頭へ積む
+        let mut recent = load_recent_repos();
+        let initial_str = initial_repo.to_string_lossy().to_string();
+        recent.retain(|x| x != &initial_str);
+        recent.insert(0, initial_str);
+        recent.truncate(MAX_RECENT);
+        save_recent_repos(&recent);
         let state = Arc::new(Self {
             repo_root: RwLock::new(initial_repo.clone()),
             recent_repos: RwLock::new(recent),
@@ -69,13 +123,24 @@ impl StudioState {
             let s = canonical.to_string_lossy().to_string();
             rec.retain(|x| x != &s);
             rec.insert(0, s);
-            rec.truncate(8);
+            rec.truncate(MAX_RECENT);
+            save_recent_repos(&rec);
         }
         let _ = self.attach_watcher(&canonical).await;
-        let _ = self.ws_tx.send(WsEvent::GraphChanged {
-            repo_root: canonical.to_string_lossy().to_string(),
+        let repo_root = canonical.to_string_lossy().to_string();
+        let _ = self.ws_tx.send(WsEvent::RepoChanged {
+            repo_root: repo_root.clone(),
         });
+        let _ = self.ws_tx.send(WsEvent::GraphChanged { repo_root });
         Ok(canonical)
+    }
+
+    /// 「最近開いたフォルダ」を現在のフォルダだけに戻す。
+    pub async fn clear_recent_repos(&self) {
+        let current = self.repo_root.read().await.to_string_lossy().to_string();
+        let mut rec = self.recent_repos.write().await;
+        *rec = vec![current];
+        save_recent_repos(&rec);
     }
 
     pub async fn record_run(&self, run: ExecutionRun) {
@@ -112,5 +177,24 @@ impl StudioState {
         let mut lock = self.watcher.write().await;
         *lock = Some(watcher);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_repos_round_trip_and_skip_missing_dirs() {
+        let cfg = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        // このテストだけが HC_STUDIO_CONFIG_DIR を触るため、環境変数の競合は起きない
+        unsafe { std::env::set_var("HC_STUDIO_CONFIG_DIR", cfg.path()) };
+
+        let existing = repo.path().to_string_lossy().to_string();
+        save_recent_repos(&[existing.clone(), "/nonexistent/hc-studio-test".into()]);
+
+        assert_eq!(load_recent_repos(), vec![existing.clone()]);
+        assert_eq!(last_opened_repo(), Some(PathBuf::from(existing)));
     }
 }

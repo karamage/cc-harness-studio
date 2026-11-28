@@ -21,6 +21,7 @@ tracing-subscriber.workspace = true
 tao.workspace = true
 wry.workspace = true
 rfd.workspace = true
+muda.workspace = true
 open.workspace = true
 futures-util.workspace = true
 chrono.workspace = true

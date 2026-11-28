@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
-  FolderOpen,
   GitBranch,
   Globe,
   Layers,
@@ -33,6 +32,7 @@ import { ExecutionLabView } from './views/ExecutionLabView';
 import { NodeInspector } from './components/NodeInspector';
 import { DiffDrawer } from './components/DiffDrawer';
 import { CommandPalette } from './components/CommandPalette';
+import { RepoSwitcher, isDesktopHost } from './components/RepoSwitcher';
 
 const NAV_ITEMS: Array<{
   id: StudioView;
@@ -55,6 +55,7 @@ export default function App() {
   const [runs, setRuns] = useState<ExecutionRun[]>([]);
   const [aiPreflight, setAiPreflight] = useState<AiPreflightStatus | null>(null);
   const [sampleRepo, setSampleRepo] = useState<string | null>(null);
+  const [recentRepos, setRecentRepos] = useState<string[]>([]);
 
   const [view, setView] = useState<StudioView>(() => {
     const p = new URLSearchParams(window.location.search).get('view');
@@ -96,6 +97,7 @@ export default function App() {
       setSnapshots(snaps);
       setRuns(r);
       setSampleRepo(proj.sample_repo);
+      setRecentRepos(proj.recent);
     } catch (e) {
       notify('err', String(e));
     }
@@ -106,6 +108,16 @@ export default function App() {
     void api.getWorkflowTemplates().then(setTemplates).catch(() => {});
     void api.getAiPreflight().then(setAiPreflight).catch(() => {});
   }, [refreshAll, locale]);
+
+  // ネイティブメニュー等でリポジトリが切り替わったときに全体を再取得する（WS ハンドラから最新の関数を呼ぶため ref 経由）
+  const onRepoChangedRef = useRef<() => void>(() => {});
+  onRepoChangedRef.current = () => {
+    setSelectedNodeId(null);
+    setFocusWorkflow(null);
+    setFocusContextId(null);
+    setPendingPlan(null);
+    void refreshAll();
+  };
 
   // WebSocket ライブ接続（ファイル監視同期＆リアルタイム実行トレース）
   useEffect(() => {
@@ -119,7 +131,9 @@ export default function App() {
       ws.onmessage = (msg) => {
         try {
           const parsed = JSON.parse(msg.data);
-          if (parsed.type === 'graph_changed') {
+          if (parsed.type === 'repo_changed') {
+            onRepoChangedRef.current();
+          } else if (parsed.type === 'graph_changed') {
             void api.getGraph().then(setGraph).catch(() => {});
           } else if (parsed.type === 'trace') {
             setTraceEvents((prev) => [parsed.payload as TraceEvent, ...prev].slice(0, 200));
@@ -190,7 +204,6 @@ export default function App() {
     try {
       const g = await api.openProject({ pick_dialog: true });
       setGraph(g);
-      setSelectedNodeId(null);
       notify('ok', t('toast.repoOpened', { name: g.repo_name }));
     } catch (e) {
       const msg = String(e);
@@ -200,17 +213,35 @@ export default function App() {
     }
   };
 
-  const handleOpenSample = async () => {
-    if (!sampleRepo) return;
+  const handleOpenPath = async (path: string) => {
     try {
-      const g = await api.openProject({ path: sampleRepo });
+      const g = await api.openProject({ path });
       setGraph(g);
-      setSelectedNodeId(null);
-      notify('ok', t('toast.sampleOpened', { name: g.repo_name }));
+      notify(
+        'ok',
+        path === sampleRepo
+          ? t('toast.sampleOpened', { name: g.repo_name })
+          : t('toast.repoOpened', { name: g.repo_name }),
+      );
     } catch (e) {
       notify('err', String(e));
     }
   };
+
+  // ブラウザ版のみ ⌘O / Ctrl+O でフォルダ選択（デスクトップ版はネイティブメニューが処理する）
+  const openDialogRef = useRef(handleOpenRepoDialog);
+  openDialogRef.current = handleOpenRepoDialog;
+  useEffect(() => {
+    if (isDesktopHost) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        void openDialogRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const budgetPct = graph
     ? Math.min(100, Math.round((graph.always_on_tokens / Math.max(1, graph.token_budget)) * 100))
@@ -233,14 +264,14 @@ export default function App() {
             </span>
           </div>
 
-          <button
-            onClick={handleOpenRepoDialog}
-            className="px-2.5 py-1 rounded-md bg-[#131927] hover:bg-[#1c2539] border border-[#222d44] text-xs font-medium text-slate-100 flex items-center gap-1.5 max-w-[230px]"
-            title={graph?.repo_root || t('header.openRepo')}
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="truncate">{graph?.repo_name || t('header.loading')}</span>
-          </button>
+          <RepoSwitcher
+            repoName={graph?.repo_name ?? null}
+            repoRoot={graph?.repo_root ?? null}
+            recent={recentRepos}
+            sampleRepo={sampleRepo}
+            onPickFolder={() => void handleOpenRepoDialog()}
+            onOpenPath={(p) => void handleOpenPath(p)}
+          />
 
           {graph?.git_branch && (
             <span className="px-2 py-0.5 rounded bg-[#141b2a] border border-[#212b40] text-[11px] font-mono text-slate-300 flex items-center gap-1 shrink-0">
@@ -249,14 +280,6 @@ export default function App() {
             </span>
           )}
 
-          {sampleRepo && graph && graph.repo_root !== sampleRepo && (
-            <button
-              onClick={handleOpenSample}
-              className="px-2 py-0.5 rounded text-[11px] text-sky-300 hover:bg-sky-500/15"
-            >
-              {t('header.openSample')}
-            </button>
-          )}
         </div>
 
         {/* 中央: 常時コンテキスト予算ゲージ */}
