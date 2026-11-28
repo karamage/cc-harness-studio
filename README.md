@@ -153,6 +153,20 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 
 ## 🚀 Installation
 
+### Download (macOS, Apple Silicon)
+
+Grab the latest build from **[GitHub Releases](https://github.com/karamage/cc-harness-studio/releases/latest)**:
+
+| File | Contents |
+|---|---|
+| `CC-Harness-Studio-<ver>-macos-arm64.dmg` | Native `.app` (drag into Applications) |
+| `CC-Harness-Studio-<ver>-macos-arm64.zip` | Same `.app`, zipped |
+| `cc-harness-studio-<ver>-macos-arm64.tar.gz` | Standalone CLI binary (`studio` / `check` / `compile` / `run`) |
+
+> [!IMPORTANT]
+> Release builds are ad-hoc signed and not notarized. On first launch, right-click the app → **Open**, or run:
+> `xattr -dr com.apple.quarantine "/Applications/CC Harness Studio.app"`
+
 ### Prerequisites
 
 - **macOS 13+** (Apple Silicon or Intel) for the native `.app` bundle

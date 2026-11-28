@@ -153,6 +153,20 @@
 
 ## 🚀 インストール
 
+### ダウンロード（macOS / Apple Silicon）
+
+最新版は **[GitHub Releases](https://github.com/karamage/cc-harness-studio/releases/latest)** から入手できます。
+
+| ファイル | 内容 |
+|---|---|
+| `CC-Harness-Studio-<ver>-macos-arm64.dmg` | ネイティブ `.app`（Applications へドラッグ） |
+| `CC-Harness-Studio-<ver>-macos-arm64.zip` | 同じ `.app` の zip 版 |
+| `cc-harness-studio-<ver>-macos-arm64.tar.gz` | 単体 CLI バイナリ（`studio` / `check` / `compile` / `run`） |
+
+> [!IMPORTANT]
+> リリースビルドはアドホック署名のみで公証（notarization）されていません。初回起動時はアプリを右クリック →「開く」を選ぶか、次を実行してください。
+> `xattr -dr com.apple.quarantine "/Applications/CC Harness Studio.app"`
+
 ### 必要なもの
 
 - **macOS 13 以降**（Apple Silicon / Intel）
