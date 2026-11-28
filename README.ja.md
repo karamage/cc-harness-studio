@@ -1,35 +1,349 @@
-# CC Harness Studio
+<div align="center">
+  <img src="crates/hc-studio/assets/AppIcon.png" alt="CC Harness Studio のロゴ" width="120" height="120">
 
-**AIを自律的に動かすための統合ハーネス設計・配線・検証スタジオ**
+  <h1>CC Harness Studio</h1>
 
-リポジトリ内に散在するコンテキスト文書・スキル＋同梱スクリプト・サブエージェント・コマンド・Hooks・MCP・自律ワークフロー（`AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.mcp.json`, `.harness/**`）を単一の **Unified Harness Graph IR** として解析し、設計・配線・シミュレーション・コンパイル・決定論的検証を1つのスタジオで完結させます。
+  <p>
+    <strong>散らばった <code>AGENTS.md</code> やスキル、壊れやすいフックの手書きに疲れていませんか？</strong>
+  </p>
+  <p>
+    AIを自律的に動かすための統合ハーネス設計・配線・シミュレーション・検証スタジオを作りました。
+  </p>
+  <p>
+    リポジトリ内の Markdown・JSON・スクリプト群を単一の <strong>Unified Harness Graph IR</strong> として読み解き、全体配線・コンテキスト予算シミュレーション・自律ループのコンパイル・決定論的フックのテスト実行を 1 画面で完結させます。
+  </p>
 
-## 5つのスタジオワークスペース
+  <p>
+    <a href="#-機能"><img src="https://img.shields.io/badge/Features-✨-blue?style=for-the-badge" alt="機能"></a>
+    <a href="#-インストール"><img src="https://img.shields.io/badge/Install-🚀-green?style=for-the-badge" alt="インストール"></a>
+    <a href="#-使い方"><img src="https://img.shields.io/badge/Usage-📖-purple?style=for-the-badge" alt="使い方"></a>
+    <a href="#-開発"><img src="https://img.shields.io/badge/Develop-🛠-orange?style=for-the-badge" alt="開発"></a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13 以降">
+    <img src="https://img.shields.io/badge/Rust-Edition_2024-DEA584?logo=rust&logoColor=black" alt="Rust">
+    <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
+    <img src="https://img.shields.io/badge/XYFlow-v12-FF0072" alt="XYFlow v12">
+    <img src="https://img.shields.io/badge/Claude_Code-optional-555555" alt="Claude Code は任意">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
+  </p>
 
-1. **Topology Canvas（全体配線図）**: 5スイムレーン（Context / Entrypoints / Agents & Loops / Skill Bundles / Guardrails & MCP）での俯瞰・ドラッグによる直接配線（`@import` / Skill付与 / MCP許可）・診断オーバーレイ。
-2. **Loop & Workflow Studio（自律ループ設計＆コンパイラ）**: ファーストクラスの `Loop Frame`（最大反復回数・終了条件・コンテキスト隔離・進捗台帳・HumanGate）を持つビジュアル設計器、4種の組み込みテンプレート、実行可能な `/run-<name>` コマンド＋検証ゲートスクリプトへの**ワンクリックコンパイル**。
-3. **Context & Bundle Workbench**: 対象パス＋タスク入力による**コンテキスト積層シミュレータ＆Token Budget Waterfall**、`AGENTS.md`/`CLAUDE.md` 重複の `@AGENTS.md` 統合リファクタ、`SKILL.md`＋`scripts/`＋`references/` 一体型 CodeMirror 6 エディタ、**Subagent 権限マトリクス**。
-4. **Guardrails & Hook Pipeline**: 6段階ライフサイクル（`SessionStart`〜`Stop`）の視覚編集、模擬イベントJSONによる**フック・テストベンチ**（`exit 0` / `exit 2` 判定）、自然言語の禁止・必須ルールを決定論的フックスクリプトへ変換する **Soft-to-Hard Rule Compiler**。
-5. **Execution Lab & Diagnostics**: Blocker / Warning / Optimization のアクション直結診断＋Quick Fix、リアルタイムストリーム実行トレース、読み取り専用隔離（`LOCKDOWN_SETTINGS`）の `claude -p --output-format stream-json` 共同設計、複数ファイル横断 Hunk Diff レビュー＆自動スナップショット1クリック復元。
+  <p><a href="README.md">English README</a> · <a href="PLAN.md">ゼロベース設計仕様書</a></p>
 
-## 使い方
+  <p>⭐ <strong>自律AIハーネス構築の手間が減ったら、スターを付けてもらえると他の開発者にも届きやすくなります。</strong><br>
+  プロダクトのアーリーアクセスは X の <a href="https://x.com/kara_mage">@kara_mage</a> で案内しています。</p>
+</div>
+
+<p align="center">
+  <img src="docs/images/topology.png" alt="CC Harness Studio の System Topology Canvas: 5スイムレーン全体配線図とリアルタイム診断" width="880">
+  <br>
+  <sub>System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多の即時診断を行う（サンプル: <code>examples/pocket-ledger</code>）</sub>
+</p>
+
+> [!TIP]
+> CC Harness Studio は専用データベースや Claude の認証情報を保存しません。すべての設計結果は標準の Git 管理ファイル（`AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.mcp.json`, `.harness/**`）へクリーンに書き戻されます。静的診断・コンテキストシミュレーション・フックテストベンチ・ワークフローコンパイルは 100% ローカルで完結し、`claude` CLI は AI 監査／共同設計ラボを実行するときだけ使います。
+
+> [!NOTE]
+> このプロジェクトは個人開発者による独立したプロジェクトで、Anthropic とは関係がなく、Anthropic の承認や支援も受けていません。Claude は Anthropic, PBC の商標です。
+
+## 🌟 概要
+
+自律的に動く AI 開発システムを構築するとは、長大な 1 枚の Markdown を書くことではありません。**「文脈（Context Hierarchy）」「能力バンドル（Skill + Script + MCP）」「役割分離されたサブエージェント（Subagents）」「反復上限と終了条件を持つ自律ループ（Loop Graphs）」「決定論的ガードレール（Hooks & Permissions）」**という 5 つの歯車を噛み合わせ、暴走せずゴールまで自走する制御系（Harness）を組むことです。
+
+**CC Harness Studio** は、リポジトリに散在するハーネス資産を単一の **Unified Harness Graph IR**（`hc-core`）として解析し、約 6.7 MB の軽量 macOS ネイティブ `.app`・ローカル Web スタジオ・CI 用ヘッドレス CLI の 3 形態で、設計・配線・シミュレーション・コンパイル・決定論的検証までを一気通貫に支えます。
+
+## 🆚 ほかの方法との違い
+
+| | CC Harness Studio | Markdown / JSON の手書き | クラウド型エージェントビルダー（Dify 等） |
+|---|---|---|---|
+| データの正本 | リポジトリ内の標準ファイル（Git 管理・ロックインゼロ） | 標準ファイルだが複数フォルダに散在 | ベンダー独自 DB / 独自 YAML |
+| 全体像と配線 | 5 スイムレーンの Topology Canvas で直接配線＆リアルタイム診断 | 頭の中で管理。リンク切れ `@import` や孤立スキルに気づきにくい | ビジュアル図はあるが Claude Code / Codex 実環境と分断 |
+| 自然言語ルールとフック | **Soft-to-Hard 変換**＋模擬イベント **Hook テストベンチ**（`exit 0` / `2`） | `$CLAUDE_FILE_PATHS` 誤記などの壊れたフックに気づけない | Claude Code のライフサイクルフック検証なし |
+| コンテキスト消費の可視化 | 対象ファイル別の **Context Stack Simulator**＆トークン内訳バー | 何が何トークン読み込まれるか見えない | 単発プロンプト管理のみ |
+| 変更の安全性 | **Scoped Harness Sandbox**＋横断 Hunk Diff＋1 クリック復元 | 直接上書きで JSON / シェル構文を壊しやすい | リモート保存 |
+
+<sub>右 2 列は一般的な構成です。環境や製品によって異なります。</sub>
+
+## 📋 目次
+
+- [🌟 概要](#-概要)
+- [🆚 ほかの方法との違い](#-ほかの方法との違い)
+- [✨ 機能](#-機能)
+  - [1. System Topology Canvas（全体配線図）](#1-system-topology-canvas全体配線図)
+  - [2. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）](#2-autonomous-loop--workflow-studio自律ループ設計コンパイラ)
+  - [3. Context & Bundle Workbench（文脈階層＆バンドル統合編集）](#3-context--bundle-workbench文脈階層バンドル統合編集)
+  - [4. Guardrails & Hook Pipeline（決定論的フック・安全境界）](#4-guardrails--hook-pipeline決定論的フック安全境界)
+  - [5. Execution Lab & Diagnostics（診断・ライブ実行ラボ）](#5-execution-lab--diagnostics診断ライブ実行ラボ)
+  - [6. 横断 Diff レビュー・スナップショット・3 つの実行形態](#6-横断-diff-レビュースナップショット3-つの実行形態)
+- [🚀 インストール](#-インストール)
+- [📖 使い方](#-使い方)
+  - [スタジオでの作業フロー](#スタジオでの作業フロー)
+  - [ヘッドレス CLI（CI・自動化向け）](#ヘッドレス-clici自動化向け)
+  - [対応するハーネス資産](#対応するハーネス資産)
+  - [組み込み自律ループテンプレート](#組み込み自律ループテンプレート)
+  - [診断の重大度](#診断の重大度)
+- [🏗 仕組み](#-仕組み)
+- [🔒 セキュリティ](#-セキュリティ)
+- [🛠 開発](#-開発)
+- [🤝 コントリビュート](#-コントリビュート)
+- [📄 ライセンス](#-ライセンス)
+- [🙏 謝辞](#-謝辞)
+
+## ✨ 機能
+
+### 1. System Topology Canvas（全体配線図）
+- **5 つの論理スイムレーン**: `Context Hierarchy` → `Entrypoints (Commands)` → `Agents & Loops` → `Skill Bundles` → `Guardrails & MCP` で自動整列。自由なパン・ズーム・ミニマップ・問題ノードのみのフィルタに対応します。
+- **ドラッグによる直接配線**: `Context → Context` を繋げば `@path` インポートを挿入、`Agent → Skill` でスキル参照を追記、`Agent → MCP` で `mcp__<name>__*` 権限を付与、`Command → Workflow/Agent/Skill` で起動経路を結線します。
+- **リアルタイム診断オーバーレイ**: リンク切れ `@import`、孤立スキル、ツール無制限継承エージェント、環境変数誤記フックをキャンバス上のバッジとエッジ色で即座に識別できます。
+- **クイック作成（`Cmd+K`）**: テンプレート付きで新規 Skill Bundle（`SKILL.md`＋`scripts/`＋`references/`）・Subagent・Loop Graph・Guardrail Hook・Rule・Command・MCP をその場で生成します。
+
+### 2. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）
+- **「死んだ図」ではない実行可能なループグラフ**: `Trigger`, `ContextPrime`, `ActionStep`, `SkillInvoke`, `AgentDelegate`, `ScriptGate`, `CriticGate`, `HumanGate`, `End` の各ノードと、アニメーション付きフィードバック辺をビジュアルに組み立てられます。
+- **ファーストクラスの `LoopFrame` 制御契約**: 最大反復回数（`max_iterations`）、終了条件（`exit_condition`）、コンテキスト汚染防止策（`fresh_subagent` / `progress_ledger` / `shared_window`）、進捗台帳ファイル（`progress_file`）、上限到達時のエスカレーション先をフォームで定義できます。
+- **プロジェクトスクリプト自動検出**: `package.json` や `Cargo.toml` のテスト・Lint・マイグレーションコマンドを自動検出し、1 クリックで `ScriptGate` として追加できます。
+- **ワンクリック・ハーネスコンパイル**: 設計したループグラフから以下を一括生成します（必ず Diff プレビュー付き）。
+  - ロスレス正本 `.harness/workflows/<name>.md`（拡張 Mermaid＋`loop_frames`＋各ステップ本文）
+  - Claude Code でそのまま呼べるスラッシュコマンド `.claude/commands/run-<name>.md`
+  - 決定論的検証ゲートスクリプト `.harness/scripts/run-<name>-gate.sh`（終了コード `0` / `2`）
+  - 任意の `Stop` フック自動結線（`.claude/settings.json`）
+
+<p align="center">
+  <img src="docs/images/loops.png" alt="Autonomous Loop & Workflow Studio: LoopFrame 反復制御・自動検出スクリプト・ワンクリックコンパイラ" width="880">
+  <br>
+  <sub>Autonomous Loop Studio — 反復上限や進捗台帳を持つ <code>LoopFrame</code> と <code>ScriptGate</code> / <code>CriticGate</code> / <code>HumanGate</code> を組み、実行可能なコマンド＆検証スクリプトへコンパイルする</sub>
+</p>
+
+### 3. Context & Bundle Workbench（文脈階層＆バンドル統合編集）
+- **Context Stack Simulator & Token Budget Waterfall**: リポジトリ内の任意ファイルパス（例: `packages/api/src/index.ts`）と想定タスクを入れると、ルート `AGENTS.md` / `CLAUDE.md` → 全スキルメタデータ → MCP スキーマ → 親ディレクトリ `AGENTS.md` → 一致する `.claude/rules/*.md` → `@import` 再帰展開 → 発火した `SKILL.md` 本文の読込順とトークン内訳を可視化します。
+- **重複・矛盾ディテクタ＆統合リファクタ**: `AGENTS.md` と `CLAUDE.md` の重複率を検出し、`CLAUDE.md` を `@AGENTS.md` 参照＋Claude 固有差分のみへ 1 クリック統合できます。
+- **Capability Bundle 一体型エディタ**: `SKILL.md` と同梱の `scripts/*.sh`, `scripts/*.py`, `references/*`, `examples/*` をタブ付き **CodeMirror 6**（Markdown / Shell / Python / JSON / YAML、日本語 IME 完全対応）で一体編集・スクリプト追加できます。
+- **Subagent 権限マトリクス**: 全サブエージェントのモデル割当（`inherit` / `opus` / `sonnet` / `haiku`）とツール権限（`Read` / `Grep` / `Glob` / `Edit` / `Write` / スコープ付き `Bash` / MCP）を一覧比較し、過剰権限を即座に絞れます。
+
+<p align="center">
+  <img src="docs/images/context.png" alt="Context Stack Simulator: Token Budget Waterfall・AGENTS.md/CLAUDE.md 重複検出・階層コンテキスト解決" width="880">
+  <br>
+  <sub>Context Stack Simulator — 対象ファイルごとの合成トークン予算・Glob ルール・再帰 <code>@import</code> 展開・発火スキルを可視化し、<code>@AGENTS.md</code> への統合もワンクリックで実行</sub>
+</p>
+
+### 4. Guardrails & Hook Pipeline（決定論的フック・安全境界）
+- **6 段階ライフサイクル・パイプライン**: `SessionStart` → `UserPromptSubmit` → `PreToolUse` → `PostToolUse` → `SubagentStop` → `Stop` の各段階フックと `permissions.allow` / `deny` を GUI で編集できます（`.claude/settings.json` の未知キーは破壊しません）。
+- **フック・テストベンチ**: 模擬ツール呼び出し JSON（例: `Edit` で `packages/api/drizzle/0001.sql` を変更）を標準入力へ流してフックスクリプトをサンドボックス実行し、`ALLOWED (exit 0)` / `BLOCKED (exit 2 + AI への stderr フィードバック)` / `$CLAUDE_FILE_PATHS` 誤記ヒントをその場で検証します。
+- **Soft-to-Hard Rule Compiler**: `AGENTS.md` / `CLAUDE.md` に自然言語で書かれた禁止・必須ルール（「`packages/api/drizzle/` を手編集しない」「`.env` をコミットしない」「完了前に `pnpm test` を通す」等）を抽出し、実フックスクリプトの中身まで照合した上で、未保護ルールを決定論的フックスクリプト＋`settings.json` エントリへ自動変換します。
+
+<p align="center">
+  <img src="docs/images/guardrails.png" alt="Guardrails & Hook Pipeline: 6段階ライフサイクル・フックテストベンチ・権限境界・Soft-to-Hard 変換" width="880">
+  <br>
+  <sub>Guardrails & Hook Pipeline — 6 段階フックの視覚編集、模擬ペイロードによるサンドボックス検証、自然言語ルールから決定論的ガードレールへの昇華</sub>
+</p>
+
+### 5. Execution Lab & Diagnostics（診断・ライブ実行ラボ）
+- **Actionable Harness Diagnostics**: 曖昧な総合点数ではなく、`Blocker` / `Warning` / `Optimization` 別に具体的な構造欠陥を列挙し、全項目に「対象画面で開く」と自動修復可能な項目の「Quick Fix 差分を生成」を直結しています。
+- **読み取り専用隔離 AI 共同設計ラボ**: ローカルの `claude -p --output-format stream-json` を読み取り専用隔離で起動し、AI が今どのファイルを読み・どのツールを呼んでいるかを下部ライブトレースでリアルタイム観測しながら、ハーネス監査・改善差分提案・自律ループ設計を行えます。
+
+<p align="center">
+  <img src="docs/images/lab.png" alt="Execution Lab & Diagnostics: Blocker/Warning/Optimization 診断リスト・Quick Fix・読み取り専用 AI 共同設計ラボ" width="880">
+  <br>
+  <sub>Execution Lab & Diagnostics — 重要度別の構造診断から 1 クリック Quick Fix 差分生成、読み取り専用隔離 AI 監査のライブ観測までを一画面で完結</sub>
+</p>
+
+### 6. 横断 Diff レビュー・スナップショット・3 つの実行形態
+- **複数ファイル横断 Hunk Diff ドロワー**: 配線・コンパイル・編集・Quick Fix・AI 提案はすべて事前に統一 Diff で確認でき、ファイル単位の採否チェックボックスで適用対象を選べます。
+- **自動スナップショット＆1 クリック復元**: 適用ごとに変更前の状態を Git ツリー外へ自動保存し、いつでもワンクリックで任意の世代へ戻せます。
+- **3 つの起動形態**: 約 6.7 MB の macOS ネイティブ `.app`（WKWebView）、ローカル Web スタジオ（`studio`）、CI 向けヘッドレス CLI（`check` / `compile` / `run`）。
+
+## 🚀 インストール
+
+### 必要なもの
+
+- **macOS 13 以降**（Apple Silicon / Intel）
+- **Rust**（`stable`、`rust-toolchain.toml` で固定）および **Node.js 20 以降**
+- **[Claude Code](https://claude.com/claude-code)**（`claude`）— *任意*（AI 共同設計ラボを使う場合のみ必要）
+
+### ソースからビルドする
 
 ```bash
-# UI ビルド & Rust テスト
+git clone https://github.com/karamage/cc-harness-studio.git
+cd cc-harness-studio
+
+# 1. フロントエンド依存のインストールと UI ビルド
 cd ui && npm install && npm run build && cd ..
+
+# 2. Rust コア＆ランタイムのテスト実行
 cargo test --workspace
 
-# macOS ネイティブデスクトップ起動
-cargo run -p cc-harness-studio
-
-# ローカル Web スタジオ起動
-cargo run -p cc-harness-studio -- studio --port 4173 --open
-
-# ヘッドレス CLI（静的診断 / コンパイル / ドライラン検証）
-cargo run -p cc-harness-studio -- check examples/pocket-ledger
-cargo run -p cc-harness-studio -- compile examples/pocket-ledger --workflow feature-loop
-cargo run -p cc-harness-studio -- run examples/pocket-ledger --workflow feature-loop
-
-# macOS .app バンドル生成
+# 3. 自己完結型 macOS .app バンドルの作成（約 6.7 MB）
 scripts/bundle.sh
 ```
+
+できたアプリを起動します:
+
+```bash
+open "target/CC Harness Studio.app"
+```
+
+> [!IMPORTANT]
+> 手元でビルドした `.app` はアドホック署名です。初回起動時に macOS がブロックする場合は「システム設定 → プライバシーとセキュリティ → このまま開く」で許可するか、`cargo run -p cc-harness-studio` で直接起動してください。
+
+## 📖 使い方
+
+### スタジオでの作業フロー
+
+```
+リポジトリを開く → Topology で全体俯瞰＆配線 → Loops で自律ループ設計 → Context 積層試算 → Hook テストベンチ → Diff 確認＆適用
+```
+
+1. **同梱サンプルで試す**: `cargo run -p cc-harness-studio`（または `examples/pocket-ledger` を開く）と、階層 `AGENTS.md`・Glob ルール・スキル同梱スクリプト・実動する Drizzle 編集ブロックフック・1 クリック Quick Fix 可能な意図的課題を含む実践サンプルをすぐ体験できます。
+2. **設計・配線・作成**: 左レールの 5 モード（`Topology` / `Loops` / `Context` / `Guardrails` / `Lab`）を切り替えながら操作し、**`Cmd+K`** でノード検索や新規アセット生成を行えます。
+3. **安全に適用**: すべての変更は下部の **変更 Diff レビュー** ドロワーに積まれます。差分と対象ファイルを確認し、「スナップショット保存して適用」を押して反映します。
+
+### ヘッドレス CLI（CI・自動化向け）
+
+```bash
+# macOS ネイティブデスクトップ起動（デフォルト）
+cc-harness-studio [リポジトリパス]
+
+# ローカル Web スタジオ起動（ファイル監視＆WebSocket 付き）
+cc-harness-studio studio [リポジトリパス] --port 4173 --open
+
+# 静的ハーネス診断（Blocker 検出時は終了コード 2 で終了）
+cc-harness-studio check examples/pocket-ledger
+cc-harness-studio check examples/pocket-ledger --json
+
+# ワークフローを /run-<name> コマンド＆ゲートスクリプトへコンパイル
+cc-harness-studio compile examples/pocket-ledger --workflow feature-loop          # ドライラン
+cc-harness-studio compile examples/pocket-ledger --workflow feature-loop --write  # スナップショット付き適用
+
+# ワークフローの検証・決定論的 ScriptGate 実行
+cc-harness-studio run examples/pocket-ledger --workflow feature-loop
+cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-gates
+```
+
+### 対応するハーネス資産
+
+| カテゴリ | 対応パス |
+|---|---|
+| コンテキスト＆ルール | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`（任意階層）, `.claude/rules/**/*.md`, `.cursor/rules/**/*`, `.github/copilot-instructions.md` |
+| スキルバンドル | `**/SKILL.md` ＋ 同梱 `scripts/**`, `references/**`, `examples/**` |
+| サブエージェント＆コマンド | `.claude/agents/**/*.md`, `.claude/commands/**/*.md` |
+| ガードレール＆MCP | `.claude/settings.json`（`hooks`, `permissions`）, `.harness/hooks/**`, `.mcp.json` |
+| 自律ループ＆台帳 | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
+
+### 組み込み自律ループテンプレート
+
+| テンプレート | フロー概要 |
+|---|---|
+| `feature-tdd-loop` | 計画 → 小ステップ実装 → `write-tests` スキル → `ScriptGate` → 読み取り専用 `CriticGate` → `HumanGate` |
+| `ci-auto-repair` | CI 失敗ログ → 最小再現テスト → 原因修正 → 回帰検証 `ScriptGate` → `CriticGate` → `HumanGate` |
+| `safe-db-migration` | スキーマ編集 → `db-migration` スキル＆スクリプト → 適用テスト `ScriptGate` → 破壊的変更 `HumanGate` |
+| `multi-agent-spec-to-pr` | Architect → Worker × `test-runner` 隔離ループ → セキュリティ/品質 `CriticGate` → `HumanGate` |
+
+### 診断の重大度
+
+| 重大度 | 意味 | 主な検出例 |
+|---|---|---|
+| `Blocker` | 実行時に確実に壊れる・暴走リスクがある構造欠陥 | リンク切れ `@import`、フックの `$CLAUDE_FILE_PATHS` 誤記、フックスクリプト不在、反復上限なしループ |
+| `Warning` | 意図せぬ逸脱やガード欠如のリスク | 全ツール無制限エージェント、未保護の Soft Rule、`AGENTS.md`/`CLAUDE.md` 重複、コンテキスト予算超過 |
+| `Optimization` | 運用性・自律発火精度を高める改善提案 | 未コンパイルのワークフロー、孤立スキル、曖昧なスキル発火 `description`、`Stop` フック未設定 |
+
+## 🏗 仕組み
+
+```
+CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵）
+├── ネイティブデスクトップ殻（tao + wry WKWebView）  ローカル URL を開き、rfd でフォルダ選択
+├── ローカルスタジオホスト（axum + WebSocket + notify）
+│   ├── 埋め込み React 19 UI（rust-embed ← ui/dist）
+│   ├── ファイル監視で外部エディタ・Git 操作の変更を /ws へ即配信
+│   └── REST API ＋ ライブ実行トレースのストリーム配信
+├── hc-core（純 Rust コアエンジン）
+│   ├── Unified Harness Graph IR ＆ .gitignore 準拠高速スキャナ
+│   ├── Context Stack Simulator ＆ AGENTS/CLAUDE 重複統合
+│   ├── Soft-to-Hard ルール抽出＆ガードレール生成
+│   ├── ロスレス LoopGraph パーサ＆ハーネスコンパイラ
+│   └── Scoped Harness Sandbox（Allowlist・sh -n/JSON 検証・Hunk Diff・スナップショット）
+└── hc-runtime（tokio 非同期実行エンジン）
+    ├── フック・テストベンチ（模擬 JSON stdin → exit 0 / exit 2 判定）
+    ├── 自律ループ＆ScriptGate 検証ランナー
+    └── 読み取り専用隔離 `claude -p --output-format stream-json` ランナー
+```
+
+## 🔒 セキュリティ
+
+1. **ローカルループバック限定**: サーバは `127.0.0.1` にのみバインドします（デスクトップモードでは起動ごとに空きポートを自動割当）。
+2. **Scoped Harness Sandbox**: すべての書き込みは `hc_core::sandbox::is_allowed_path` を経由し、アプリ本体コード（`src/**` 等）、`.git/**`、`.env*`、`CLAUDE.local.md`、秘密鍵（`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`）、およびシンボリックリンクによるリポジトリ外脱出を完全に遮断します。
+3. **書き込み前バリデーション**: `.json` は構文・スキーマ検証（`.claude/settings.json` は `hooks` と `permissions` のみ構造化マージして未知キーを保持）、`.sh` は `sh -n` 構文検査を通過したもののみ書き込みます。
+4. **AI サブプロセスの厳格な読み取り専用隔離**: `claude -p` は空の一時ディレクトリ上で `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` と `LOCKDOWN_SETTINGS`（`.env*`, `.ssh`, `.aws`, 鍵ファイル, `CLAUDE.local.md` 遮断）を付けて実行し、`Write` / `Edit` / `Bash` は一切許可しません。
+5. **テレメトリなし**: 利用状況の送信やバックグラウンド通信は一切行いません（AI 実行ボタンを押したときのみ、手元の `claude` CLI 経由で通信します）。
+
+## 🛠 開発
+
+### 技術スタック
+
+- **コア＆ランタイム**: Rust（Edition 2024）, `tokio`, `ignore`, `globset`, `similar`, `serde_yaml`
+- **デスクトップ＆サーバ**: `axum` 0.8（REST + WebSocket）, `notify` 8, `rust-embed`, `tao` + `wry`（WKWebView）, `rfd`
+- **フロントエンド**: React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + `@xyflow/react` v12 + `@dagrejs/dagre` + CodeMirror 6 + `lucide-react`
+
+### ディレクトリ構成
+
+```
+cc-harness-studio/
+├── crates/
+│   ├── hc-core/               # Unified Harness IR・スキャナ・シミュレータ・Soft-to-Hard・コンパイラ・Lint・Sandbox
+│   ├── hc-runtime/            # フックテストベンチ・ループ検証ランナー・読み取り専用 claude -p ストリーム実行器
+│   └── hc-studio/             # ハイブリッド CLI・Axum REST/WS サーバ・ファイル監視・tao/wry ネイティブウィンドウ
+├── ui/
+│   ├── public/                # アプリアイコン・ファビコン
+│   └── src/
+│       ├── views/             # TopologyView / LoopsView / ContextWorkbenchView / GuardrailsView / ExecutionLabView
+│       └── components/        # CodeEditor (CM6) / DiffDrawer / NodeInspector / CommandPalette
+├── examples/pocket-ledger/    # 実践サンプル（階層ルール・同梱スクリプト・PreToolUse フック・自律ループ）
+└── scripts/                   # bundle.sh（.app パッケージング）、gen_icon.py（アイコン生成）
+```
+
+### コマンド
+
+```bash
+# Rust の単体・結合テストを全実行
+cargo test --workspace
+
+# フロントエンド型検査＆本番ビルド
+cd ui && npm run build
+
+# フロントエンド HMR 開発モード（2 つのターミナルで起動）
+cargo run -p cc-harness-studio -- studio examples/pocket-ledger --port 4173
+cd ui && npm run dev
+
+# アプリアイコン（PNG / ICNS / favicon）を再生成
+python3 scripts/gen_icon.py
+
+# macOS .app バンドルを生成
+scripts/bundle.sh
+```
+
+## 🤝 コントリビュート
+
+Issue と Pull Request を歓迎します。PR を出す前に `cargo test --workspace` と `cd ui && npm run build` が通ることを確認してください。
+
+特に助かること:
+- 🐛 不具合の報告・エッジケースのハーネスフィクスチャ追加
+- 🧭 組み込み自律ループテンプレート・静的診断ルールの拡充
+- 🌐 他エージェント標準（Codex / Cursor / Windsurf / Copilot 等）へのさらなる対応
+- 🐧 Linux / 🪟 Windows 向けネイティブパッケージング
+
+## 📄 ライセンス
+
+MIT License です。詳しくは [LICENSE](LICENSE) を見てください。
+
+## 🙏 謝辞
+
+- AI 実行基盤である Anthropic の [Claude Code](https://claude.com/claude-code)
+- グラフキャンバスとエディタを支える [React Flow / XYFlow](https://reactflow.dev) と [CodeMirror 6](https://codemirror.net)
+- 軽量ネイティブアプリと高速バックエンドを支える [wry](https://github.com/tauri-apps/wry)・[tao](https://github.com/tauri-apps/tao)・[Axum](https://github.com/tokio-rs/axum)
+- README の構成の参考にした [cc-auto-review](https://github.com/karamage/cc-auto-review) と [opcode](https://github.com/winfunc/opcode)
+
+---
+
+<div align="center">
+  <a href="https://github.com/karamage/cc-harness-studio/issues">不具合を報告</a>
+  ·
+  <a href="https://github.com/karamage/cc-harness-studio/issues">機能を提案</a>
+</div>

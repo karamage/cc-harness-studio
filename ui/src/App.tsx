@@ -53,7 +53,13 @@ export default function App() {
   const [aiPreflight, setAiPreflight] = useState<AiPreflightStatus | null>(null);
   const [sampleRepo, setSampleRepo] = useState<string | null>(null);
 
-  const [view, setView] = useState<StudioView>('topology');
+  const [view, setView] = useState<StudioView>(() => {
+    const p = new URLSearchParams(window.location.search).get('view');
+    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab') {
+      return p;
+    }
+    return 'topology';
+  });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [focusWorkflow, setFocusWorkflow] = useState<string | null>(null);
   const [focusContextId, setFocusContextId] = useState<string | null>(null);
