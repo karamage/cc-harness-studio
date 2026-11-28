@@ -37,9 +37,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/images/topology.png" alt="CC Harness Studio の System Topology Canvas: 5スイムレーン全体配線図とリアルタイム診断" width="880">
-  <br>
-  <sub>System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多の即時診断を行う（サンプル: <code>examples/pocket-ledger</code>）</sub>
+  <a href="https://karamage.github.io/cc-harness-studio/ja/">
+    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. 全体配線・自律ループ・コンテキスト予算・決定論的フックを1画面で設計。" width="960">
+  </a>
 </p>
 
 > [!TIP]
@@ -98,6 +98,12 @@
 - **ドラッグによる直接配線**: `Context → Context` を繋げば `@path` インポートを挿入、`Agent → Skill` でスキル参照を追記、`Agent → MCP` で `mcp__<name>__*` 権限を付与、`Command → Workflow/Agent/Skill` で起動経路を結線します。
 - **リアルタイム診断オーバーレイ**: リンク切れ `@import`、孤立スキル、ツール無制限継承エージェント、環境変数誤記フックをキャンバス上のバッジとエッジ色で即座に識別できます。
 - **クイック作成（`Cmd+K`）**: テンプレート付きで新規 Skill Bundle（`SKILL.md`＋`scripts/`＋`references/`）・Subagent・Loop Graph・Guardrail Hook・Rule・Command・MCP をその場で生成します。
+
+<p align="center">
+  <img src="docs/images/topology.png" alt="CC Harness Studio の System Topology Canvas: 5スイムレーン全体配線図とリアルタイム診断" width="880">
+  <br>
+  <sub>System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多の即時診断を行う（サンプル: <code>examples/pocket-ledger</code>）</sub>
+</p>
 
 ### 2. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）
 - **「死んだ図」ではない実行可能なループグラフ**: `Trigger`, `ContextPrime`, `ActionStep`, `SkillInvoke`, `AgentDelegate`, `ScriptGate`, `CriticGate`, `HumanGate`, `End` の各ノードと、アニメーション付きフィードバック辺をビジュアルに組み立てられます。

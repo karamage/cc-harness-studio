@@ -37,9 +37,9 @@
 </div>
 
 <p align="center">
-  <img src="docs/images/topology.png" alt="CC Harness Studio System Topology Canvas: 5 swimlanes showing Context Hierarchy, Entrypoints, Agents & Loops, Skill Bundles, and Guardrails & MCP with live diagnostics" width="880">
-  <br>
-  <sub>System Topology Canvas — inspect all 5 harness gears, drag to wire dependencies, and spot broken imports or unrestricted agents at a glance. (Sample: <code>examples/pocket-ledger</code>)</sub>
+  <a href="https://karamage.github.io/cc-harness-studio/">
+    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. Visual topology, bounded loops, context budgets & deterministic hooks." width="960">
+  </a>
 </p>
 
 > [!TIP]
@@ -98,6 +98,12 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 - **Direct wiring**: drag a wire from `Context → Context` to insert `@path` imports, `Agent → Skill` to attach skill procedures, `Agent → MCP` to grant `mcp__<server>__*` tool permissions, or `Command → Workflow/Agent/Skill` to connect entrypoints.
 - **Live diagnostic overlays**: broken `@import` links, orphan skills, over-privileged agents, and buggy hooks light up directly on the graph.
 - **Quick create (`Cmd+K`)**: generate new Skill Bundles (with `scripts/` & `references/`), Subagents, Loop Graphs, Guardrail Hooks, Context Rules, Commands, or MCP Servers from templates in seconds.
+
+<p align="center">
+  <img src="docs/images/topology.png" alt="CC Harness Studio System Topology Canvas: 5 swimlanes showing Context Hierarchy, Entrypoints, Agents & Loops, Skill Bundles, and Guardrails & MCP with live diagnostics" width="880">
+  <br>
+  <sub>System Topology Canvas — inspect all 5 harness gears, drag to wire dependencies, and spot broken imports or unrestricted agents at a glance. (Sample: <code>examples/pocket-ledger</code>)</sub>
+</p>
 
 ### 2. Autonomous Loop & Workflow Studio
 - **Executable loop graphs, not dead diagrams**: visually compose `Trigger`, `ContextPrime`, `ActionStep`, `SkillInvoke`, `AgentDelegate`, `ScriptGate`, `CriticGate`, `HumanGate`, and `End` nodes with animated feedback edges.

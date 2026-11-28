@@ -231,6 +231,23 @@ h2 {
 .intro { max-width: 44em; color: var(--mist); margin-top: 18px; font-size: 1.0625rem; line-height: 1.65; }
 h3 { font-size: 1.0625rem; font-weight: 600; margin: 0; }
 
+/* --- Eyecatch Showcase --- */
+.eyecatch-sec {
+  padding: clamp(16px, 3vh, 36px) var(--edge) clamp(24px, 4vh, 48px);
+}
+.eyecatch-frame {
+  max-width: 1120px;
+  margin: 0 auto;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--hair-2), 0 36px 100px -28px rgb(0 0 0 / 0.85);
+}
+.eyecatch-frame img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
 /* --- 5-View Interactive Studio Showcase --- */
 .theatre-sec { background: linear-gradient(var(--ink), var(--night) 35%, var(--ink)); padding-top: clamp(32px, 6vh, 72px); }
 .theatre { display: flex; flex-direction: column; align-items: center; }
