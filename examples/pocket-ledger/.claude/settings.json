@@ -1,11 +1,40 @@
 {
-  "permissions": { "deny": ["Read(./.env)"] },
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)"],
+    "allow": ["Bash(pnpm test:*)", "Bash(pnpm lint:*)"]
+  },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh .harness/hooks/block-drizzle-edit.sh"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
-      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "pnpm eslint --fix $CLAUDE_FILE_PATHS" }] }
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pnpm eslint --fix $CLAUDE_FILE_PATHS"
+          }
+        ]
+      }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "pnpm test --silent" }] }
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pnpm test --silent"
+          }
+        ]
+      }
     ]
   }
 }

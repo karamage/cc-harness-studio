@@ -1,0 +1,31 @@
+[package]
+name = "cc-harness-studio"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+hc-core = { path = "../hc-core" }
+hc-runtime = { path = "../hc-runtime" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower-http.workspace = true
+notify.workspace = true
+rust-embed.workspace = true
+mime_guess.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tao.workspace = true
+wry.workspace = true
+rfd.workspace = true
+open.workspace = true
+futures-util.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

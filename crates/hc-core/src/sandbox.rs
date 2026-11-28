@@ -1,0 +1,565 @@
+//! Scoped Harness Sandbox（安全書き込み境界・多層バリデーション・トランザクション・スナップショット復元）。
+
+use crate::diff::unified_diff;
+use crate::ir::{FileOperation, PlannedFileChange, SnapshotMeta, TransactionPlan};
+use anyhow::{Context, Result, anyhow, bail};
+use chrono::Utc;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+use uuid::Uuid;
+
+/// 書き込み許可スコープ（Allowlist）の厳密な判定。
+/// PLAN.md §7.1 に基づき、アプリ本体コードや秘密ファイルへの書き込みを完全に拒否する。
+pub fn is_allowed_path(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/");
+    let norm = norm.trim_start_matches("./");
+    if norm.is_empty() || norm.starts_with('/') {
+        return false;
+    }
+
+    let path = Path::new(norm);
+    // パストラバーサルや異常セグメントを拒否
+    for comp in path.components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => return false,
+        }
+    }
+
+    // ハード拒否リスト（秘密情報・ローカル設定・Git内部）
+    let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let lower_name = file_name.to_ascii_lowercase();
+    if lower_name == "claude.local.md"
+        || lower_name == ".env"
+        || lower_name.starts_with(".env.")
+        || lower_name.ends_with(".pem")
+        || lower_name.ends_with(".key")
+        || lower_name.ends_with(".p12")
+        || lower_name.starts_with("id_rsa")
+        || lower_name.starts_with("id_ed25519")
+        || lower_name.contains("secret")
+        || lower_name.contains("credential")
+        || norm == ".git"
+        || norm.starts_with(".git/")
+        || norm.starts_with(".ssh/")
+        || norm.starts_with(".aws/")
+    {
+        return false;
+    }
+
+    // 1. 文脈・ルール（任意階層の AGENTS.md / CLAUDE.md / GEMINI.md）
+    if matches!(file_name, "AGENTS.md" | "CLAUDE.md" | "GEMINI.md") {
+        return true;
+    }
+    if norm == ".github/copilot-instructions.md" {
+        return true;
+    }
+    if norm.starts_with(".claude/rules/") && norm.ends_with(".md") {
+        return true;
+    }
+    if norm.starts_with(".cursor/rules/") {
+        return true;
+    }
+
+    // 2. エージェント・コマンド・スキル（SKILL.md および同梱 scripts/ references/ examples/）
+    if norm.starts_with(".claude/agents/") && norm.ends_with(".md") {
+        return true;
+    }
+    if norm.starts_with(".claude/commands/") && norm.ends_with(".md") {
+        return true;
+    }
+    if file_name == "SKILL.md" {
+        return true;
+    }
+    if is_inside_skill_bundle(norm) {
+        return true;
+    }
+
+    // 3. ワークフロー・ハーネス専用資産（.harness/**）
+    if norm.starts_with(".harness/") && !norm.starts_with(".harness/.snapshots/") {
+        return true;
+    }
+
+    // 4. ハーネス設定 JSON
+    if norm == ".claude/settings.json" || norm == ".mcp.json" {
+        return true;
+    }
+
+    false
+}
+
+/// スキルディレクトリ（`.claude/skills/<name>/` や `skills/<name>/`）配下の
+/// `scripts/**`, `references/**`, `examples/**` かどうかを判定する。
+fn is_inside_skill_bundle(norm: &str) -> bool {
+    let parts: Vec<&str> = norm.split('/').collect();
+    for (idx, seg) in parts.iter().enumerate() {
+        if *seg == "skills" && idx + 3 < parts.len() {
+            let sub = parts[idx + 2];
+            if matches!(sub, "scripts" | "references" | "examples") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// ファイル内容の多層バリデーションを実行し、エラーまたは警告を返す。
+pub fn validate_file_content(rel_path: &str, content: &str) -> Result<Vec<String>> {
+    let mut warnings = Vec::new();
+    if rel_path.ends_with(".json") {
+        let parsed: serde_json::Value = serde_json::from_str(content)
+            .with_context(|| format!("{rel_path}: JSON 構文エラー"))?;
+        if rel_path == ".claude/settings.json" && !parsed.is_object() {
+            bail!(".claude/settings.json は JSON オブジェクトである必要があります");
+        }
+        if rel_path == ".mcp.json" {
+            if !parsed.is_object() {
+                bail!(".mcp.json は JSON オブジェクトである必要があります");
+            }
+            if parsed.get("mcpServers").is_none() {
+                warnings.push("mcpServers キーが見つかりません".to_string());
+            }
+        }
+    } else if rel_path.ends_with(".sh") {
+        // `sh -n` による構文チェック
+        let tmp = tempfile::NamedTempFile::new()?;
+        fs::write(tmp.path(), content)?;
+        let out = Command::new("sh").arg("-n").arg(tmp.path()).output();
+        match out {
+            Ok(o) if !o.status.success() => {
+                let stderr = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                bail!("{rel_path}: シェル構文エラー (sh -n): {stderr}");
+            }
+            Ok(_) => {}
+            Err(e) => warnings.push(format!("sh -n チェックを実行できませんでした: {e}")),
+        }
+    }
+    Ok(warnings)
+}
+
+/// `.claude/settings.json` の `hooks` と `permissions` のみを安全に構造化マージし、
+/// 未知のキー（モデル設定や他ツールの設定）を一切破壊しない。
+pub fn merge_settings_json(
+    existing_raw: Option<&str>,
+    new_hooks: Option<serde_json::Value>,
+    new_permissions: Option<serde_json::Value>,
+) -> Result<String> {
+    let mut root = match existing_raw {
+        Some(raw) if !raw.trim().is_empty() => serde_json::from_str::<serde_json::Value>(raw)
+            .context("既存の .claude/settings.json の解析に失敗しました")?,
+        _ => serde_json::json!({}),
+    };
+
+    let obj = root
+        .as_object_mut()
+        .ok_or_else(|| anyhow!(".claude/settings.json のルートはオブジェクトである必要があります"))?;
+
+    if let Some(hooks) = new_hooks {
+        obj.insert("hooks".to_string(), hooks);
+    }
+    if let Some(perms) = new_permissions {
+        obj.insert("permissions".to_string(), perms);
+    }
+
+    let formatted = serde_json::to_string_pretty(&root)?;
+    Ok(format!("{formatted}\n"))
+}
+
+/// スクリプト系ファイルに実行権限（`chmod +x`）を自動付与すべきか判定する。
+pub fn should_be_executable(rel_path: &str) -> bool {
+    let is_script_dir = rel_path.starts_with(".harness/hooks/")
+        || rel_path.starts_with(".harness/scripts/")
+        || rel_path.contains("/scripts/");
+    is_script_dir && (rel_path.ends_with(".sh") || rel_path.ends_with(".py"))
+}
+
+/// 変更予定のファイル群から `TransactionPlan`（統一Diff・事前バリデーション済み）を構築する。
+pub fn build_transaction_plan(
+    repo_root: &Path,
+    title: impl Into<String>,
+    description: impl Into<String>,
+    writes: Vec<(String, String)>,
+) -> Result<TransactionPlan> {
+    let mut changes = Vec::new();
+    for (rel_path, new_content) in writes {
+        let norm = rel_path.replace('\\', "/").trim_start_matches("./").to_string();
+        if !is_allowed_path(&norm) {
+            bail!("安全境界エラー: '{norm}' はハーネス書き込み許可スコープ外です");
+        }
+        let warnings = validate_file_content(&norm, &new_content)?;
+        let full = repo_root.join(&norm);
+        let old_content = if full.exists() {
+            Some(fs::read_to_string(&full).with_context(|| format!("{norm} の読み込み失敗"))?)
+        } else {
+            None
+        };
+        let operation = if old_content.is_some() {
+            FileOperation::Update
+        } else {
+            FileOperation::Create
+        };
+        let udiff = unified_diff(&norm, old_content.as_deref(), &new_content);
+        changes.push(PlannedFileChange {
+            executable: should_be_executable(&norm),
+            rel_path: norm,
+            operation,
+            new_content,
+            old_content,
+            unified_diff: udiff,
+            validation_warnings: warnings,
+        });
+    }
+
+    Ok(TransactionPlan {
+        id: Uuid::new_v4().to_string(),
+        title: title.into(),
+        description: description.into(),
+        changes,
+    })
+}
+
+/// 単一ファイル変更用の `TransactionPlan` を生成するショートカット。
+pub fn build_single_file_plan(
+    repo_root: &Path,
+    rel_path: &str,
+    new_content: String,
+    title: impl Into<String>,
+) -> Result<TransactionPlan> {
+    build_transaction_plan(
+        repo_root,
+        title,
+        format!("{rel_path} の更新"),
+        vec![(rel_path.to_string(), new_content)],
+    )
+}
+
+/// トランザクションを適用し、適用前の状態をスナップショットとして保存する。
+/// `selected_paths` が指定された場合は、そのパスのみ適用する（ファイル単位採否）。
+pub fn apply_transaction(
+    repo_root: &Path,
+    plan: &TransactionPlan,
+    selected_paths: Option<&[String]>,
+) -> Result<SnapshotMeta> {
+    let canonical_root = repo_root
+        .canonicalize()
+        .with_context(|| format!("リポジトリルートが見つかりません: {}", repo_root.display()))?;
+
+    let active_changes: Vec<&PlannedFileChange> = plan
+        .changes
+        .iter()
+        .filter(|c| match selected_paths {
+            Some(sel) => sel.iter().any(|p| p == &c.rel_path),
+            None => true,
+        })
+        .collect();
+
+    if active_changes.is_empty() {
+        bail!("適用対象のファイルが選択されていません");
+    }
+
+    // 事前全件検証（1件でも違反があれば一切書き込まない）
+    for change in &active_changes {
+        if !is_allowed_path(&change.rel_path) {
+            bail!("安全境界エラー: '{}' は書き込み禁止です", change.rel_path);
+        }
+        ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
+        if change.operation != FileOperation::Delete {
+            validate_file_content(&change.rel_path, &change.new_content)?;
+        }
+    }
+
+    // スナップショット作成
+    let snapshot_id = format!(
+        "{}-{}",
+        Utc::now().format("%Y%m%d-%H%M%S"),
+        &Uuid::new_v4().to_string()[..6]
+    );
+    let snap_dir = snapshot_root_dir(&canonical_root).join(&snapshot_id);
+    fs::create_dir_all(snap_dir.join("files"))?;
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct SnapshotRecord {
+        id: String,
+        created_at: String,
+        title: String,
+        entries: Vec<SnapshotEntry>,
+    }
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct SnapshotEntry {
+        rel_path: String,
+        existed: bool,
+    }
+
+    let mut entries = Vec::new();
+    let mut recorded_files = Vec::new();
+    for change in &active_changes {
+        let target = canonical_root.join(&change.rel_path);
+        let existed = target.exists();
+        if existed {
+            let backup_path = snap_dir.join("files").join(&change.rel_path);
+            if let Some(parent) = backup_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(&target, &backup_path)?;
+        }
+        entries.push(SnapshotEntry {
+            rel_path: change.rel_path.clone(),
+            existed,
+        });
+        recorded_files.push(change.rel_path.clone());
+    }
+
+    let created_at = Utc::now().to_rfc3339();
+    let record = SnapshotRecord {
+        id: snapshot_id.clone(),
+        created_at: created_at.clone(),
+        title: plan.title.clone(),
+        entries,
+    };
+    fs::write(
+        snap_dir.join("meta.json"),
+        serde_json::to_string_pretty(&record)?,
+    )?;
+
+    // 実ファイルへの書き込み実行
+    for change in &active_changes {
+        let target = canonical_root.join(&change.rel_path);
+        match change.operation {
+            FileOperation::Delete => {
+                if target.exists() {
+                    fs::remove_file(&target)?;
+                }
+            }
+            FileOperation::Create | FileOperation::Update => {
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(&target, &change.new_content)?;
+                #[cfg(unix)]
+                if change.executable || should_be_executable(&change.rel_path) {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mut perms = fs::metadata(&target)?.permissions();
+                    perms.set_mode(perms.mode() | 0o111);
+                    fs::set_permissions(&target, perms)?;
+                }
+            }
+        }
+    }
+
+    Ok(SnapshotMeta {
+        id: snapshot_id,
+        created_at,
+        title: plan.title.clone(),
+        files: recorded_files,
+    })
+}
+
+/// 対象リポジトリのスナップショット一覧（新しい順）を取得する。
+pub fn list_snapshots(repo_root: &Path) -> Result<Vec<SnapshotMeta>> {
+    let canonical_root = repo_root.canonicalize().unwrap_or_else(|_| repo_root.to_path_buf());
+    let root = snapshot_root_dir(&canonical_root);
+    if !root.exists() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&root)? {
+        let entry = entry?;
+        let meta_path = entry.path().join("meta.json");
+        if meta_path.is_file() {
+            if let Ok(raw) = fs::read_to_string(&meta_path) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    let id = val["id"].as_str().unwrap_or("").to_string();
+                    let created_at = val["created_at"].as_str().unwrap_or("").to_string();
+                    let title = val["title"].as_str().unwrap_or("スナップショット").to_string();
+                    let files = val["entries"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|e| e["rel_path"].as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    out.push(SnapshotMeta {
+                        id,
+                        created_at,
+                        title,
+                        files,
+                    });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(out)
+}
+
+/// 指定スナップショットの状態へ 1 クリック復元する。
+pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<String>> {
+    let canonical_root = repo_root.canonicalize()?;
+    let snap_dir = snapshot_root_dir(&canonical_root).join(snapshot_id);
+    let meta_path = snap_dir.join("meta.json");
+    if !meta_path.is_file() {
+        bail!("スナップショット '{snapshot_id}' が見つかりません");
+    }
+    let raw = fs::read_to_string(&meta_path)?;
+    let val: serde_json::Value = serde_json::from_str(&raw)?;
+    let entries = val["entries"]
+        .as_array()
+        .ok_or_else(|| anyhow!("スナップショットメタデータが不正です"))?;
+
+    let mut restored = Vec::new();
+    for entry in entries {
+        let rel = entry["rel_path"]
+            .as_str()
+            .ok_or_else(|| anyhow!("rel_path が欠損しています"))?;
+        let existed = entry["existed"].as_bool().unwrap_or(false);
+        if !is_allowed_path(rel) {
+            bail!("安全境界エラー: 復元対象 '{rel}' は許可されていません");
+        }
+        ensure_no_symlink_escape(&canonical_root, rel)?;
+        let target = canonical_root.join(rel);
+        if existed {
+            let backup = snap_dir.join("files").join(rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(&backup, &target)?;
+        } else if target.exists() {
+            fs::remove_file(&target)?;
+        }
+        restored.push(rel.to_string());
+    }
+    Ok(restored)
+}
+
+/// シンボリックリンクによるリポジトリ外脱出を検査して遮断する。
+fn ensure_no_symlink_escape(canonical_root: &Path, rel: &str) -> Result<()> {
+    let mut current = canonical_root.to_path_buf();
+    for comp in Path::new(rel).components() {
+        if let Component::Normal(seg) = comp {
+            current.push(seg);
+            if current.exists() {
+                let meta = fs::symlink_metadata(&current)?;
+                if meta.file_type().is_symlink() {
+                    let resolved = current.canonicalize()?;
+                    if !resolved.starts_with(canonical_root) {
+                        bail!("安全境界エラー: シンボリックリンク脱出を検出しました ({rel})");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn snapshot_root_dir(canonical_root: &Path) -> PathBuf {
+    let mut hasher = Sha256::new();
+    hasher.update(canonical_root.to_string_lossy().as_bytes());
+    let hash = format!("{:x}", hasher.finalize());
+    let suffix = PathBuf::from("cc-harness-studio")
+        .join("snapshots")
+        .join(&hash[..16]);
+
+    if let Ok(override_dir) = std::env::var("HC_SNAPSHOT_DIR") {
+        if !override_dir.trim().is_empty() {
+            return PathBuf::from(override_dir).join(&hash[..16]);
+        }
+    }
+
+    if let Some(local) = dirs::data_local_dir() {
+        let candidate = local.join(&suffix);
+        if fs::create_dir_all(&candidate).is_ok() {
+            return candidate;
+        }
+    }
+
+    std::env::temp_dir().join(suffix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn allowlist_and_denylist_work_strictly() {
+        // 許可されるハーネス資産
+        assert!(is_allowed_path("AGENTS.md"));
+        assert!(is_allowed_path("CLAUDE.md"));
+        assert!(is_allowed_path("packages/api/AGENTS.md"));
+        assert!(is_allowed_path(".claude/rules/security.md"));
+        assert!(is_allowed_path(".claude/agents/reviewer.md"));
+        assert!(is_allowed_path(".claude/commands/run-feature.md"));
+        assert!(is_allowed_path(".claude/skills/db-migration/SKILL.md"));
+        assert!(is_allowed_path(".claude/skills/db-migration/scripts/check.sh"));
+        assert!(is_allowed_path(".claude/skills/db-migration/references/guide.md"));
+        assert!(is_allowed_path(".claude/settings.json"));
+        assert!(is_allowed_path(".mcp.json"));
+        assert!(is_allowed_path(".harness/workflows/feature-loop.md"));
+        assert!(is_allowed_path(".harness/hooks/block-drizzle.sh"));
+
+        // 拒否されるべきアプリ本体・秘密情報・トラバーサル
+        assert!(!is_allowed_path("src/main.rs"));
+        assert!(!is_allowed_path("packages/api/src/index.ts"));
+        assert!(!is_allowed_path(".env"));
+        assert!(!is_allowed_path(".env.local"));
+        assert!(!is_allowed_path("CLAUDE.local.md"));
+        assert!(!is_allowed_path("../AGENTS.md"));
+        assert!(!is_allowed_path(".git/config"));
+        assert!(!is_allowed_path("secrets.json"));
+    }
+
+    #[test]
+    fn validates_json_and_shell_scripts() {
+        assert!(validate_file_content(".claude/settings.json", r#"{"hooks":{}}"#).is_ok());
+        assert!(validate_file_content(".claude/settings.json", "{broken").is_err());
+        assert!(validate_file_content(".harness/hooks/ok.sh", "#!/bin/sh\necho ok\n").is_ok());
+        assert!(validate_file_content(".harness/hooks/bad.sh", "#!/bin/sh\nif [ true; then\n").is_err());
+    }
+
+    #[test]
+    fn merges_settings_json_preserving_unknown_keys() {
+        let existing = r#"{"customFlag": true, "model": "sonnet", "hooks": {}}"#;
+        let merged = merge_settings_json(
+            Some(existing),
+            Some(serde_json::json!({"Stop": []})),
+            Some(serde_json::json!({"deny": ["Read(./.env)"]})),
+        )
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(v["customFlag"], true);
+        assert_eq!(v["model"], "sonnet");
+        assert!(v["hooks"]["Stop"].is_array());
+        assert_eq!(v["permissions"]["deny"][0], "Read(./.env)");
+    }
+
+    #[test]
+    fn transaction_apply_and_rollback() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("AGENTS.md"), "# Old\n").unwrap();
+
+        let plan = build_transaction_plan(
+            tmp.path(),
+            "テスト更新",
+            "AGENTS.md更新とフックスクリプト追加",
+            vec![
+                ("AGENTS.md".into(), "# New\n".into()),
+                (
+                    ".harness/hooks/check.sh".into(),
+                    "#!/bin/sh\nexit 0\n".into(),
+                ),
+            ],
+        )
+        .unwrap();
+
+        let snap = apply_transaction(tmp.path(), &plan, None).unwrap();
+        assert_eq!(fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap(), "# New\n");
+        assert!(tmp.path().join(".harness/hooks/check.sh").exists());
+
+        rollback_snapshot(tmp.path(), &snap.id).unwrap();
+        assert_eq!(fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap(), "# Old\n");
+        assert!(!tmp.path().join(".harness/hooks/check.sh").exists());
+    }
+}

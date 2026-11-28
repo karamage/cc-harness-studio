@@ -1,0 +1,172 @@
+import type {
+  AiPreflightStatus,
+  ContextSimulationResult,
+  ExecutionRun,
+  HarnessGraph,
+  HookStage,
+  HookTestResult,
+  LoopGraph,
+  PermissionPolicy,
+  SnapshotMeta,
+  ToolPermissionMatrix,
+  TransactionPlan,
+} from './types';
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export const api = {
+  getGraph: () => request<HarnessGraph>('/api/graph'),
+
+  getProjects: () =>
+    request<{ current: string; recent: string[]; sample_repo: string | null }>('/api/projects'),
+
+  openProject: (payload: { path?: string; pick_dialog?: boolean }) =>
+    request<HarnessGraph>('/api/projects/open', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  simulateContext: (target_path: string, task_prompt: string) =>
+    request<ContextSimulationResult>('/api/simulate/context', {
+      method: 'POST',
+      body: JSON.stringify({ target_path, task_prompt }),
+    }),
+
+  consolidateContext: () =>
+    request<TransactionPlan>('/api/context/consolidate', { method: 'POST' }),
+
+  wireNodes: (source_id: string, target_id: string) =>
+    request<TransactionPlan>('/api/wire', {
+      method: 'POST',
+      body: JSON.stringify({ source_id, target_id }),
+    }),
+
+  createAsset: (payload: {
+    kind: string;
+    name: string;
+    description?: string;
+    template_id?: string;
+    stage?: HookStage;
+    matcher?: string;
+    command?: string;
+    target_dir?: string;
+  }) =>
+    request<TransactionPlan>('/api/assets/create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  previewFileEdit: (rel_path: string, content: string, title?: string) =>
+    request<TransactionPlan>('/api/file/preview', {
+      method: 'POST',
+      body: JSON.stringify({ rel_path, content, title }),
+    }),
+
+  updateAgent: (payload: {
+    agent_name: string;
+    model: string;
+    description: string;
+    matrix: ToolPermissionMatrix;
+    body?: string;
+  }) =>
+    request<TransactionPlan>('/api/agents/update', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  saveGuardrails: (payload: {
+    hooks: Array<{ stage: HookStage; matcher: string; command: string; timeout_secs?: number | null }>;
+    permissions: PermissionPolicy;
+  }) =>
+    request<TransactionPlan>('/api/guardrails/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  compileSoftRule: (rule_id: string) =>
+    request<TransactionPlan>('/api/rules/compile', {
+      method: 'POST',
+      body: JSON.stringify({ rule_id }),
+    }),
+
+  getWorkflowTemplates: () => request<LoopGraph[]>('/api/workflows/templates'),
+
+  saveWorkflow: (graph: LoopGraph) =>
+    request<TransactionPlan>('/api/workflows/save', {
+      method: 'POST',
+      body: JSON.stringify(graph),
+    }),
+
+  compileWorkflow: (
+    graph: LoopGraph,
+    options: {
+      save_workflow_md: boolean;
+      emit_slash_command: boolean;
+      emit_gate_script: boolean;
+      wire_stop_hook: boolean;
+    },
+  ) =>
+    request<TransactionPlan>('/api/workflows/compile', {
+      method: 'POST',
+      body: JSON.stringify({ graph, options }),
+    }),
+
+  runWorkflow: (graph: LoopGraph, options: { execute_script_gates: boolean; task_input: string }) =>
+    request<ExecutionRun>('/api/workflows/run', {
+      method: 'POST',
+      body: JSON.stringify({ graph, options }),
+    }),
+
+  quickFix: (quick_fix_id: string) =>
+    request<TransactionPlan>('/api/diagnostics/quickfix', {
+      method: 'POST',
+      body: JSON.stringify({ quick_fix_id }),
+    }),
+
+  applyTransaction: (plan: TransactionPlan, selected_paths?: string[]) =>
+    request<{ snapshot: SnapshotMeta; graph: HarnessGraph }>('/api/transactions/apply', {
+      method: 'POST',
+      body: JSON.stringify({ plan, selected_paths }),
+    }),
+
+  getSnapshots: () => request<SnapshotMeta[]>('/api/snapshots'),
+
+  rollbackSnapshot: (snapshot_id: string) =>
+    request<{ restored_files: string[]; graph: HarnessGraph }>('/api/snapshots/rollback', {
+      method: 'POST',
+      body: JSON.stringify({ snapshot_id }),
+    }),
+
+  testHook: (payload: {
+    stage: HookStage;
+    command: string;
+    tool_name: string;
+    file_path: string;
+    shell_command?: string;
+    custom_payload_json?: string;
+  }) =>
+    request<HookTestResult>('/api/hooks/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getAiPreflight: () => request<AiPreflightStatus>('/api/ai/preflight'),
+
+  runAiTask: (payload: { mode: string; goal: string; model: string }) =>
+    request<ExecutionRun>('/api/ai/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getRuns: () => request<ExecutionRun[]>('/api/runs'),
+};

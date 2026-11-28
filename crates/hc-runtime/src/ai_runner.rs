@@ -1,0 +1,484 @@
+//! 読み取り専用隔離 AI ストリーム実行器（`claude -p --output-format stream-json`）。
+//!
+//! セキュリティ境界:
+//! - `claude` には `Write` / `Edit` / `Bash` 権限を絶対に付与しない（`Read,Grep,Glob` のみ）。
+//! - `LOCKDOWN_SETTINGS` により `.env`・秘密鍵・`.aws`・`.ssh`・`CLAUDE.local.md` の読取を遮断する。
+//! - すべてのファイル変更提案は構造化 JSON として受け取り、`hc_core::sandbox` を通して Diff レビュー後に適用する。
+
+use anyhow::{Context, Result, anyhow, bail};
+use chrono::Utc;
+use hc_core::ir::{
+    ExecutionRun, ExecutionRunKind, ExecutionStatus, HarnessGraph, ModelChoice, TraceEvent,
+    TransactionPlan,
+};
+use hc_core::sandbox::{build_transaction_plan, is_allowed_path};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+/// 読み取り専用＆秘密情報遮断のロックダウン設定。
+pub const LOCKDOWN_SETTINGS: &str = r#"{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true,"deny":["Read(//**/.env)","Read(//**/.env.*)","Read(//**/*.pem)","Read(//**/*.key)","Read(//**/*.p12)","Read(//**/id_rsa*)","Read(//**/id_ed25519*)","Read(//**/.aws/**)","Read(//**/.ssh/**)","Read(//**/.npmrc)","Read(//**/.netrc)","Read(//**/credentials*)","Read(//**/secrets*)","Read(//**/CLAUDE.local.md)"]}}"#;
+
+/// 提案 JSON スキーマ。
+const PROPOSAL_SCHEMA: &str = r#"{
+  "type": "object",
+  "required": ["summary", "findings", "proposed_files"],
+  "properties": {
+    "summary": { "type": "string" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "title", "detail"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["blocker", "warning", "optimization"] },
+          "title": { "type": "string" },
+          "detail": { "type": "string" },
+          "file_path": { "type": "string" }
+        }
+      }
+    },
+    "proposed_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rel_path", "content", "rationale"],
+        "properties": {
+          "rel_path": { "type": "string" },
+          "content": { "type": "string" },
+          "rationale": { "type": "string" }
+        }
+      }
+    }
+  }
+}"#;
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AiPreflightStatus {
+    pub available: bool,
+    pub binary_path: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AiTaskRequest {
+    /// "audit" | "improve" | "design_workflow"
+    pub mode: String,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub model: ModelChoice,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct AiStructuredProposal {
+    summary: String,
+    #[serde(default)]
+    findings: Vec<AiFinding>,
+    #[serde(default)]
+    proposed_files: Vec<AiProposedFile>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct AiFinding {
+    severity: String,
+    title: String,
+    detail: String,
+    #[serde(default)]
+    file_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct AiProposedFile {
+    rel_path: String,
+    content: String,
+    #[serde(default)]
+    rationale: String,
+}
+
+/// ローカルの `claude` CLI が利用可能か確認する。
+pub async fn check_claude_preflight() -> AiPreflightStatus {
+    let out = Command::new("claude").arg("--version").output().await;
+    match out {
+        Ok(o) if o.status.success() => AiPreflightStatus {
+            available: true,
+            binary_path: Some("claude".into()),
+            version: Some(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+        },
+        _ => AiPreflightStatus {
+            available: false,
+            binary_path: None,
+            version: None,
+        },
+    }
+}
+
+/// 読み取り専用の `claude -p` 引数を構築する（Write/Edit/Bash は絶対に含めない）。
+pub fn build_readonly_claude_args(
+    prompt: &str,
+    schema: &str,
+    repo: Option<&Path>,
+    model: ModelChoice,
+) -> Vec<String> {
+    let tools = if repo.is_some() { "Read,Grep,Glob" } else { "" };
+    let mut args: Vec<String> = vec![
+        "-p".into(),
+        prompt.into(),
+        "--restricted".into(),
+        "--strict-mcp-config".into(),
+        "--tools".into(),
+        tools.into(),
+        "--permission-mode".into(),
+        "dontAsk".into(),
+        "--settings".into(),
+        LOCKDOWN_SETTINGS.into(),
+        "--no-session-persistence".into(),
+        "--json-schema".into(),
+        schema.into(),
+        "--output-format".into(),
+        "stream-json".into(),
+        "--verbose".into(),
+    ];
+    if let Some(repo_path) = repo {
+        args.push("--allowedTools".into());
+        args.push(tools.into());
+        args.push("--add-dir".into());
+        args.push(repo_path.display().to_string());
+    }
+    if let Some(alias) = model.cli_alias() {
+        args.push("--model".into());
+        args.push(alias.into());
+    }
+    args
+}
+
+/// `claude -p --output-format stream-json` を起動し、リアルタイムに `TraceEvent` を配信しつつ
+/// 最終的に `TransactionPlan`（複数ファイル Diff 提案）付きの `ExecutionRun` を返す。
+pub async fn run_ai_harness_task(
+    repo_root: &Path,
+    graph: &HarnessGraph,
+    req: &AiTaskRequest,
+    event_tx: Option<&broadcast::Sender<TraceEvent>>,
+) -> Result<ExecutionRun> {
+    let run_id = Uuid::new_v4().to_string();
+    let started_at = Utc::now().to_rfc3339();
+    let t0 = Instant::now();
+    let mut events = Vec::new();
+
+    let kind = match req.mode.as_str() {
+        "design_workflow" => ExecutionRunKind::AiWorkflowDesign,
+        "improve" => ExecutionRunKind::AiImprove,
+        _ => ExecutionRunKind::AiAudit,
+    };
+    let title = match kind {
+        ExecutionRunKind::AiWorkflowDesign => "AI 自律ワークフロー設計".to_string(),
+        ExecutionRunKind::AiImprove => "AI ハーネス改善提案生成".to_string(),
+        _ => "AI ハーネス監査 (Read-Only)".to_string(),
+    };
+
+    emit(
+        event_tx,
+        &mut events,
+        TraceEvent {
+            id: Uuid::new_v4().to_string(),
+            timestamp: Utc::now().to_rfc3339(),
+            phase: "Preflight".into(),
+            kind: "ai_start".into(),
+            title: format!("{title} を開始（読み取り専用隔離モード）"),
+            detail: "Tools: Read, Grep, Glob のみ許可 / 秘密ファイル遮断有効".into(),
+            status: "running".into(),
+            duration_ms: None,
+            exit_code: None,
+        },
+    );
+
+    let prompt = build_task_prompt(graph, req);
+    let args = build_readonly_claude_args(&prompt, PROPOSAL_SCHEMA, Some(repo_root), req.model);
+
+    // 作業ディレクトリは空の一時ディレクトリにして隔離を徹底する
+    let sandbox_cwd = tempfile::tempdir()?;
+    let mut child = Command::new("claude")
+        .args(&args)
+        .current_dir(sandbox_cwd.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）")?;
+
+    let stdout = child.stdout.take().ok_or_else(|| anyhow!("stdout 取得失敗"))?;
+    let mut reader = BufReader::new(stdout).lines();
+
+    let mut final_json_text: Option<String> = None;
+
+    let stream_future = async {
+        while let Ok(Some(line)) = reader.next_line().await {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                if let Some(evt) = parse_stream_event(&val) {
+                    emit(event_tx, &mut events, evt);
+                }
+                if val.get("type").and_then(|v| v.as_str()) == Some("result") {
+                    if let Some(structured) = val.get("structured_output") {
+                        final_json_text = Some(structured.to_string());
+                    } else if let Some(res_str) = val.get("result").and_then(|v| v.as_str()) {
+                        final_json_text = Some(res_str.to_string());
+                    }
+                }
+            }
+        }
+    };
+
+    let timed = tokio::time::timeout(Duration::from_secs(240), stream_future).await;
+    if timed.is_err() {
+        let _ = child.kill().await;
+        bail!("AI 実行がタイムアウト（240秒）しました");
+    }
+
+    let status_res = child.wait().await?;
+    let duration_ms = t0.elapsed().as_millis() as u64;
+
+    let mut proposed_plan: Option<TransactionPlan> = None;
+    let mut exec_status = if status_res.success() {
+        ExecutionStatus::Succeeded
+    } else {
+        ExecutionStatus::Failed
+    };
+
+    if let Some(raw_json) = final_json_text {
+        let cleaned = extract_json_object(&raw_json).unwrap_or(&raw_json);
+        if let Ok(proposal) = serde_json::from_str::<AiStructuredProposal>(cleaned) {
+            emit(
+                event_tx,
+                &mut events,
+                TraceEvent {
+                    id: Uuid::new_v4().to_string(),
+                    timestamp: Utc::now().to_rfc3339(),
+                    phase: "Result".into(),
+                    kind: "ai_summary".into(),
+                    title: "AI 監査・提案完了".into(),
+                    detail: proposal.summary.clone(),
+                    status: "ok".into(),
+                    duration_ms: Some(duration_ms),
+                    exit_code: Some(0),
+                },
+            );
+
+            for finding in &proposal.findings {
+                emit(
+                    event_tx,
+                    &mut events,
+                    TraceEvent {
+                        id: Uuid::new_v4().to_string(),
+                        timestamp: Utc::now().to_rfc3339(),
+                        phase: finding.severity.clone(),
+                        kind: "ai_finding".into(),
+                        title: finding.title.clone(),
+                        detail: finding.detail.clone(),
+                        status: if finding.severity == "blocker" {
+                            "error"
+                        } else {
+                            "ok"
+                        }
+                        .into(),
+                        duration_ms: None,
+                        exit_code: None,
+                    },
+                );
+            }
+
+            // 安全境界（is_allowed_path）を通過するファイルのみ TransactionPlan 化
+            let safe_writes: Vec<(String, String)> = proposal
+                .proposed_files
+                .into_iter()
+                .filter(|f| is_allowed_path(&f.rel_path))
+                .map(|f| (f.rel_path, f.content))
+                .collect();
+
+            if !safe_writes.is_empty() {
+                match build_transaction_plan(
+                    repo_root,
+                    format!("{title} の提案差分"),
+                    proposal.summary,
+                    safe_writes,
+                ) {
+                    Ok(plan) => proposed_plan = Some(plan),
+                    Err(e) => {
+                        emit(
+                            event_tx,
+                            &mut events,
+                            TraceEvent {
+                                id: Uuid::new_v4().to_string(),
+                                timestamp: Utc::now().to_rfc3339(),
+                                phase: "Sandbox".into(),
+                                kind: "validation_error".into(),
+                                title: "提案ファイルの一部が安全検証に失敗".into(),
+                                detail: e.to_string(),
+                                status: "error".into(),
+                                duration_ms: None,
+                                exit_code: Some(1),
+                            },
+                        );
+                    }
+                }
+            }
+        } else {
+            exec_status = ExecutionStatus::Failed;
+        }
+    }
+
+    let mut metadata = BTreeMap::new();
+    metadata.insert("mode".into(), req.mode.clone());
+
+    Ok(ExecutionRun {
+        id: run_id,
+        kind,
+        title,
+        status: exec_status,
+        started_at,
+        finished_at: Some(Utc::now().to_rfc3339()),
+        duration_ms,
+        events,
+        proposed_plan,
+        metadata,
+    })
+}
+
+fn parse_stream_event(val: &serde_json::Value) -> Option<TraceEvent> {
+    let msg_type = val.get("type").and_then(|v| v.as_str())?;
+    if msg_type == "assistant" {
+        let content_arr = val
+            .get("message")
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_array())?;
+        for item in content_arr {
+            let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if item_type == "tool_use" {
+                let tool = item.get("name").and_then(|v| v.as_str()).unwrap_or("tool");
+                let input = item.get("input").map(|v| v.to_string()).unwrap_or_default();
+                let snippet: String = input.chars().take(180).collect();
+                return Some(TraceEvent {
+                    id: Uuid::new_v4().to_string(),
+                    timestamp: Utc::now().to_rfc3339(),
+                    phase: "Read-Only Tool".into(),
+                    kind: "tool_use".into(),
+                    title: format!("ツール呼出: {tool}"),
+                    detail: snippet,
+                    status: "running".into(),
+                    duration_ms: None,
+                    exit_code: None,
+                });
+            }
+            if item_type == "text" {
+                let txt = item.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+                if !txt.is_empty() && !txt.starts_with('{') {
+                    let snippet: String = txt.chars().take(200).collect();
+                    return Some(TraceEvent {
+                        id: Uuid::new_v4().to_string(),
+                        timestamp: Utc::now().to_rfc3339(),
+                        phase: "Reasoning".into(),
+                        kind: "ai_thought".into(),
+                        title: "AI 分析中".into(),
+                        detail: snippet,
+                        status: "running".into(),
+                        duration_ms: None,
+                        exit_code: None,
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+fn build_task_prompt(graph: &HarnessGraph, req: &AiTaskRequest) -> String {
+    let diag_summary: String = graph
+        .diagnostics
+        .iter()
+        .take(12)
+        .map(|d| format!("- [{:?}] {} ({})", d.severity, d.title, d.detail))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mode_instruction = match req.mode.as_str() {
+        "design_workflow" => format!(
+            "リポジトリの構成と既存スキル・エージェントを読み取り、次の目的に最適な自律ループ（`.harness/workflows/<name>.md` と必要なら補助スクリプト・フック）を設計して `proposed_files` に出力せよ。\n目的: {}",
+            if req.goal.is_empty() {
+                "テストと読み取り専用レビューを含む安全な機能開発ループ"
+            } else {
+                &req.goal
+            }
+        ),
+        "improve" => format!(
+            "以下の静的診断とリポジトリ内の実態を読み取り、最も効果の高いハーネス改善（コンテキスト整理、スキル同梱スクリプト、PreToolUse/Stopフック、サブエージェント権限是正）を具体的なファイル内容として `proposed_files` に提案せよ。\n追加指示: {}",
+            req.goal
+        ),
+        _ => "リポジトリのハーネス構成を詳細に監査し、自律運用時の暴走・見落とし・コンテキスト肥大リスクを `findings` に報告せよ。修正案があれば `proposed_files` にも含めよ。".to_string(),
+    };
+
+    format!(
+        r#"あなたは AI 自律開発ハーネス設計の専門家です。
+対象リポジトリ: {} (常時コンテキスト: {} tokens)
+
+現在の静的診断サマリ:
+{}
+
+タスク:
+{}
+
+制約:
+- 出力は必ず指定 JSON スキーマに従い、日本語で簡潔かつ具体的に記述すること。
+- `proposed_files` に含めてよいのはハーネス関連ファイル（AGENTS.md, CLAUDE.md, .claude/**, .harness/**, .mcp.json）のみ。アプリ本体コードは変更提案しないこと。
+"#,
+        graph.repo_name, graph.always_on_tokens, diag_summary, mode_instruction
+    )
+}
+
+fn extract_json_object(s: &str) -> Option<&str> {
+    let start = s.find('{')?;
+    let end = s.rfind('}')?;
+    if end >= start {
+        Some(&s[start..=end])
+    } else {
+        None
+    }
+}
+
+fn emit(
+    tx: Option<&broadcast::Sender<TraceEvent>>,
+    events: &mut Vec<TraceEvent>,
+    evt: TraceEvent,
+) {
+    if let Some(sender) = tx {
+        let _ = sender.send(evt.clone());
+    }
+    events.push(evt);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_args_strictly_enforce_readonly_boundary() {
+        let args = build_readonly_claude_args("audit", "{}", Some(Path::new("/repo")), ModelChoice::Sonnet);
+        let joined = args.join(" ");
+        assert!(joined.contains("--restricted --strict-mcp-config"));
+        assert!(joined.contains("--tools Read,Grep,Glob"));
+        assert!(joined.contains("--permission-mode dontAsk"));
+        assert!(joined.contains("--output-format stream-json"));
+        let non_settings: Vec<_> = args.iter().filter(|a| *a != LOCKDOWN_SETTINGS).collect();
+        for banned in ["Write", "Edit", "Bash", "WebFetch"] {
+            assert!(!non_settings.iter().any(|a| a.contains(banned)), "banned tool found: {banned}");
+        }
+    }
+}

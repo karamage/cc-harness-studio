@@ -1,0 +1,9 @@
+//! CC Harness Studio ランタイム＆実行エンジン（`hc-runtime`）。
+//!
+//! - `hook_test`: 模擬ペイロードによるフックスクリプトのドライラン検証器
+//! - `loop_runner`: 自律ループグラフのステップ実行・決定論的ゲート検証ランナー
+//! - `ai_runner`: `claude -p --output-format stream-json` の読み取り専用隔離ストリーム実行器
+
+pub mod ai_runner;
+pub mod hook_test;
+pub mod loop_runner;

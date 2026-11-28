@@ -1,0 +1,552 @@
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  FlaskConical,
+  Lock,
+  Play,
+  Plus,
+  Save,
+  Shield,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import {
+  HOOK_STAGES,
+  type HarnessGraph,
+  type HookStage,
+  type HookTestResult,
+  type PermissionPolicy,
+} from '../types';
+
+interface EditableHook {
+  id: string;
+  stage: HookStage;
+  matcher: string;
+  command: string;
+  issues: string[];
+  script_path: string | null;
+}
+
+interface GuardrailsViewProps {
+  graph: HarnessGraph;
+  onSaveGuardrails: (payload: {
+    hooks: Array<{ stage: HookStage; matcher: string; command: string; timeout_secs?: number | null }>;
+    permissions: PermissionPolicy;
+  }) => Promise<void>;
+  onTestHook: (payload: {
+    stage: HookStage;
+    command: string;
+    tool_name: string;
+    file_path: string;
+    shell_command?: string;
+  }) => Promise<HookTestResult>;
+  onCompileSoftRule: (ruleId: string) => Promise<void>;
+  onOpenCreateHook: () => void;
+}
+
+export function GuardrailsView({
+  graph,
+  onSaveGuardrails,
+  onTestHook,
+  onCompileSoftRule,
+  onOpenCreateHook,
+}: GuardrailsViewProps) {
+  const [hooks, setHooks] = useState<EditableHook[]>([]);
+  const [perms, setPerms] = useState<PermissionPolicy>(graph.permissions);
+  const [newDeny, setNewDeny] = useState('');
+  const [newAllow, setNewAllow] = useState('');
+
+  // Hook Testbench state
+  const [testStage, setTestStage] = useState<HookStage>('PreToolUse');
+  const [testCommand, setTestCommand] = useState<string>(
+    graph.hooks[0]?.command || 'sh .harness/hooks/block-drizzle.sh',
+  );
+  const [testTool, setTestTool] = useState('Edit');
+  const [testFilePath, setTestFilePath] = useState('packages/api/drizzle/0001.sql');
+  const [testResult, setTestResult] = useState<HookTestResult | null>(null);
+  const [testing, setTesting] = useState(false);
+
+  useEffect(() => {
+    setHooks(
+      graph.hooks.map((h) => ({
+        id: h.id,
+        stage: h.stage,
+        matcher: h.matcher === '*' ? '' : h.matcher,
+        command: h.command,
+        issues: h.issues,
+        script_path: h.script_path,
+      })),
+    );
+    setPerms(structuredClone(graph.permissions));
+    if (graph.hooks[0] && !testCommand) {
+      setTestStage(graph.hooks[0].stage);
+      setTestCommand(graph.hooks[0].command);
+    }
+  }, [graph.hooks, graph.permissions]);
+
+  const addHookToStage = (stage: HookStage) => {
+    setHooks((prev) => [
+      ...prev,
+      {
+        id: `new-${Date.now()}`,
+        stage,
+        matcher: stage === 'PreToolUse' || stage === 'PostToolUse' ? 'Edit|Write' : '',
+        command: stage === 'Stop' ? 'pnpm test' : 'sh .harness/hooks/check.sh',
+        issues: [],
+        script_path: null,
+      },
+    ]);
+  };
+
+  const updateHook = (id: string, patch: Partial<EditableHook>) => {
+    setHooks((prev) => prev.map((h) => (h.id === id ? { ...h, ...patch } : h)));
+  };
+
+  const removeHook = (id: string) => {
+    setHooks((prev) => prev.filter((h) => h.id !== id));
+  };
+
+  const runTestbench = async () => {
+    if (!testCommand.trim()) return;
+    setTesting(true);
+    try {
+      const res = await onTestHook({
+        stage: testStage,
+        command: testCommand,
+        tool_name: testTool,
+        file_path: testFilePath,
+      });
+      setTestResult(res);
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const unprotectedRules = graph.soft_rules.filter((r) => !r.enforced && r.kind !== 'convention');
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden">
+      {/* ヘッダー */}
+      <div className="px-4 py-2 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 text-xs">
+          <Shield className="w-4 h-4 text-rose-400" />
+          <span className="font-semibold text-slate-100">Guardrails & Hook Pipeline</span>
+          <span className="text-slate-500">|</span>
+          <span className="text-slate-400">
+            6段階ライフサイクル制御 ＋ 模擬ペイロード検証 ＋ 自然言語ルールのフック昇華
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={onOpenCreateHook}
+            className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#172033] hover:bg-[#1f2c46] text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            スクリプト付きHook作成
+          </button>
+          <button
+            onClick={() =>
+              onSaveGuardrails({
+                hooks: hooks.map((h) => ({
+                  stage: h.stage,
+                  matcher: h.matcher,
+                  command: h.command,
+                })),
+                permissions: perms,
+              })
+            }
+            className="px-3 py-1 rounded-md text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-1.5"
+          >
+            <Save className="w-3.5 h-3.5" />
+            settings.json Diff プレビュー
+          </button>
+        </div>
+      </div>
+
+      {/* メインボディ */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+        {/* 1. 6段階ライフサイクル・パイプライン */}
+        <div className="overflow-x-auto pb-1">
+          <div className="grid grid-cols-6 gap-2.5 min-w-[1060px]">
+            {HOOK_STAGES.map((stage, idx) => {
+              const stageHooks = hooks.filter((h) => h.stage === stage);
+              const isCritical = stage === 'PreToolUse' || stage === 'Stop';
+              return (
+                <div
+                  key={stage}
+                  className={`rounded-xl border p-2.5 flex flex-col gap-2 min-h-[195px] ${
+                    isCritical
+                      ? 'bg-[#121623] border-rose-500/35'
+                      : 'bg-[#0f1420] border-[#1e273c]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-mono text-slate-500">{idx + 1}.</span>
+                      <span className="text-[11.5px] font-semibold text-slate-100 truncate">
+                        {stage}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => addHookToStage(stage)}
+                      className="p-1 rounded hover:bg-[#1e2940] text-slate-400 hover:text-white"
+                      title={`${stage} にフック追加`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {stageHooks.length === 0 ? (
+                    <div className="flex-1 flex items-center justify-center text-[10.5px] text-slate-600 border border-dashed border-[#1e273c] rounded-lg p-2 text-center">
+                      フックなし
+                    </div>
+                  ) : (
+                    <div className="space-y-2 flex-1">
+                      {stageHooks.map((h) => (
+                        <div
+                          key={h.id}
+                          className={`p-2 rounded-lg bg-[#0a0e17] border space-y-1.5 ${
+                            h.issues.length > 0 ? 'border-rose-500/60' : 'border-[#232e46]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <input
+                              value={h.matcher}
+                              onChange={(e) => updateHook(h.id, { matcher: e.target.value })}
+                              placeholder="matcher (*)"
+                              className="w-full px-1.5 py-0.5 rounded bg-[#121828] border border-[#232f48] font-mono text-[10px] text-amber-300"
+                            />
+                            <button
+                              onClick={() => removeHook(h.id)}
+                              className="p-0.5 text-slate-500 hover:text-rose-400 shrink-0"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={h.command}
+                            onChange={(e) => updateHook(h.id, { command: e.target.value })}
+                            className="w-full px-1.5 py-1 rounded bg-[#121828] border border-[#232f48] font-mono text-[10px] text-slate-200 resize-none"
+                          />
+                          {h.issues.map((iss, i) => (
+                            <div
+                              key={i}
+                              className="text-[10px] text-rose-300 flex items-start gap-1 leading-tight"
+                            >
+                              <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                              <span>{iss}</span>
+                            </div>
+                          ))}
+                          <button
+                            onClick={() => {
+                              setTestStage(h.stage);
+                              setTestCommand(h.command);
+                            }}
+                            className="w-full py-1 rounded bg-[#162034] hover:bg-indigo-600/40 text-[10px] text-sky-300 font-medium flex items-center justify-center gap-1"
+                          >
+                            <FlaskConical className="w-3 h-3" />
+                            テストベンチへ送る
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. 下段 2カラム: 左=Hook Testbench & Permissions / 右=Soft-to-Hard Rule Compiler */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* 左 7列: フックテストベンチ + Permissions */}
+          <div className="lg:col-span-7 space-y-4">
+            {/* Hook Testbench */}
+            <div className="rounded-xl bg-[#101521] border border-[#1f293f] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-sky-400" />
+                  <span className="text-xs font-semibold text-slate-100">
+                    フック・テストベンチ（模擬イベント検証）
+                  </span>
+                </div>
+                <span className="text-[10.5px] font-mono text-slate-400">
+                  exit 0=通過 / exit 2=ブロック＆フィードバック
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[10.5px] text-slate-400 block mb-1">ステージ</label>
+                  <select
+                    value={testStage}
+                    onChange={(e) => setTestStage(e.target.value as HookStage)}
+                    className="w-full px-2.5 py-1.5 rounded bg-[#090d15] border border-[#242f47] text-xs text-slate-100"
+                  >
+                    {HOOK_STAGES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] text-slate-400 block mb-1">模擬ツール</label>
+                  <select
+                    value={testTool}
+                    onChange={(e) => setTestTool(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded bg-[#090d15] border border-[#242f47] text-xs text-slate-100 font-mono"
+                  >
+                    <option value="Edit">Edit</option>
+                    <option value="Write">Write</option>
+                    <option value="Read">Read</option>
+                    <option value="Bash">Bash</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10.5px] text-slate-400 block mb-1">対象ファイルパス</label>
+                  <input
+                    value={testFilePath}
+                    onChange={(e) => setTestFilePath(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded bg-[#090d15] border border-[#242f47] font-mono text-xs text-amber-300"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  value={testCommand}
+                  onChange={(e) => setTestCommand(e.target.value)}
+                  placeholder="実行するフックコマンドまたは sh .harness/hooks/..."
+                  className="flex-1 px-3 py-1.5 rounded-lg bg-[#090d15] border border-[#242f47] font-mono text-xs text-slate-100"
+                />
+                <button
+                  disabled={testing}
+                  onClick={runTestbench}
+                  className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {testing ? '実行中...' : 'サンドボックス実行'}
+                </button>
+              </div>
+
+              {testResult && (
+                <div
+                  className={`rounded-lg border p-3 space-y-2 ${
+                    testResult.exit_code === 0
+                      ? 'bg-emerald-500/10 border-emerald-500/40'
+                      : testResult.exit_code === 2
+                      ? 'bg-amber-500/10 border-amber-500/45'
+                      : 'bg-rose-500/10 border-rose-500/45'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span className="flex items-center gap-1.5">
+                      {testResult.exit_code === 0 ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      ) : testResult.exit_code === 2 ? (
+                        <ShieldAlert className="w-4 h-4 text-amber-400" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-400" />
+                      )}
+                      {testResult.verdict}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {testResult.run.duration_ms}ms
+                    </span>
+                  </div>
+                  {testResult.stderr && (
+                    <div>
+                      <div className="text-[10px] font-mono text-slate-400 mb-0.5">
+                        stderr (AI へ注入されるフィードバック):
+                      </div>
+                      <pre className="p-2 rounded bg-black/35 font-mono text-[11px] text-amber-200 whitespace-pre-wrap">
+                        {testResult.stderr}
+                      </pre>
+                    </div>
+                  )}
+                  {testResult.stdout && (
+                    <div>
+                      <div className="text-[10px] font-mono text-slate-400 mb-0.5">stdout:</div>
+                      <pre className="p-2 rounded bg-black/35 font-mono text-[11px] text-slate-300 whitespace-pre-wrap">
+                        {testResult.stdout}
+                      </pre>
+                    </div>
+                  )}
+                  {testResult.hints.map((h, i) => (
+                    <div key={i} className="text-[11px] text-rose-200 flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                      <span>{h}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Permissions Allow / Deny */}
+            <div className="rounded-xl bg-[#101521] border border-[#1f293f] p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+                <Lock className="w-4 h-4 text-rose-400" />
+                Tool Permissions Boundary (.claude/settings.json)
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {/* Deny */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-rose-300">Deny (強制拒否)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {perms.deny.map((rule, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[11px] font-mono text-rose-200 flex items-center gap-1"
+                      >
+                        {rule}
+                        <button
+                          onClick={() =>
+                            setPerms({ ...perms, deny: perms.deny.filter((_, i) => i !== idx) })
+                          }
+                          className="hover:text-white"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={newDeny}
+                      onChange={(e) => setNewDeny(e.target.value)}
+                      placeholder="Read(./.env.*)"
+                      className="flex-1 px-2 py-1 rounded bg-[#090d15] border border-[#242f47] font-mono text-[11px] text-slate-200"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!newDeny.trim()) return;
+                        setPerms({ ...perms, deny: [...perms.deny, newDeny.trim()] });
+                        setNewDeny('');
+                      }}
+                      className="px-2 py-1 rounded bg-rose-600/80 text-white text-[11px]"
+                    >
+                      追加
+                    </button>
+                  </div>
+                </div>
+
+                {/* Allow */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-emerald-300">Allow (自動許可)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {perms.allow.map((rule, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-mono text-emerald-200 flex items-center gap-1"
+                      >
+                        {rule}
+                        <button
+                          onClick={() =>
+                            setPerms({ ...perms, allow: perms.allow.filter((_, i) => i !== idx) })
+                          }
+                          className="hover:text-white"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={newAllow}
+                      onChange={(e) => setNewAllow(e.target.value)}
+                      placeholder="Bash(pnpm test:*)"
+                      className="flex-1 px-2 py-1 rounded bg-[#090d15] border border-[#242f47] font-mono text-[11px] text-slate-200"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!newAllow.trim()) return;
+                        setPerms({ ...perms, allow: [...perms.allow, newAllow.trim()] });
+                        setNewAllow('');
+                      }}
+                      className="px-2 py-1 rounded bg-emerald-600/80 text-white text-[11px]"
+                    >
+                      追加
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 右 5列: Soft-to-Hard Rule Compiler */}
+          <div className="lg:col-span-5 rounded-xl bg-[#101521] border border-[#1f293f] p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-400" />
+                <span className="text-xs font-semibold text-slate-100">
+                  Soft-to-Hard Rule Compiler
+                </span>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300">
+                未保護 {unprotectedRules.length} / {graph.soft_rules.length}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              AGENTS.md / CLAUDE.md の自然言語ルール（お願い）を解析し、決定論的フック・権限ルールへ昇華させます。
+            </p>
+
+            <div className="space-y-2 flex-1 overflow-y-auto">
+              {graph.soft_rules.length === 0 ? (
+                <div className="text-xs text-slate-500 py-6 text-center">
+                  自然言語の禁止・必須ルールは検出されませんでした。
+                </div>
+              ) : (
+                graph.soft_rules.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className={`p-3 rounded-lg border space-y-2 ${
+                      rule.enforced
+                        ? 'bg-emerald-500/5 border-emerald-500/30'
+                        : 'bg-amber-500/8 border-amber-500/35'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-mono text-slate-400">
+                        {rule.source_path}:{rule.line_number}
+                      </span>
+                      {rule.enforced ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-medium">
+                          Hard 保護済み
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-medium">
+                          Soft Only (お願い)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-100 leading-snug">{rule.text}</div>
+                    {rule.enforced ? (
+                      <div className="text-[10.5px] font-mono text-emerald-300/90">
+                        強制元: {rule.enforced_by}
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => onCompileSoftRule(rule.id)}
+                        className="w-full py-1.5 px-2.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
+                      >
+                        <span>{rule.suggested_stage} ガードレールを生成</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

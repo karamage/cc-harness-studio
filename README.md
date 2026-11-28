@@ -1,43 +1,36 @@
-<div align="center">
-  <img src="crates/app/assets/AppIcon.png" alt="CC Harness Code logo" width="120" height="120">
+# CC Harness Studio
 
-  <h1>CC Harness Code</h1>
+**An integrated design, wiring, simulation, and verification studio for autonomous AI harnesses.**
 
-  <p><strong>Your AI harness — AGENTS.md, skills, workflows — in one place.</strong></p>
+CC Harness Studio reads scattered Markdown, JSON, and script assets across a repository (`AGENTS.md`, `CLAUDE.md`, `.claude/{rules,skills,agents,commands,settings.json}`, `.mcp.json`, `.harness/**`) into a single **Unified Harness Graph IR** and lets you design, wire, simulate, compile, and verify autonomous AI control loops from one studio.
 
-  <p>A macOS app (Rust + gpui) to map, edit and continuously improve the harness that lets coding agents work on their own: context files, skills, subagents, commands, workflows and hooks. AI features run on your local <code>claude -p</code>.</p>
+## 5 Studio Workspaces
 
-  <p><a href="README.ja.md">日本語の README</a></p>
-</div>
+1. **System Topology Canvas** — 5-lane visual architecture (`Context Hierarchy` → `Entrypoints` → `Agents & Loops` → `Skill Bundles` → `Guardrails & MCP`) with direct drag-to-wire (`@import`, Skill assignment, MCP permissions) and live diagnostic overlays.
+2. **Autonomous Loop & Workflow Studio** — Visual DAG + explicit `LoopFrame` builder (`max_iterations`, `exit_condition`, `context_isolation`, `progress_file`, `HumanGate`) with 4 built-in templates and a **Harness Compiler** that emits executable `/run-<name>` slash commands, `.harness/scripts/run-<name>-gate.sh`, and optional `Stop` hooks.
+3. **Context & Bundle Workbench** — Target-path **Context Stack Simulator** + Token Budget Waterfall, `AGENTS.md`/`CLAUDE.md` duplication consolidator, unified **Skill + `scripts/` + `references/` CodeMirror 6 editor**, and **Subagent Permission Matrix**.
+4. **Guardrails & Hook Pipeline** — 6-stage lifecycle pipeline (`SessionStart` → `Stop`), sandboxed **Hook Testbench** with simulated JSON payloads (`exit 0` vs `exit 2`), `.claude/settings.json` structured editor, and **Soft-to-Hard Rule Compiler** converting natural-language rules into deterministic hook scripts.
+5. **Execution Lab & Diagnostics** — Actionable `Blocker` / `Warning` / `Optimization` diagnostics with 1-click Quick Fix diffs, real-time WebSocket execution trace streaming, read-only isolated `claude -p --output-format stream-json` co-design, and multi-file Hunk Diff review with automatic snapshot rollback.
 
-<p align="center"><img src="docs/images/atlas.png" alt="Harness atlas" width="880"></p>
-
-> [!NOTE]
-> Independent project, not affiliated with Anthropic. Claude is a trademark of Anthropic, PBC.
-
-## Features
-
-- **Atlas** — scans the repository (no AI, respects `.gitignore`) and lays out context files, agents, commands, skills, workflows, hooks and MCP servers in columns, connected by `@imports`, links, name mentions and workflow calls.
-- **Flow editor** — workflows are plain Markdown with a mermaid `flowchart`, so GitHub renders them and agents read them as-is. Node shapes carry meaning (`[[skill: x]]`, `((agent))`, `[(context)]`, `{decision}`, `{{loop}}`, `>human]`). Drag, connect, auto-layout; positions round-trip through `%% @layout` comments and per-node instructions through `## id · label` sections.
-- **Markdown editor** — soft wrap, IME, undo/redo, list continuation, split preview that renders mermaid flowcharts as graphs, outline, findings and references per file.
-- **Insights** — deterministic lint (missing/oversized context, broken refs, duplicated AGENTS.md/CLAUDE.md, weak skill descriptions, dangling workflow nodes, missing exits, no verification commands…) plus a Claude audit scoring five axes with proposals you review as diffs.
-- **Self-evolving loop** — evaluate → propose → apply → re-evaluate until a target score or round limit. Auto-apply or approve per round; every round is backed up and can be rolled back. On the bundled sample, three rounds took the score from 58 to 72.
-- **Generate workflows** from a one-line goal, **refine any file** with Claude, **⌘K palette**, and a **bundled sample** to try it out.
-
-## Safety
-
-Claude runs read-only (`--restricted`, `--tools Read,Grep,Glob`, `dontAsk`, reads/writes outside the working dirs blocked, secrets denied) and only returns JSON proposals. The app writes, and only to harness Markdown (`AGENTS.md`/`CLAUDE.md`, `SKILL.md`, `.claude/{skills,agents,commands,rules,workflows}/`, `.harness/`), after backing up the original.
-
-## Build
+## Quick Start
 
 ```bash
-scripts/bundle.sh             # target/CC Harness Code.app (~7 MB, ad-hoc signed)
+# 1. Build UI & run Rust tests
+cd ui && npm install && npm run build && cd ..
 cargo test --workspace
-cargo run -p cc-harness-code -- <repo>
+
+# 2. Launch native macOS desktop app
+cargo run -p cc-harness-studio
+
+# 3. Or launch local Web Studio server
+cargo run -p cc-harness-studio -- studio --port 4173 --open
+
+# 4. Headless CLI (CI / scripts)
+cargo run -p cc-harness-studio -- check examples/pocket-ledger
+cargo run -p cc-harness-studio -- compile examples/pocket-ledger --workflow feature-loop
+
+# 5. Build self-contained macOS .app bundle
+scripts/bundle.sh
 ```
 
-Requires stable Rust and Xcode command line tools. Install [Claude Code](https://claude.com/claude-code) for the AI features; everything else works without it.
-
-## License
-
-MIT. Bundled JetBrains Mono is under the SIL Open Font License; the single-line input is based on a gpui example (Apache-2.0, see `LICENSES/`).
+See [README.ja.md](README.ja.md) for Japanese documentation and [PLAN.md](PLAN.md) for the full architecture specification.

@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Inter", system-ui, sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: #090b10;
+    color: #e6eaf2;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+/* スクロールバーの繊細なスタイリング */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #262f42;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4763;
+}
+
+/* React Flow ダークスタジオ調整 */
+.react-flow__background {
+  background-color: #090b10;
+}
+.react-flow__controls {
+  background: #121722 !important;
+  border: 1px solid #242d40 !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.react-flow__controls-button {
+  background: #121722 !important;
+  border-bottom: 1px solid #1f2738 !important;
+  fill: #94a3b8 !important;
+}
+.react-flow__controls-button:hover {
+  background: #1c2436 !important;
+  fill: #f8fafc !important;
+}
+.react-flow__minimap {
+  background: #0e121b !important;
+  border: 1px solid #242d40 !important;
+  border-radius: 10px !important;
+}
+.react-flow__edge-textbg {
+  fill: #0f1420;
+}
+.react-flow__edge-text {
+  fill: #cbd5e1;
+  font-size: 10px;
+  font-weight: 500;
+}
+.react-flow__attribution {
+  display: none;
+}
+
+/* CodeMirror 6 コンテナ調整 */
+.cm-editor {
+  height: 100%;
+  font-size: 12.5px;
+  background: #0c1018 !important;
+}
+.cm-gutters {
+  background: #0a0d14 !important;
+  border-right: 1px solid #1d2433 !important;
+  color: #4b5568 !important;
+}
+.cm-scroller {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+}

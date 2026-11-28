@@ -1,13 +1,20 @@
 #!/bin/bash
-# .app を作ってアドホック署名する。公証はしない。
+# UI をビルドし、CC Harness Studio の macOS .app バンドルを作ってアドホック署名する。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --release -p cc-harness-code
-APP="target/CC Harness Code.app"
+
+echo "[1/3] Building Studio Frontend (ui/dist)..."
+(cd ui && ./node_modules/.bin/tsc -b && ./node_modules/.bin/vite build)
+
+echo "[2/3] Building Rust release binary (cc-harness-studio)..."
+cargo build --release -p cc-harness-studio --offline
+
+echo "[3/3] Packaging target/CC Harness Studio.app..."
+APP="target/CC Harness Studio.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/cc-harness-code "$APP/Contents/MacOS/"
-cp crates/app/assets/Info.plist "$APP/Contents/Info.plist"
-cp crates/app/assets/AppIcon.icns "$APP/Contents/Resources/"
-codesign --force --deep --sign - "$APP" 2>/dev/null
+cp target/release/cc-harness-studio "$APP/Contents/MacOS/"
+cp crates/hc-studio/assets/Info.plist "$APP/Contents/Info.plist"
+cp crates/hc-studio/assets/AppIcon.icns "$APP/Contents/Resources/"
+codesign --force --deep --sign - "$APP" 2>/dev/null || true
 du -sh "$APP"

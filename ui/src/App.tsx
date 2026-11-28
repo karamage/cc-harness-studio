@@ -1,0 +1,634 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertOctagon,
+  FolderOpen,
+  GitBranch,
+  Layers,
+  Network,
+  RefreshCw,
+  Search,
+  Shield,
+  Sparkles,
+  Workflow,
+} from 'lucide-react';
+import { api } from './api';
+import type {
+  AiPreflightStatus,
+  ExecutionRun,
+  HarnessGraph,
+  HookStage,
+  LoopGraph,
+  SnapshotMeta,
+  StudioView,
+  TraceEvent,
+  TransactionPlan,
+} from './types';
+import { TopologyView } from './views/TopologyView';
+import { LoopsView } from './views/LoopsView';
+import { ContextWorkbenchView } from './views/ContextWorkbenchView';
+import { GuardrailsView } from './views/GuardrailsView';
+import { ExecutionLabView } from './views/ExecutionLabView';
+import { NodeInspector } from './components/NodeInspector';
+import { DiffDrawer } from './components/DiffDrawer';
+import { CommandPalette } from './components/CommandPalette';
+
+const NAV_ITEMS: Array<{
+  id: StudioView;
+  label: string;
+  short: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'topology', label: 'System Topology Canvas', short: 'Topology', icon: Network },
+  { id: 'loops', label: 'Autonomous Loop Studio', short: 'Loops', icon: Workflow },
+  { id: 'context', label: 'Context & Bundle Workbench', short: 'Context', icon: Layers },
+  { id: 'guardrails', label: 'Guardrails & Hook Pipeline', short: 'Guardrails', icon: Shield },
+  { id: 'lab', label: 'Execution Lab & Diagnostics', short: 'Lab', icon: Activity },
+];
+
+export default function App() {
+  const [graph, setGraph] = useState<HarnessGraph | null>(null);
+  const [templates, setTemplates] = useState<LoopGraph[]>([]);
+  const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
+  const [runs, setRuns] = useState<ExecutionRun[]>([]);
+  const [aiPreflight, setAiPreflight] = useState<AiPreflightStatus | null>(null);
+  const [sampleRepo, setSampleRepo] = useState<string | null>(null);
+
+  const [view, setView] = useState<StudioView>('topology');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [focusWorkflow, setFocusWorkflow] = useState<string | null>(null);
+  const [focusContextId, setFocusContextId] = useState<string | null>(null);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'trace' | 'diff' | 'snapshots'>('trace');
+  const [traceEvents, setTraceEvents] = useState<TraceEvent[]>([]);
+  const [pendingPlan, setPendingPlan] = useState<TransactionPlan | null>(null);
+  const [applying, setApplying] = useState(false);
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<'search' | 'create'>('search');
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const notify = useCallback((kind: 'ok' | 'err', text: string) => {
+    setToast({ kind, text });
+    window.setTimeout(() => {
+      setToast((cur) => (cur?.text === text ? null : cur));
+    }, 4500);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [g, snaps, r, proj] = await Promise.all([
+        api.getGraph(),
+        api.getSnapshots(),
+        api.getRuns(),
+        api.getProjects(),
+      ]);
+      setGraph(g);
+      setSnapshots(snaps);
+      setRuns(r);
+      setSampleRepo(proj.sample_repo);
+    } catch (e) {
+      notify('err', String(e));
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    void refreshAll();
+    void api.getWorkflowTemplates().then(setTemplates).catch(() => {});
+    void api.getAiPreflight().then(setAiPreflight).catch(() => {});
+  }, [refreshAll]);
+
+  // WebSocket ライブ接続（ファイル監視同期＆リアルタイム実行トレース）
+  useEffect(() => {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/ws`;
+    let ws: WebSocket | null = null;
+    let alive = true;
+    const connect = () => {
+      if (!alive) return;
+      ws = new WebSocket(wsUrl);
+      ws.onmessage = (msg) => {
+        try {
+          const parsed = JSON.parse(msg.data);
+          if (parsed.type === 'graph_changed') {
+            void api.getGraph().then(setGraph).catch(() => {});
+          } else if (parsed.type === 'trace') {
+            setTraceEvents((prev) => [parsed.payload as TraceEvent, ...prev].slice(0, 200));
+          } else if (parsed.type === 'run_finished') {
+            void api.getRuns().then(setRuns).catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      };
+      ws.onclose = () => {
+        if (alive) window.setTimeout(connect, 2500);
+      };
+    };
+    connect();
+    return () => {
+      alive = false;
+      ws?.close();
+    };
+  }, []);
+
+  // グローバルキーボードショートカット (Cmd+K)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteMode('search');
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const stagePlan = useCallback((plan: TransactionPlan) => {
+    setPendingPlan(plan);
+    setDrawerTab('diff');
+    setDrawerOpen(true);
+  }, []);
+
+  const handleApplyPlan = async (plan: TransactionPlan, selectedPaths: string[]) => {
+    setApplying(true);
+    try {
+      const res = await api.applyTransaction(plan, selectedPaths);
+      setGraph(res.graph);
+      setPendingPlan(null);
+      const snaps = await api.getSnapshots();
+      setSnapshots(snaps);
+      notify('ok', `適用完了（スナップショット ${res.snapshot.id} を保存しました）`);
+    } catch (e) {
+      notify('err', String(e));
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleRollback = async (snapshotId: string) => {
+    try {
+      const res = await api.rollbackSnapshot(snapshotId);
+      setGraph(res.graph);
+      notify('ok', `スナップショット ${snapshotId} へ復元しました (${res.restored_files.length} files)`);
+    } catch (e) {
+      notify('err', String(e));
+    }
+  };
+
+  const handleOpenRepoDialog = async () => {
+    try {
+      const g = await api.openProject({ pick_dialog: true });
+      setGraph(g);
+      setSelectedNodeId(null);
+      notify('ok', `リポジトリを開きました: ${g.repo_name}`);
+    } catch (e) {
+      const msg = String(e);
+      if (!msg.includes('キャンセル')) {
+        notify('err', msg);
+      }
+    }
+  };
+
+  const handleOpenSample = async () => {
+    if (!sampleRepo) return;
+    try {
+      const g = await api.openProject({ path: sampleRepo });
+      setGraph(g);
+      setSelectedNodeId(null);
+      notify('ok', `サンプルプロジェクトを開きました: ${g.repo_name}`);
+    } catch (e) {
+      notify('err', String(e));
+    }
+  };
+
+  const budgetPct = graph
+    ? Math.min(100, Math.round((graph.always_on_tokens / Math.max(1, graph.token_budget)) * 100))
+    : 0;
+  const blockerCount = graph?.diagnostics.filter((d) => d.severity === 'blocker').length ?? 0;
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#090b10] text-[#e6eaf2] overflow-hidden">
+      {/* 1. 統合トップヘッダーバー */}
+      <header className="h-12 px-3 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-3 shrink-0 select-none">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 pr-2 border-r border-[#1f283d]">
+            <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center shadow-sm">
+              <Sparkles className="w-3.5 h-3.5 text-white" />
+            </div>
+            <span className="text-xs font-bold tracking-tight text-slate-100">
+              CC Harness Studio
+            </span>
+          </div>
+
+          <button
+            onClick={handleOpenRepoDialog}
+            className="px-2.5 py-1 rounded-md bg-[#131927] hover:bg-[#1c2539] border border-[#222d44] text-xs font-medium text-slate-100 flex items-center gap-1.5 max-w-[230px]"
+            title={graph?.repo_root || 'リポジトリを開く'}
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">{graph?.repo_name || '読み込み中...'}</span>
+          </button>
+
+          {graph?.git_branch && (
+            <span className="px-2 py-0.5 rounded bg-[#141b2a] border border-[#212b40] text-[11px] font-mono text-slate-300 flex items-center gap-1 shrink-0">
+              <GitBranch className="w-3 h-3 text-indigo-400" />
+              {graph.git_branch}
+            </span>
+          )}
+
+          {sampleRepo && graph && graph.repo_root !== sampleRepo && (
+            <button
+              onClick={handleOpenSample}
+              className="px-2 py-0.5 rounded text-[11px] text-sky-300 hover:bg-sky-500/15"
+            >
+              サンプルを開く
+            </button>
+          )}
+        </div>
+
+        {/* 中央: 常時コンテキスト予算ゲージ */}
+        {graph && (
+          <button
+            onClick={() => setView('context')}
+            className="hidden md:flex items-center gap-2.5 px-3 py-1 rounded-lg bg-[#111624] hover:bg-[#161e30] border border-[#1f293e] transition"
+            title="クリックしてコンテキスト積層シミュレータを開く"
+          >
+            <span className="text-[10.5px] text-slate-400">常時コンテキスト</span>
+            <div className="w-28 h-2 rounded-full bg-[#090c14] overflow-hidden border border-[#222d44]">
+              <div
+                className={`h-full rounded-full ${
+                  budgetPct > 90
+                    ? 'bg-rose-500'
+                    : budgetPct > 70
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                }`}
+                style={{ width: `${budgetPct}%` }}
+              />
+            </div>
+            <span className="font-mono text-[11px] text-slate-200">
+              {graph.always_on_tokens.toLocaleString()}{' '}
+              <span className="text-slate-500">/ {(graph.token_budget / 1000).toFixed(0)}k</span>
+            </span>
+          </button>
+        )}
+
+        {/* 右: Cmd+K パレット・診断バッジ・更新 */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => {
+              setPaletteMode('search');
+              setPaletteOpen(true);
+            }}
+            className="px-2.5 py-1 rounded-md bg-[#121826] hover:bg-[#1a2235] border border-[#232e46] text-xs text-slate-300 flex items-center gap-2"
+          >
+            <Search className="w-3.5 h-3.5 text-slate-400" />
+            <span className="hidden sm:inline">検索・作成</span>
+            <kbd className="px-1 rounded bg-[#1d273c] text-[10px] font-mono text-slate-400">
+              ⌘K
+            </kbd>
+          </button>
+
+          <button
+            onClick={() => setView('lab')}
+            className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
+              blockerCount > 0
+                ? 'bg-rose-500/15 border-rose-500/50 text-rose-200'
+                : 'bg-[#121826] border-[#232e46] text-slate-300 hover:text-white'
+            }`}
+          >
+            <AlertOctagon
+              className={`w-3.5 h-3.5 ${blockerCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}
+            />
+            <span>
+              {blockerCount > 0
+                ? `Blocker ${blockerCount}`
+                : `診断 ${graph?.diagnostics.length ?? 0}`}
+            </span>
+          </button>
+
+          <button
+            onClick={() => void refreshAll()}
+            className="p-1.5 rounded-md hover:bg-[#1a2235] text-slate-400 hover:text-slate-100"
+            title="リポジトリを再スキャン"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* 2. メイン空間: 左スリムアクティビティレール ＋ 中央キャンバス/ワークベンチ ＋ 右インスペクタ */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* 左端アクティビティレール（5スタジオモード） */}
+        <aside className="w-16 border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = view === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setView(item.id)}
+                title={item.label}
+                className={`w-12 py-2 rounded-xl flex flex-col items-center gap-1 transition relative ${
+                  active
+                    ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/45'
+                    : 'text-slate-500 hover:text-slate-200 hover:bg-[#131926] border border-transparent'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span className="text-[9.5px] font-medium leading-none">{item.short}</span>
+                {item.id === 'lab' && blockerCount > 0 && (
+                  <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
+                )}
+              </button>
+            );
+          })}
+        </aside>
+
+        {/* 中央＋右インスペクタ＋下部ドロワー */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 flex overflow-hidden">
+            {/* 中央メインワークスペース */}
+            <main className="flex-1 min-w-0 overflow-hidden">
+              {!graph ? (
+                <div className="h-full flex items-center justify-center text-slate-400 text-xs">
+                  ハーネスグラフを解析しています...
+                </div>
+              ) : (
+                <>
+                  {view === 'topology' && (
+                    <TopologyView
+                      graph={graph}
+                      selectedNodeId={selectedNodeId}
+                      onSelectNode={setSelectedNodeId}
+                      onWireNodes={async (src, dst) => {
+                        try {
+                          const plan = await api.wireNodes(src, dst);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onOpenQuickCreate={() => {
+                        setPaletteMode('create');
+                        setPaletteOpen(true);
+                      }}
+                    />
+                  )}
+
+                  {view === 'loops' && (
+                    <LoopsView
+                      graph={graph}
+                      templates={templates}
+                      initialWorkflowName={focusWorkflow}
+                      onSaveWorkflow={async (wf) => {
+                        try {
+                          const plan = await api.saveWorkflow(wf);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onCompileWorkflow={async (wf, opts) => {
+                        try {
+                          const plan = await api.compileWorkflow(wf, opts);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onRunWorkflow={async (wf, executeGates) => {
+                        setDrawerTab('trace');
+                        setDrawerOpen(true);
+                        try {
+                          const run = await api.runWorkflow(wf, {
+                            execute_script_gates: executeGates,
+                            task_input: '',
+                          });
+                          setRuns((prev) => [run, ...prev]);
+                          notify('ok', `ワークフロー検証完了: ${run.status}`);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onCreateFromTemplate={async (tpl) => {
+                        try {
+                          const plan = await api.saveWorkflow(tpl);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                    />
+                  )}
+
+                  {view === 'context' && (
+                    <ContextWorkbenchView
+                      graph={graph}
+                      initialSelectedId={focusContextId}
+                      onSimulateContext={(path, prompt) => api.simulateContext(path, prompt)}
+                      onConsolidateContext={async () => {
+                        try {
+                          const plan = await api.consolidateContext();
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onPreviewFileEdit={async (relPath, content, title) => {
+                        try {
+                          const plan = await api.previewFileEdit(relPath, content, title);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onUpdateAgent={async (payload) => {
+                        try {
+                          const plan = await api.updateAgent(payload);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onOpenCreateSkill={() => {
+                        setPaletteMode('create');
+                        setPaletteOpen(true);
+                      }}
+                    />
+                  )}
+
+                  {view === 'guardrails' && (
+                    <GuardrailsView
+                      graph={graph}
+                      onSaveGuardrails={async (payload) => {
+                        try {
+                          const plan = await api.saveGuardrails(payload);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onTestHook={async (payload) => {
+                        setDrawerTab('trace');
+                        setDrawerOpen(true);
+                        const res = await api.testHook(payload);
+                        setRuns((prev) => [res.run, ...prev]);
+                        return res;
+                      }}
+                      onCompileSoftRule={async (ruleId) => {
+                        try {
+                          const plan = await api.compileSoftRule(ruleId);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onOpenCreateHook={() => {
+                        setPaletteMode('create');
+                        setPaletteOpen(true);
+                      }}
+                    />
+                  )}
+
+                  {view === 'lab' && (
+                    <ExecutionLabView
+                      graph={graph}
+                      aiPreflight={aiPreflight}
+                      runs={runs}
+                      onQuickFix={async (qfId) => {
+                        try {
+                          const plan = await api.quickFix(qfId);
+                          stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onJumpToNode={(nodeId, targetView) => {
+                        setView(targetView);
+                        if (nodeId) {
+                          setSelectedNodeId(nodeId);
+                          if (targetView === 'loops' && nodeId.startsWith('wf:')) {
+                            setFocusWorkflow(nodeId.slice(3));
+                          }
+                          if (targetView === 'context') {
+                            setFocusContextId(nodeId);
+                          }
+                        }
+                      }}
+                      onRunAiTask={async (payload) => {
+                        setDrawerTab('trace');
+                        setDrawerOpen(true);
+                        try {
+                          const run = await api.runAiTask(payload);
+                          setRuns((prev) => [run, ...prev]);
+                          if (run.proposed_plan) {
+                            stagePlan(run.proposed_plan);
+                          }
+                          notify('ok', `AI 実行完了: ${run.title}`);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                      onOpenPlanInDiff={stagePlan}
+                    />
+                  )}
+                </>
+              )}
+            </main>
+
+            {/* 右インスペクタ（Topology モード時に文脈連動表示） */}
+            {graph && view === 'topology' && (
+              <NodeInspector
+                graph={graph}
+                nodeId={selectedNodeId}
+                onClose={() => setSelectedNodeId(null)}
+                onPreviewFileEdit={async (relPath, content, title) => {
+                  try {
+                    const plan = await api.previewFileEdit(relPath, content, title);
+                    stagePlan(plan);
+                  } catch (e) {
+                    notify('err', String(e));
+                  }
+                }}
+                onJumpToView={(targetView, focusId) => {
+                  setView(targetView);
+                  if (targetView === 'loops' && focusId) setFocusWorkflow(focusId);
+                  if (targetView === 'context' && focusId) setFocusContextId(focusId);
+                }}
+              />
+            )}
+          </div>
+
+          {/* 3. 下部折りたたみ式 ライブトレース＆Diffドロワー */}
+          <DiffDrawer
+            open={drawerOpen}
+            onToggle={() => setDrawerOpen((v) => !v)}
+            activeTab={drawerTab}
+            onTabChange={setDrawerTab}
+            traceEvents={traceEvents}
+            onClearTrace={() => setTraceEvents([])}
+            pendingPlan={pendingPlan}
+            onDismissPlan={() => setPendingPlan(null)}
+            onApplyPlan={handleApplyPlan}
+            snapshots={snapshots}
+            onRollback={handleRollback}
+            applying={applying}
+          />
+        </div>
+      </div>
+
+      {/* Cmd+K コマンド＆クイック作成パレット */}
+      <CommandPalette
+        open={paletteOpen}
+        initialMode={paletteMode}
+        onClose={() => setPaletteOpen(false)}
+        graph={graph}
+        onSelectNode={(nodeId, targetView) => {
+          setSelectedNodeId(nodeId);
+          if (targetView) {
+            setView(targetView);
+            if (targetView === 'loops' && nodeId.startsWith('wf:')) {
+              setFocusWorkflow(nodeId.slice(3));
+            }
+            if (targetView === 'context') {
+              setFocusContextId(nodeId);
+            }
+          }
+        }}
+        onSwitchView={setView}
+        onCreateAsset={async (payload: {
+          kind: string;
+          name: string;
+          description: string;
+          template_id?: string;
+          stage?: HookStage;
+          matcher?: string;
+        }) => {
+          try {
+            const plan = await api.createAsset(payload);
+            stagePlan(plan);
+          } catch (e) {
+            notify('err', String(e));
+          }
+        }}
+      />
+
+      {/* トースト通知 */}
+      {toast && (
+        <div
+          className={`fixed bottom-12 right-4 z-50 px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium ${
+            toast.kind === 'ok'
+              ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
+              : 'bg-rose-950/95 border-rose-500/60 text-rose-200'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}

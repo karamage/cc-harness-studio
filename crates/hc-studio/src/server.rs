@@ -1,0 +1,543 @@
+//! Axum HTTP API + WebSocket + 埋め込み Studio フロントエンド配信サーバー。
+
+use crate::state::StudioState;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::State;
+use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::StreamExt;
+use hc_core::compiler::{CompileOptions, compile_loop_graph};
+use hc_core::ir::{LoopGraph, TransactionPlan};
+use hc_core::lint::generate_quick_fix;
+use hc_core::rules::compile_soft_rule_to_guardrail;
+use hc_core::sandbox::{apply_transaction, build_single_file_plan, list_snapshots, rollback_snapshot};
+use hc_core::scan::scan_repository;
+use hc_core::simulator::{build_consolidate_claude_md_plan, simulate_context_stack};
+use hc_core::wiring::{
+    CreateAssetRequest, SaveGuardrailsRequest, UpdateAgentMatrixRequest, build_create_asset_plan,
+    build_save_guardrails_plan, build_update_agent_plan, wire_topology_nodes,
+};
+use hc_core::workflow::{builtin_templates, serialize_workflow_md};
+use hc_runtime::ai_runner::{AiTaskRequest, check_claude_preflight, run_ai_harness_task};
+use hc_runtime::hook_test::{HookTestRequest, run_hook_test};
+use hc_runtime::loop_runner::{WorkflowRunOptions, run_workflow_verification};
+use rust_embed::Embed;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tower_http::cors::CorsLayer;
+
+#[derive(Embed)]
+#[folder = "../../ui/dist"]
+struct UiAssets;
+
+#[derive(Serialize)]
+struct ApiError {
+    error: String,
+}
+
+type ApiResult<T> = Result<Json<T>, (StatusCode, Json<ApiError>)>;
+
+fn err_resp(code: StatusCode, msg: impl ToString) -> (StatusCode, Json<ApiError>) {
+    (code, Json(ApiError { error: msg.to_string() }))
+}
+
+pub fn build_router(state: Arc<StudioState>) -> Router {
+    Router::new()
+        .route("/api/graph", get(api_get_graph))
+        .route("/api/projects", get(api_get_projects))
+        .route("/api/projects/open", post(api_open_project))
+        .route("/api/simulate/context", post(api_simulate_context))
+        .route("/api/context/consolidate", post(api_consolidate_context))
+        .route("/api/wire", post(api_wire_nodes))
+        .route("/api/assets/create", post(api_create_asset))
+        .route("/api/file/preview", post(api_file_preview))
+        .route("/api/agents/update", post(api_update_agent))
+        .route("/api/guardrails/save", post(api_save_guardrails))
+        .route("/api/rules/compile", post(api_compile_soft_rule))
+        .route("/api/workflows/templates", get(api_workflow_templates))
+        .route("/api/workflows/save", post(api_save_workflow))
+        .route("/api/workflows/compile", post(api_compile_workflow))
+        .route("/api/workflows/run", post(api_run_workflow))
+        .route("/api/diagnostics/quickfix", post(api_quickfix))
+        .route("/api/transactions/apply", post(api_apply_transaction))
+        .route("/api/snapshots", get(api_list_snapshots))
+        .route("/api/snapshots/rollback", post(api_rollback_snapshot))
+        .route("/api/hooks/test", post(api_test_hook))
+        .route("/api/ai/preflight", get(api_ai_preflight))
+        .route("/api/ai/run", post(api_ai_run))
+        .route("/api/runs", get(api_list_runs))
+        .route("/ws", get(ws_handler))
+        .fallback(serve_ui_asset)
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+async fn api_get_graph(State(st): State<Arc<StudioState>>) -> ApiResult<hc_core::ir::HarnessGraph> {
+    let repo = st.repo_root.read().await.clone();
+    let graph = tokio::task::spawn_blocking(move || scan_repository(&repo))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(graph))
+}
+
+#[derive(Serialize)]
+struct ProjectsInfo {
+    current: String,
+    recent: Vec<String>,
+    sample_repo: Option<String>,
+}
+
+async fn api_get_projects(State(st): State<Arc<StudioState>>) -> ApiResult<ProjectsInfo> {
+    let current = st.repo_root.read().await.to_string_lossy().to_string();
+    let recent = st.recent_repos.read().await.clone();
+    let sample_repo = find_sample_repo().map(|p| p.to_string_lossy().to_string());
+    Ok(Json(ProjectsInfo {
+        current,
+        recent,
+        sample_repo,
+    }))
+}
+
+#[derive(Deserialize)]
+struct OpenProjectReq {
+    path: Option<String>,
+    #[serde(default)]
+    pick_dialog: bool,
+}
+
+async fn api_open_project(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<OpenProjectReq>,
+) -> ApiResult<hc_core::ir::HarnessGraph> {
+    let target = if req.pick_dialog {
+        let picked = tokio::task::spawn_blocking(|| {
+            rfd::FileDialog::new()
+                .set_title("ハーネスを開くリポジトリフォルダを選択")
+                .pick_folder()
+        })
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        match picked {
+            Some(p) => p,
+            None => return Err(err_resp(StatusCode::BAD_REQUEST, "キャンセルされました")),
+        }
+    } else if let Some(p) = req.path {
+        PathBuf::from(p)
+    } else {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "path を指定してください"));
+    };
+
+    let canonical = st
+        .set_repo(target)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let graph = tokio::task::spawn_blocking(move || scan_repository(&canonical))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(graph))
+}
+
+#[derive(Deserialize)]
+struct SimulateContextReq {
+    target_path: String,
+    #[serde(default)]
+    task_prompt: String,
+}
+
+async fn api_simulate_context(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<SimulateContextReq>,
+) -> ApiResult<hc_core::ir::ContextSimulationResult> {
+    let repo = st.repo_root.read().await.clone();
+    let graph = tokio::task::spawn_blocking(move || scan_repository(&repo))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(simulate_context_stack(
+        &graph,
+        &req.target_path,
+        &req.task_prompt,
+    )))
+}
+
+async fn api_consolidate_context(State(st): State<Arc<StudioState>>) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let repo2 = repo.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        let g = scan_repository(&repo)?;
+        build_consolidate_claude_md_plan(&repo2, &g)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+#[derive(Deserialize)]
+struct WireReq {
+    source_id: String,
+    target_id: String,
+}
+
+async fn api_wire_nodes(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<WireReq>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        let g = scan_repository(&repo)?;
+        wire_topology_nodes(&repo, &g, &req.source_id, &req.target_id)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+async fn api_create_asset(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<CreateAssetRequest>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan = tokio::task::spawn_blocking(move || build_create_asset_plan(&repo, &req))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+#[derive(Deserialize)]
+struct FilePreviewReq {
+    rel_path: String,
+    content: String,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+async fn api_file_preview(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<FilePreviewReq>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let title = req
+        .title
+        .unwrap_or_else(|| format!("ファイル編集: {}", req.rel_path));
+    let plan = tokio::task::spawn_blocking(move || {
+        build_single_file_plan(&repo, &req.rel_path, req.content, title)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+async fn api_update_agent(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<UpdateAgentMatrixRequest>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        let g = scan_repository(&repo)?;
+        build_update_agent_plan(&repo, &g, &req)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+async fn api_save_guardrails(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<SaveGuardrailsRequest>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan = tokio::task::spawn_blocking(move || build_save_guardrails_plan(&repo, &req))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+#[derive(Deserialize)]
+struct CompileSoftRuleReq {
+    rule_id: String,
+}
+
+async fn api_compile_soft_rule(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<CompileSoftRuleReq>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        let g = scan_repository(&repo)?;
+        let rule = g
+            .soft_rules
+            .iter()
+            .find(|r| r.id == req.rule_id)
+            .ok_or_else(|| anyhow::anyhow!("ルールが見つかりません: {}", req.rule_id))?;
+        compile_soft_rule_to_guardrail(&repo, rule)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+async fn api_workflow_templates() -> ApiResult<Vec<LoopGraph>> {
+    Ok(Json(builtin_templates()))
+}
+
+async fn api_save_workflow(
+    State(st): State<Arc<StudioState>>,
+    Json(graph): Json<LoopGraph>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let rel_path = if graph.rel_path.is_empty() {
+        format!(".harness/workflows/{}.md", graph.name)
+    } else {
+        graph.rel_path.clone()
+    };
+    let md = serialize_workflow_md(&graph);
+    let plan = tokio::task::spawn_blocking(move || {
+        build_single_file_plan(&repo, &rel_path, md, format!("ワークフロー保存: {}", graph.name))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+#[derive(Deserialize)]
+struct CompileWorkflowReq {
+    graph: LoopGraph,
+    #[serde(default)]
+    options: CompileOptions,
+}
+
+async fn api_compile_workflow(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<CompileWorkflowReq>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan =
+        tokio::task::spawn_blocking(move || compile_loop_graph(&repo, &req.graph, &req.options))
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+#[derive(Deserialize)]
+struct RunWorkflowReq {
+    graph: LoopGraph,
+    #[serde(default)]
+    options: WorkflowRunOptions,
+}
+
+async fn api_run_workflow(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<RunWorkflowReq>,
+) -> ApiResult<hc_core::ir::ExecutionRun> {
+    let repo = st.repo_root.read().await.clone();
+    let run = run_workflow_verification(&repo, &req.graph, &req.options, Some(&st.trace_tx))
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    st.record_run(run.clone()).await;
+    Ok(Json(run))
+}
+
+#[derive(Deserialize)]
+struct QuickFixReq {
+    quick_fix_id: String,
+}
+
+async fn api_quickfix(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<QuickFixReq>,
+) -> ApiResult<TransactionPlan> {
+    let repo = st.repo_root.read().await.clone();
+    let plan = tokio::task::spawn_blocking(move || {
+        let g = scan_repository(&repo)?;
+        generate_quick_fix(&repo, &g, &req.quick_fix_id)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(plan))
+}
+
+#[derive(Deserialize)]
+struct ApplyTransactionReq {
+    plan: TransactionPlan,
+    selected_paths: Option<Vec<String>>,
+}
+
+#[derive(Serialize)]
+struct ApplyTransactionResp {
+    snapshot: hc_core::ir::SnapshotMeta,
+    graph: hc_core::ir::HarnessGraph,
+}
+
+async fn api_apply_transaction(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<ApplyTransactionReq>,
+) -> ApiResult<ApplyTransactionResp> {
+    let repo = st.repo_root.read().await.clone();
+    let (snapshot, graph) = tokio::task::spawn_blocking(move || {
+        let snap = apply_transaction(&repo, &req.plan, req.selected_paths.as_deref())?;
+        let g = scan_repository(&repo)?;
+        Ok::<_, anyhow::Error>((snap, g))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(ApplyTransactionResp { snapshot, graph }))
+}
+
+async fn api_list_snapshots(
+    State(st): State<Arc<StudioState>>,
+) -> ApiResult<Vec<hc_core::ir::SnapshotMeta>> {
+    let repo = st.repo_root.read().await.clone();
+    let snaps = tokio::task::spawn_blocking(move || list_snapshots(&repo))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(snaps))
+}
+
+#[derive(Deserialize)]
+struct RollbackReq {
+    snapshot_id: String,
+}
+
+#[derive(Serialize)]
+struct RollbackResp {
+    restored_files: Vec<String>,
+    graph: hc_core::ir::HarnessGraph,
+}
+
+async fn api_rollback_snapshot(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<RollbackReq>,
+) -> ApiResult<RollbackResp> {
+    let repo = st.repo_root.read().await.clone();
+    let (restored_files, graph) = tokio::task::spawn_blocking(move || {
+        let files = rollback_snapshot(&repo, &req.snapshot_id)?;
+        let g = scan_repository(&repo)?;
+        Ok::<_, anyhow::Error>((files, g))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(RollbackResp {
+        restored_files,
+        graph,
+    }))
+}
+
+async fn api_test_hook(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<HookTestRequest>,
+) -> ApiResult<hc_runtime::hook_test::HookTestResult> {
+    let repo = st.repo_root.read().await.clone();
+    let res = run_hook_test(&repo, &req, Some(&st.trace_tx))
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    st.record_run(res.run.clone()).await;
+    Ok(Json(res))
+}
+
+async fn api_ai_preflight() -> ApiResult<hc_runtime::ai_runner::AiPreflightStatus> {
+    Ok(Json(check_claude_preflight().await))
+}
+
+async fn api_ai_run(
+    State(st): State<Arc<StudioState>>,
+    Json(req): Json<AiTaskRequest>,
+) -> ApiResult<hc_core::ir::ExecutionRun> {
+    let repo = st.repo_root.read().await.clone();
+    let repo_scan = repo.clone();
+    let graph = tokio::task::spawn_blocking(move || scan_repository(&repo_scan))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    let run = run_ai_harness_task(&repo, &graph, &req, Some(&st.trace_tx))
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    st.record_run(run.clone()).await;
+    Ok(Json(run))
+}
+
+async fn api_list_runs(
+    State(st): State<Arc<StudioState>>,
+) -> ApiResult<Vec<hc_core::ir::ExecutionRun>> {
+    let runs = st.runs.read().await.clone();
+    Ok(Json(runs))
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(st): State<Arc<StudioState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_ws(socket, st))
+}
+
+async fn handle_ws(mut socket: WebSocket, st: Arc<StudioState>) {
+    let mut rx = st.ws_tx.subscribe();
+    loop {
+        tokio::select! {
+            Ok(evt) = rx.recv() => {
+                if let Ok(text) = serde_json::to_string(&evt) {
+                    if socket.send(Message::Text(text.into())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            msg = socket.next() => {
+                match msg {
+                    Some(Ok(Message::Close(_))) | None => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+async fn serve_ui_asset(uri: Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    let req_path = if path.is_empty() { "index.html" } else { path };
+
+    let asset = UiAssets::get(req_path).or_else(|| UiAssets::get("index.html"));
+    match asset {
+        Some(content) => {
+            let mime = mime_guess::from_path(req_path).first_or_octet_stream();
+            let mut resp = Response::new(axum::body::Body::from(content.data.into_owned()));
+            if let Ok(hv) = HeaderValue::from_str(mime.as_ref()) {
+                resp.headers_mut().insert(header::CONTENT_TYPE, hv);
+            }
+            resp
+        }
+        None => (StatusCode::NOT_FOUND, "UI assets not found").into_response(),
+    }
+}
+
+pub fn find_sample_repo() -> Option<PathBuf> {
+    let candidates = [
+        PathBuf::from("examples/pocket-ledger"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/pocket-ledger"),
+    ];
+    for c in candidates {
+        if c.is_dir() {
+            if let Ok(canon) = c.canonicalize() {
+                return Some(canon);
+            }
+        }
+    }
+    None
+}

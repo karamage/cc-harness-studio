@@ -1,0 +1,18 @@
+//! CC Harness Studio コアエンジン（`hc-core`）。
+//!
+//! リポジトリ内に散在する Markdown・JSON・スクリプト群を単一の
+//! 「Unified Harness Graph IR」として解析・検証・シミュレート・コンパイルし、
+//! Scoped Harness Sandbox 経由で安全に書き戻す。
+
+pub mod compiler;
+pub mod diff;
+pub mod frontmatter;
+pub mod ir;
+pub mod lint;
+pub mod rules;
+pub mod sandbox;
+pub mod scan;
+pub mod simulator;
+pub mod tokens;
+pub mod wiring;
+pub mod workflow;
