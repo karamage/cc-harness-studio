@@ -1,3 +1,4 @@
+import { getCurrentLocale } from './i18n';
 import type {
   AiPreflightStatus,
   ContextSimulationResult,
@@ -14,7 +15,11 @@ import type {
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept-Language': getCurrentLocale(),
+      ...(init?.headers || {}),
+    },
     ...init,
   });
   const data = await res.json().catch(() => ({}));

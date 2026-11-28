@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { HarnessGraph, StudioView } from '../types';
+import { useI18n } from '../i18n';
 import { CodeEditor } from './CodeEditor';
 
 interface NodeInspectorProps {
@@ -31,6 +32,7 @@ export function NodeInspector({
   onPreviewFileEdit,
   onJumpToView,
 }: NodeInspectorProps) {
+  const { t } = useI18n();
   const [editorVal, setEditorVal] = useState('');
   const [activePath, setActivePath] = useState<string | null>(null);
   const [activeLang, setActiveLang] = useState('markdown');
@@ -75,15 +77,15 @@ export function NodeInspector({
     return (
       <div className="w-80 border-l border-[#192030] bg-[#0c1018] p-4 flex flex-col justify-between shrink-0">
         <div className="space-y-3">
-          <div className="text-xs font-semibold text-slate-200">ハーネス構成サマリ</div>
+          <div className="text-xs font-semibold text-slate-200">{t('inspector.summaryTitle')}</div>
           <div className="grid grid-cols-2 gap-2">
             {[
-              { label: 'Context層', val: graph.contexts.length, color: 'text-sky-300' },
-              { label: 'Skill Bundles', val: graph.skills.length, color: 'text-emerald-300' },
-              { label: 'Subagents', val: graph.agents.length, color: 'text-violet-300' },
-              { label: 'Loop Graphs', val: graph.workflows.length, color: 'text-amber-300' },
-              { label: 'Hooks', val: graph.hooks.length, color: 'text-rose-300' },
-              { label: 'MCP Servers', val: graph.mcps.length, color: 'text-cyan-300' },
+              { label: t('inspector.stat.contexts'), val: graph.contexts.length, color: 'text-sky-300' },
+              { label: t('inspector.stat.skills'), val: graph.skills.length, color: 'text-emerald-300' },
+              { label: t('inspector.stat.agents'), val: graph.agents.length, color: 'text-violet-300' },
+              { label: t('inspector.stat.workflows'), val: graph.workflows.length, color: 'text-amber-300' },
+              { label: t('inspector.stat.hooks'), val: graph.hooks.length, color: 'text-rose-300' },
+              { label: t('inspector.stat.mcps'), val: graph.mcps.length, color: 'text-cyan-300' },
             ].map((s) => (
               <div
                 key={s.label}
@@ -95,18 +97,18 @@ export function NodeInspector({
             ))}
           </div>
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            キャンバス上のノードをクリックすると、構造化インスペクタと内蔵コードエディタがここに開きます。ノード間をドラッグすると直接配線できます。
+            {t('inspector.emptyHint')}
           </p>
         </div>
 
         <div className="p-3 rounded-lg bg-[#111624] border border-[#1e273c] text-[11px] text-slate-400 space-y-1">
-          <div className="font-semibold text-slate-200">ショートカット</div>
+          <div className="font-semibold text-slate-200">{t('inspector.shortcutsTitle')}</div>
           <div className="flex justify-between">
-            <span>コマンドパレット / 新規作成</span>
+            <span>{t('inspector.shortcut.palette')}</span>
             <kbd className="px-1.5 rounded bg-[#1b2438] font-mono text-slate-200">Cmd+K</kbd>
           </div>
           <div className="flex justify-between">
-            <span>変更の Diff プレビュー</span>
+            <span>{t('inspector.shortcut.diff')}</span>
             <kbd className="px-1.5 rounded bg-[#1b2438] font-mono text-slate-200">Cmd+S</kbd>
           </div>
         </div>
@@ -176,7 +178,7 @@ export function NodeInspector({
               className="w-full py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-medium flex items-center justify-center gap-1"
             >
               <ExternalLink className="w-3 h-3" />
-              Bundle Workbench でスクリプト込み編集
+              {t('inspector.openInBundleWorkbench')}
             </button>
           </div>
         )}
@@ -189,7 +191,7 @@ export function NodeInspector({
               className="w-full py-1.5 rounded-md bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/40 text-amber-200 text-[11px] font-medium flex items-center justify-center gap-1"
             >
               <ExternalLink className="w-3 h-3" />
-              Loop Studio でビジュアル設計＆コンパイル
+              {t('inspector.openInLoopStudio')}
             </button>
           </div>
         )}
@@ -204,7 +206,7 @@ export function NodeInspector({
               className="w-full py-1.5 rounded-md bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-200 text-[11px] font-medium flex items-center justify-center gap-1"
             >
               <ExternalLink className="w-3 h-3" />
-              Guardrails Pipeline でテスト実行
+              {t('inspector.openInGuardrails')}
             </button>
           </div>
         )}
@@ -216,7 +218,7 @@ export function NodeInspector({
             </div>
             {mcp.env_keys.length > 0 && (
               <div className="text-[10.5px] text-slate-400">
-                環境変数キー (値秘匿): {mcp.env_keys.join(', ')}
+                {t('inspector.mcpEnvKeys', { keys: mcp.env_keys.join(', ') })}
               </div>
             )}
           </div>
@@ -233,12 +235,12 @@ export function NodeInspector({
             </span>
             <button
               onClick={() =>
-                onPreviewFileEdit(activePath, editorVal, `インスペクタ編集: ${activePath}`)
+                onPreviewFileEdit(activePath, editorVal, t('inspector.editTitle', { path: activePath }))
               }
               className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-medium flex items-center gap-1 shrink-0"
             >
               <Save className="w-3 h-3" />
-              Diff プレビュー
+              {t('inspector.diffPreview')}
             </button>
           </div>
           <div className="flex-1 min-h-0 p-2">
@@ -247,14 +249,18 @@ export function NodeInspector({
               language={activeLang}
               onChange={setEditorVal}
               onSave={() =>
-                void onPreviewFileEdit(activePath, editorVal, `インスペクタ編集: ${activePath}`)
+                void onPreviewFileEdit(
+                  activePath,
+                  editorVal,
+                  t('inspector.editTitle', { path: activePath }),
+                )
               }
             />
           </div>
         </div>
       ) : (
         <div className="flex-1 flex items-center justify-center p-4 text-xs text-slate-500 text-center">
-          このノードは専用パイプラインビューから構造化編集できます。
+          {t('inspector.structuredViewOnly')}
         </div>
       )}
     </div>

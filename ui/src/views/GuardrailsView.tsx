@@ -21,6 +21,7 @@ import {
   type HookTestResult,
   type PermissionPolicy,
 } from '../types';
+import { useI18n } from '../i18n';
 
 interface EditableHook {
   id: string;
@@ -55,6 +56,7 @@ export function GuardrailsView({
   onCompileSoftRule,
   onOpenCreateHook,
 }: GuardrailsViewProps) {
+  const { t } = useI18n();
   const [hooks, setHooks] = useState<EditableHook[]>([]);
   const [perms, setPerms] = useState<PermissionPolicy>(graph.permissions);
   const [newDeny, setNewDeny] = useState('');
@@ -134,11 +136,9 @@ export function GuardrailsView({
       <div className="px-4 py-2 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 text-xs">
           <Shield className="w-4 h-4 text-rose-400" />
-          <span className="font-semibold text-slate-100">Guardrails & Hook Pipeline</span>
+          <span className="font-semibold text-slate-100">{t('guardrails.title')}</span>
           <span className="text-slate-500">|</span>
-          <span className="text-slate-400">
-            6段階ライフサイクル制御 ＋ 模擬ペイロード検証 ＋ 自然言語ルールのフック昇華
-          </span>
+          <span className="text-slate-400">{t('guardrails.subtitle')}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -146,7 +146,7 @@ export function GuardrailsView({
             className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#172033] hover:bg-[#1f2c46] text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
-            スクリプト付きHook作成
+            {t('guardrails.createWithScript')}
           </button>
           <button
             onClick={() =>
@@ -162,7 +162,7 @@ export function GuardrailsView({
             className="px-3 py-1 rounded-md text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white flex items-center gap-1.5"
           >
             <Save className="w-3.5 h-3.5" />
-            settings.json Diff プレビュー
+            {t('guardrails.previewSettings')}
           </button>
         </div>
       </div>
@@ -194,7 +194,7 @@ export function GuardrailsView({
                     <button
                       onClick={() => addHookToStage(stage)}
                       className="p-1 rounded hover:bg-[#1e2940] text-slate-400 hover:text-white"
-                      title={`${stage} にフック追加`}
+                      title={t('guardrails.addHookTooltip', { stage })}
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -202,7 +202,7 @@ export function GuardrailsView({
 
                   {stageHooks.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center text-[10.5px] text-slate-600 border border-dashed border-[#1e273c] rounded-lg p-2 text-center">
-                      フックなし
+                      {t('guardrails.noHooks')}
                     </div>
                   ) : (
                     <div className="space-y-2 flex-1">
@@ -250,7 +250,7 @@ export function GuardrailsView({
                             className="w-full py-1 rounded bg-[#162034] hover:bg-indigo-600/40 text-[10px] text-sky-300 font-medium flex items-center justify-center gap-1"
                           >
                             <FlaskConical className="w-3 h-3" />
-                            テストベンチへ送る
+                            {t('guardrails.sendToTestbench')}
                           </button>
                         </div>
                       ))}
@@ -272,17 +272,19 @@ export function GuardrailsView({
                 <div className="flex items-center gap-2">
                   <FlaskConical className="w-4 h-4 text-sky-400" />
                   <span className="text-xs font-semibold text-slate-100">
-                    フック・テストベンチ（模擬イベント検証）
+                    {t('guardrails.testbench.title')}
                   </span>
                 </div>
                 <span className="text-[10.5px] font-mono text-slate-400">
-                  exit 0=通過 / exit 2=ブロック＆フィードバック
+                  {t('guardrails.testbench.legend')}
                 </span>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-1">ステージ</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-1">
+                    {t('guardrails.testbench.stage')}
+                  </label>
                   <select
                     value={testStage}
                     onChange={(e) => setTestStage(e.target.value as HookStage)}
@@ -296,7 +298,9 @@ export function GuardrailsView({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-1">模擬ツール</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-1">
+                    {t('guardrails.testbench.tool')}
+                  </label>
                   <select
                     value={testTool}
                     onChange={(e) => setTestTool(e.target.value)}
@@ -309,7 +313,9 @@ export function GuardrailsView({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-1">対象ファイルパス</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-1">
+                    {t('guardrails.testbench.filePath')}
+                  </label>
                   <input
                     value={testFilePath}
                     onChange={(e) => setTestFilePath(e.target.value)}
@@ -322,7 +328,7 @@ export function GuardrailsView({
                 <input
                   value={testCommand}
                   onChange={(e) => setTestCommand(e.target.value)}
-                  placeholder="実行するフックコマンドまたは sh .harness/hooks/..."
+                  placeholder={t('guardrails.testbench.commandPlaceholder')}
                   className="flex-1 px-3 py-1.5 rounded-lg bg-[#090d15] border border-[#242f47] font-mono text-xs text-slate-100"
                 />
                 <button
@@ -331,7 +337,7 @@ export function GuardrailsView({
                   className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  {testing ? '実行中...' : 'サンドボックス実行'}
+                  {testing ? t('guardrails.testbench.running') : t('guardrails.testbench.run')}
                 </button>
               </div>
 
@@ -363,7 +369,7 @@ export function GuardrailsView({
                   {testResult.stderr && (
                     <div>
                       <div className="text-[10px] font-mono text-slate-400 mb-0.5">
-                        stderr (AI へ注入されるフィードバック):
+                        {t('guardrails.testbench.stderrLabel')}
                       </div>
                       <pre className="p-2 rounded bg-black/35 font-mono text-[11px] text-amber-200 whitespace-pre-wrap">
                         {testResult.stderr}
@@ -392,12 +398,14 @@ export function GuardrailsView({
             <div className="rounded-xl bg-[#101521] border border-[#1f293f] p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
                 <Lock className="w-4 h-4 text-rose-400" />
-                Tool Permissions Boundary (.claude/settings.json)
+                {t('guardrails.perms.title')}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {/* Deny */}
                 <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-rose-300">Deny (強制拒否)</div>
+                  <div className="text-[11px] font-semibold text-rose-300">
+                    {t('guardrails.perms.deny')}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {perms.deny.map((rule, idx) => (
                       <span
@@ -431,14 +439,16 @@ export function GuardrailsView({
                       }}
                       className="px-2 py-1 rounded bg-rose-600/80 text-white text-[11px]"
                     >
-                      追加
+                      {t('guardrails.perms.add')}
                     </button>
                   </div>
                 </div>
 
                 {/* Allow */}
                 <div className="space-y-2">
-                  <div className="text-[11px] font-semibold text-emerald-300">Allow (自動許可)</div>
+                  <div className="text-[11px] font-semibold text-emerald-300">
+                    {t('guardrails.perms.allow')}
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {perms.allow.map((rule, idx) => (
                       <span
@@ -472,7 +482,7 @@ export function GuardrailsView({
                       }}
                       className="px-2 py-1 rounded bg-emerald-600/80 text-white text-[11px]"
                     >
-                      追加
+                      {t('guardrails.perms.add')}
                     </button>
                   </div>
                 </div>
@@ -486,21 +496,24 @@ export function GuardrailsView({
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-400" />
                 <span className="text-xs font-semibold text-slate-100">
-                  Soft-to-Hard Rule Compiler
+                  {t('guardrails.softRules.title')}
                 </span>
               </div>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300">
-                未保護 {unprotectedRules.length} / {graph.soft_rules.length}
+                {t('guardrails.softRules.unprotected', {
+                  unprotected: unprotectedRules.length,
+                  total: graph.soft_rules.length,
+                })}
               </span>
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              AGENTS.md / CLAUDE.md の自然言語ルール（お願い）を解析し、決定論的フック・権限ルールへ昇華させます。
+              {t('guardrails.softRules.desc')}
             </p>
 
             <div className="space-y-2 flex-1 overflow-y-auto">
               {graph.soft_rules.length === 0 ? (
                 <div className="text-xs text-slate-500 py-6 text-center">
-                  自然言語の禁止・必須ルールは検出されませんでした。
+                  {t('guardrails.softRules.empty')}
                 </div>
               ) : (
                 graph.soft_rules.map((rule) => (
@@ -518,25 +531,25 @@ export function GuardrailsView({
                       </span>
                       {rule.enforced ? (
                         <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-medium">
-                          Hard 保護済み
+                          {t('guardrails.softRules.enforced')}
                         </span>
                       ) : (
                         <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-medium">
-                          Soft Only (お願い)
+                          {t('guardrails.softRules.softOnly')}
                         </span>
                       )}
                     </div>
                     <div className="text-xs text-slate-100 leading-snug">{rule.text}</div>
                     {rule.enforced ? (
                       <div className="text-[10.5px] font-mono text-emerald-300/90">
-                        強制元: {rule.enforced_by}
+                        {t('guardrails.softRules.enforcedBy', { by: rule.enforced_by ?? '' })}
                       </div>
                     ) : (
                       <button
                         onClick={() => onCompileSoftRule(rule.id)}
                         className="w-full py-1.5 px-2.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
                       >
-                        <span>{rule.suggested_stage} ガードレールを生成</span>
+                        <span>{t('guardrails.softRules.generate', { stage: rule.suggested_stage })}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     )}

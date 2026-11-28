@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use chrono::Utc;
+use hc_core::i18n::{Locale, tr_loc};
 use hc_core::ir::{
     ExecutionRun, ExecutionRunKind, ExecutionStatus, LoopGraph, LoopNodeKind, TraceEvent,
 };
@@ -30,6 +31,18 @@ pub async fn run_workflow_verification(
     opts: &WorkflowRunOptions,
     event_tx: Option<&broadcast::Sender<TraceEvent>>,
 ) -> Result<ExecutionRun> {
+    run_workflow_verification_with_locale(repo_root, graph, opts, event_tx, Locale::Ja).await
+}
+
+/// ロケール指定付きでワークフロー検証を実行する。
+pub async fn run_workflow_verification_with_locale(
+    repo_root: &Path,
+    graph: &LoopGraph,
+    opts: &WorkflowRunOptions,
+    event_tx: Option<&broadcast::Sender<TraceEvent>>,
+    locale: Locale,
+) -> Result<ExecutionRun> {
+    let en = locale.is_en();
     let run_id = Uuid::new_v4().to_string();
     let started_at = Utc::now().to_rfc3339();
     let t0 = Instant::now();
@@ -44,13 +57,26 @@ pub async fn run_workflow_verification(
             timestamp: Utc::now().to_rfc3339(),
             phase: "LoopRunner".into(),
             kind: "run_start".into(),
-            title: format!("ワークフロー検証開始: {}", graph.name),
-            detail: format!(
-                "ノード数: {} / ループ枠: {} / ScriptGate実実行: {}",
-                graph.nodes.len(),
-                graph.loop_frames.len(),
-                if opts.execute_script_gates { "ON" } else { "OFF (ドライラン)" }
-            ),
+            title: if en {
+                format!("Workflow verification started: {}", graph.name)
+            } else {
+                format!("ワークフロー検証開始: {}", graph.name)
+            },
+            detail: if en {
+                format!(
+                    "Nodes: {} / Loop frames: {} / Execute ScriptGates: {}",
+                    graph.nodes.len(),
+                    graph.loop_frames.len(),
+                    if opts.execute_script_gates { "ON" } else { "OFF (dry-run)" }
+                )
+            } else {
+                format!(
+                    "ノード数: {} / ループ枠: {} / ScriptGate実実行: {}",
+                    graph.nodes.len(),
+                    graph.loop_frames.len(),
+                    if opts.execute_script_gates { "ON" } else { "OFF (ドライラン)" }
+                )
+            },
             status: "running".into(),
             duration_ms: None,
             exit_code: None,
@@ -67,14 +93,28 @@ pub async fn run_workflow_verification(
                 timestamp: Utc::now().to_rfc3339(),
                 phase: format!("LoopFrame:{}", frame.id),
                 kind: "loop_contract".into(),
-                title: format!(
-                    "ループ境界確認: {} (上限 {} 回)",
-                    frame.label, frame.max_iterations
-                ),
-                detail: format!(
-                    "終了条件: {} | 台帳: {} | エスカレーション: {}",
-                    frame.exit_condition, frame.progress_file, frame.escalation_target
-                ),
+                title: if en {
+                    format!(
+                        "Loop contract verified: {} (max {} iterations)",
+                        frame.label, frame.max_iterations
+                    )
+                } else {
+                    format!(
+                        "ループ境界確認: {} (上限 {} 回)",
+                        frame.label, frame.max_iterations
+                    )
+                },
+                detail: if en {
+                    format!(
+                        "Exit: {} | Ledger: {} | Escalation: {}",
+                        frame.exit_condition, frame.progress_file, frame.escalation_target
+                    )
+                } else {
+                    format!(
+                        "終了条件: {} | 台帳: {} | エスカレーション: {}",
+                        frame.exit_condition, frame.progress_file, frame.escalation_target
+                    )
+                },
                 status: "ok".into(),
                 duration_ms: Some(1),
                 exit_code: Some(0),
@@ -97,8 +137,17 @@ pub async fn run_workflow_verification(
                             timestamp: Utc::now().to_rfc3339(),
                             phase: node.id.clone(),
                             kind: "script_gate".into(),
-                            title: format!("ScriptGate 未設定: {}", node.label),
-                            detail: "実行コマンドが空のため検証できません。インスペクタでコマンドを設定してください。".into(),
+                            title: if en {
+                                format!("ScriptGate command missing: {}", node.label)
+                            } else {
+                                format!("ScriptGate 未設定: {}", node.label)
+                            },
+                            detail: tr_loc(
+                                locale,
+                                "実行コマンドが空のため検証できません。インスペクタでコマンドを設定してください。",
+                                "Command is empty and cannot be verified. Configure a command in the inspector.",
+                            )
+                            .into(),
                             status: "error".into(),
                             duration_ms: Some(step_t0.elapsed().as_millis() as u64),
                             exit_code: Some(1),
@@ -141,7 +190,7 @@ pub async fn run_workflow_verification(
                                         "ScriptGate `{cmd_str}` -> exit {code}"
                                     ),
                                     detail: if snippet.is_empty() {
-                                        "(出力なし)".into()
+                                        tr_loc(locale, "(出力なし)", "(no output)").into()
                                     } else {
                                         snippet
                                     },
@@ -161,7 +210,11 @@ pub async fn run_workflow_verification(
                                     timestamp: Utc::now().to_rfc3339(),
                                     phase: node.id.clone(),
                                     kind: "script_gate".into(),
-                                    title: format!("ScriptGate 起動失敗: {cmd_str}"),
+                                    title: if en {
+                                        format!("ScriptGate spawn failed: {cmd_str}")
+                                    } else {
+                                        format!("ScriptGate 起動失敗: {cmd_str}")
+                                    },
                                     detail: e.to_string(),
                                     status: "error".into(),
                                     duration_ms: Some(ms),
@@ -179,8 +232,17 @@ pub async fn run_workflow_verification(
                                     timestamp: Utc::now().to_rfc3339(),
                                     phase: node.id.clone(),
                                     kind: "script_gate".into(),
-                                    title: format!("ScriptGate タイムアウト: {cmd_str}"),
-                                    detail: "30秒を超過したため中断しました".into(),
+                                    title: if en {
+                                        format!("ScriptGate timeout: {cmd_str}")
+                                    } else {
+                                        format!("ScriptGate タイムアウト: {cmd_str}")
+                                    },
+                                    detail: tr_loc(
+                                        locale,
+                                        "30秒を超過したため中断しました",
+                                        "Aborted after exceeding 30s timeout",
+                                    )
+                                    .into(),
                                     status: "error".into(),
                                     duration_ms: Some(ms),
                                     exit_code: Some(124),
@@ -198,7 +260,12 @@ pub async fn run_workflow_verification(
                             phase: node.id.clone(),
                             kind: "script_gate".into(),
                             title: format!("ScriptGate (Dry-Run): `{cmd_str}`"),
-                            detail: "実実行モードを ON にするとリポジトリ上でこのコマンドを検証実行します。".into(),
+                            detail: tr_loc(
+                                locale,
+                                "実実行モードを ON にするとリポジトリ上でこのコマンドを検証実行します。",
+                                "Enable 'Run ScriptGates' to execute this command against the repository.",
+                            )
+                            .into(),
                             status: "ok".into(),
                             duration_ms: Some(1),
                             exit_code: Some(0),
@@ -222,9 +289,19 @@ pub async fn run_workflow_verification(
                         timestamp: Utc::now().to_rfc3339(),
                         phase: node.id.clone(),
                         kind: "skill_invoke".into(),
-                        title: format!("Skill 解決: {target}"),
+                        title: if en {
+                            format!("Skill resolved: {target}")
+                        } else {
+                            format!("Skill 解決: {target}")
+                        },
                         detail: if exists {
-                            format!(".claude/skills/{target}/SKILL.md を確認しました")
+                            if en {
+                                format!("Verified .claude/skills/{target}/SKILL.md")
+                            } else {
+                                format!(".claude/skills/{target}/SKILL.md を確認しました")
+                            }
+                        } else if en {
+                            format!("SKILL.md for skill '{target}' not found")
                         } else {
                             format!("スキル '{target}' の SKILL.md が見つかりません")
                         },
@@ -250,9 +327,19 @@ pub async fn run_workflow_verification(
                         timestamp: Utc::now().to_rfc3339(),
                         phase: node.id.clone(),
                         kind: "agent_delegate".into(),
-                        title: format!("Subagent 委任解決: {target}"),
+                        title: if en {
+                            format!("Subagent resolved: {target}")
+                        } else {
+                            format!("Subagent 委任解決: {target}")
+                        },
                         detail: if exists {
-                            format!(".claude/agents/{target}.md の定義と権限境界を確認しました")
+                            if en {
+                                format!("Verified .claude/agents/{target}.md definition and permissions")
+                            } else {
+                                format!(".claude/agents/{target}.md の定義と権限境界を確認しました")
+                            }
+                        } else if en {
+                            format!("Subagent definition file for '{target}' not found")
                         } else {
                             format!("サブエージェント '{target}' の定義ファイルが見つかりません")
                         },
@@ -271,9 +358,18 @@ pub async fn run_workflow_verification(
                         timestamp: Utc::now().to_rfc3339(),
                         phase: node.id.clone(),
                         kind: "human_gate".into(),
-                        title: format!("HumanGate 停止ポイント: {}", node.label),
+                        title: if en {
+                            format!("HumanGate checkpoint: {}", node.label)
+                        } else {
+                            format!("HumanGate 停止ポイント: {}", node.label)
+                        },
                         detail: if node.body.is_empty() {
-                            "本番反映・PR作成前の人間承認ゲートとして機能します。".into()
+                            tr_loc(
+                                locale,
+                                "本番反映・PR作成前の人間承認ゲートとして機能します。",
+                                "Acts as a human approval gate before deployment or PR creation.",
+                            )
+                            .into()
                         } else {
                             node.body.clone()
                         },
@@ -292,9 +388,13 @@ pub async fn run_workflow_verification(
                         timestamp: Utc::now().to_rfc3339(),
                         phase: node.id.clone(),
                         kind: "step".into(),
-                        title: format!("ステップ: {}", node.label),
+                        title: if en {
+                            format!("Step: {}", node.label)
+                        } else {
+                            format!("ステップ: {}", node.label)
+                        },
                         detail: if node.body.is_empty() {
-                            "構造検証 OK".into()
+                            tr_loc(locale, "構造検証 OK", "Structure check OK").into()
                         } else {
                             node.body.clone()
                         },
@@ -315,7 +415,11 @@ pub async fn run_workflow_verification(
     Ok(ExecutionRun {
         id: run_id,
         kind: ExecutionRunKind::WorkflowDryRun,
-        title: format!("ワークフロー検証: {}", graph.name),
+        title: if en {
+            format!("Workflow Verification: {}", graph.name)
+        } else {
+            format!("ワークフロー検証: {}", graph.name)
+        },
         status: overall_status,
         started_at,
         finished_at: Some(Utc::now().to_rfc3339()),

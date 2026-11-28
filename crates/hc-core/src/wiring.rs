@@ -1,6 +1,7 @@
 //! ダイレクト・ワイヤリング（Topology ノード間配線）、クイック作成、構造化フォーム更新エンジン。
 
 use crate::frontmatter::{parse_frontmatter, render_frontmatter};
+use crate::i18n::{current_locale, tr};
 use crate::ir::{HarnessGraph, HookStage, PermissionPolicy, ToolPermissionMatrix, TransactionPlan};
 use crate::sandbox::{build_single_file_plan, build_transaction_plan, merge_settings_json};
 use crate::workflow::builtin_templates;
@@ -17,8 +18,9 @@ pub fn wire_topology_nodes(
     source_id: &str,
     target_id: &str,
 ) -> Result<TransactionPlan> {
+    let en = current_locale().is_en();
     if source_id == target_id {
-        bail!("同じノード同士は接続できません");
+        bail!("{}", tr("同じノード同士は接続できません", "Cannot connect a node to itself"));
     }
 
     // 1. Context -> Context: `@path` インポートを挿入
@@ -27,22 +29,30 @@ pub fn wire_topology_nodes(
             .contexts
             .iter()
             .find(|c| c.id == source_id)
-            .ok_or_else(|| anyhow!("接続元コンテキストが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("接続元コンテキストが見つかりません", "Source context not found")))?;
         let dst = graph
             .contexts
             .iter()
             .find(|c| c.id == target_id)
-            .ok_or_else(|| anyhow!("接続先コンテキストが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("接続先コンテキストが見つかりません", "Target context not found")))?;
         let import_line = format!("@{}", dst.rel_path);
         if src.content.contains(&import_line) {
-            bail!("{} は既に {} をインポートしています", src.rel_path, import_line);
+            if en {
+                bail!("{} already imports {}", src.rel_path, import_line);
+            } else {
+                bail!("{} は既に {} をインポートしています", src.rel_path, import_line);
+            }
         }
         let updated = format!("{}\n\nSee also {import_line}.\n", src.content.trim_end());
         return build_single_file_plan(
             repo_root,
             &src.rel_path,
             updated,
-            format!("配線: {} -> {} (@import 追加)", src.name, dst.name),
+            if en {
+                format!("Wire: {} -> {} (add @import)", src.name, dst.name)
+            } else {
+                format!("配線: {} -> {} (@import 追加)", src.name, dst.name)
+            },
         );
     }
 
@@ -52,12 +62,12 @@ pub fn wire_topology_nodes(
             .agents
             .iter()
             .find(|a| a.id == source_id)
-            .ok_or_else(|| anyhow!("エージェントが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("エージェントが見つかりません", "Agent not found")))?;
         let skill = graph
             .skills
             .iter()
             .find(|s| s.id == target_id)
-            .ok_or_else(|| anyhow!("スキルが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("スキルが見つかりません", "Skill not found")))?;
         let updated = format!(
             "{}\n\n- When relevant, invoke the `{}` skill (`{}`).\n",
             agent.raw_content.trim_end(),
@@ -68,7 +78,11 @@ pub fn wire_topology_nodes(
             repo_root,
             &agent.rel_path,
             updated,
-            format!("配線: Agent '{}' -> Skill '{}'", agent.name, skill.name),
+            if en {
+                format!("Wire: Agent '{}' -> Skill '{}'", agent.name, skill.name)
+            } else {
+                format!("配線: Agent '{}' -> Skill '{}'", agent.name, skill.name)
+            },
         );
     }
 
@@ -78,12 +92,12 @@ pub fn wire_topology_nodes(
             .agents
             .iter()
             .find(|a| a.id == source_id)
-            .ok_or_else(|| anyhow!("エージェントが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("エージェントが見つかりません", "Agent not found")))?;
         let mcp = graph
             .mcps
             .iter()
             .find(|m| m.id == target_id)
-            .ok_or_else(|| anyhow!("MCP サーバーが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("MCP サーバーが見つかりません", "MCP server not found")))?;
         let mut parsed = parse_frontmatter(&agent.raw_content);
         let mut tools = parsed.get_string_list("tools");
         let mcp_glob = format!("mcp__{}__*", mcp.name);
@@ -99,7 +113,11 @@ pub fn wire_topology_nodes(
             repo_root,
             &agent.rel_path,
             updated,
-            format!("配線: Agent '{}' -> MCP '{}'", agent.name, mcp.name),
+            if en {
+                format!("Wire: Agent '{}' -> MCP '{}'", agent.name, mcp.name)
+            } else {
+                format!("配線: Agent '{}' -> MCP '{}'", agent.name, mcp.name)
+            },
         );
     }
 
@@ -109,13 +127,15 @@ pub fn wire_topology_nodes(
             .commands
             .iter()
             .find(|c| c.id == source_id)
-            .ok_or_else(|| anyhow!("コマンドが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("コマンドが見つかりません", "Command not found")))?;
         let addition = if let Some(skill) = graph.skills.iter().find(|s| s.id == target_id) {
             format!("- Invoke the `{}` skill.", skill.name)
         } else if let Some(agent) = graph.agents.iter().find(|a| a.id == target_id) {
             format!("- Delegate verification to the `{}` subagent.", agent.name)
         } else if let Some(wf) = graph.workflows.iter().find(|w| w.id == target_id) {
             format!("- Follow the `{}` workflow (`{}`).", wf.name, wf.rel_path)
+        } else if en {
+            bail!("Auto-wiring is not supported for {source_id} -> {target_id}");
         } else {
             bail!("このノード間の自動配線は未サポートです: {source_id} -> {target_id}");
         };
@@ -124,7 +144,11 @@ pub fn wire_topology_nodes(
             repo_root,
             &cmd.rel_path,
             updated,
-            format!("配線: {} -> {}", cmd.slash, target_id),
+            if en {
+                format!("Wire: {} -> {}", cmd.slash, target_id)
+            } else {
+                format!("配線: {} -> {}", cmd.slash, target_id)
+            },
         );
     }
 
@@ -134,12 +158,12 @@ pub fn wire_topology_nodes(
             .contexts
             .iter()
             .find(|c| c.id == source_id)
-            .ok_or_else(|| anyhow!("コンテキストが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("コンテキストが見つかりません", "Context not found")))?;
         let skill = graph
             .skills
             .iter()
             .find(|s| s.id == target_id)
-            .ok_or_else(|| anyhow!("スキルが見つかりません"))?;
+            .ok_or_else(|| anyhow!("{}", tr("スキルが見つかりません", "Skill not found")))?;
         let updated = format!(
             "{}\n\n- Use the `{}` skill when {}.",
             ctx.content.trim_end(),
@@ -154,11 +178,19 @@ pub fn wire_topology_nodes(
             repo_root,
             &ctx.rel_path,
             format!("{updated}\n"),
-            format!("配線: {} -> Skill '{}'", ctx.name, skill.name),
+            if en {
+                format!("Wire: {} -> Skill '{}'", ctx.name, skill.name)
+            } else {
+                format!("配線: {} -> Skill '{}'", ctx.name, skill.name)
+            },
         );
     }
 
-    bail!("この組み合わせ（{source_id} -> {target_id}）の自動配線ルールは定義されていません")
+    if en {
+        bail!("No auto-wiring rule defined for {source_id} -> {target_id}")
+    } else {
+        bail!("この組み合わせ（{source_id} -> {target_id}）の自動配線ルールは定義されていません")
+    }
 }
 
 /// 新規ハーネス資産のクイック作成リクエスト。
@@ -185,9 +217,10 @@ pub fn build_create_asset_plan(
     repo_root: &Path,
     req: &CreateAssetRequest,
 ) -> Result<TransactionPlan> {
+    let en = current_locale().is_en();
     let slug = sanitize_name(&req.name);
     if slug.is_empty() {
-        bail!("名前を指定してください");
+        bail!("{}", tr("名前を指定してください", "Please specify a name"));
     }
     let desc = if req.description.trim().is_empty() {
         format!("{slug} harness asset")
@@ -236,8 +269,15 @@ exit 0
             );
             build_transaction_plan(
                 repo_root,
-                format!("新規 Skill Bundle 作成: {slug}"),
-                "SKILL.md + scripts/run.sh + references/checklist.md のバンドルを生成します",
+                if en {
+                    format!("Create Skill Bundle: {slug}")
+                } else {
+                    format!("新規 Skill Bundle 作成: {slug}")
+                },
+                tr(
+                    "SKILL.md + scripts/run.sh + references/checklist.md のバンドルを生成します",
+                    "Generates SKILL.md + scripts/run.sh + references/checklist.md bundle",
+                ),
                 vec![
                     (format!("{dir}/SKILL.md"), skill_md),
                     (format!("{dir}/scripts/run.sh"), script_sh),
@@ -269,7 +309,16 @@ Return findings in this structured format:
 - **Next Action**: exact step for the caller
 "#
             );
-            build_single_file_plan(repo_root, &path, content, format!("新規 Subagent 作成: {slug}"))
+            build_single_file_plan(
+                repo_root,
+                &path,
+                content,
+                if en {
+                    format!("Create Subagent: {slug}")
+                } else {
+                    format!("新規 Subagent 作成: {slug}")
+                },
+            )
         }
         "command" => {
             let path = format!(".claude/commands/{slug}.md");
@@ -288,7 +337,16 @@ Task: `$ARGUMENTS`
 3. Report summary and verification command results.
 "#
             );
-            build_single_file_plan(repo_root, &path, content, format!("新規 Command 作成: /{slug}"))
+            build_single_file_plan(
+                repo_root,
+                &path,
+                content,
+                if en {
+                    format!("Create Command: /{slug}")
+                } else {
+                    format!("新規 Command 作成: /{slug}")
+                },
+            )
         }
         "context" => {
             let path = if let Some(dir) = &req.target_dir {
@@ -322,7 +380,16 @@ paths:
                     "# {slug} Context\n\n{desc}\n\n## Local Commands\n\n```sh\n# Add package-specific verification commands\n```\n"
                 )
             };
-            build_single_file_plan(repo_root, &path, content, format!("新規 Context 作成: {path}"))
+            build_single_file_plan(
+                repo_root,
+                &path,
+                content,
+                if en {
+                    format!("Create Context: {path}")
+                } else {
+                    format!("新規 Context 作成: {path}")
+                },
+            )
         }
         "hook" => {
             let stage_str = req.stage.as_deref().unwrap_or("PreToolUse");
@@ -378,8 +445,15 @@ paths:
             )?;
             build_transaction_plan(
                 repo_root,
-                format!("新規 Guardrail Hook 作成: {} ({})", slug, stage.as_str()),
-                "フックスクリプトと .claude/settings.json エントリを作成します",
+                if en {
+                    format!("Create Guardrail Hook: {} ({})", slug, stage.as_str())
+                } else {
+                    format!("新規 Guardrail Hook 作成: {} ({})", slug, stage.as_str())
+                },
+                tr(
+                    "フックスクリプトと .claude/settings.json エントリを作成します",
+                    "Creates the hook script and registers it in .claude/settings.json",
+                ),
                 vec![(script_rel, script_body), (settings_path.into(), merged)],
             )
         }
@@ -400,7 +474,11 @@ paths:
                 repo_root,
                 &wf.rel_path,
                 content,
-                format!("新規自律ループ作成: {slug}"),
+                if en {
+                    format!("Create Autonomous Loop: {slug}")
+                } else {
+                    format!("新規自律ループ作成: {slug}")
+                },
             )
         }
         "mcp" => {
@@ -423,9 +501,24 @@ paths:
                 "args": ["-y", format!("@modelcontextprotocol/server-{slug}")]
             });
             let content = format!("{}\n", serde_json::to_string_pretty(&root)?);
-            build_single_file_plan(repo_root, mcp_path, content, format!("新規 MCP サーバー追加: {slug}"))
+            build_single_file_plan(
+                repo_root,
+                mcp_path,
+                content,
+                if en {
+                    format!("Add MCP Server: {slug}")
+                } else {
+                    format!("新規 MCP サーバー追加: {slug}")
+                },
+            )
         }
-        other => bail!("未知のアセット種別です: {other}"),
+        other => {
+            if en {
+                bail!("Unknown asset kind: {other}")
+            } else {
+                bail!("未知のアセット種別です: {other}")
+            }
+        }
     }
 }
 
@@ -542,7 +635,11 @@ pub fn build_update_agent_plan(
         repo_root,
         &agent.rel_path,
         rendered,
-        format!("Subagent 権限更新: {}", agent.name),
+        if current_locale().is_en() {
+            format!("Update Subagent permissions: {}", agent.name)
+        } else {
+            format!("Subagent 権限更新: {}", agent.name)
+        },
     )
 }
 
@@ -610,7 +707,10 @@ pub fn build_save_guardrails_plan(
         repo_root,
         settings_path,
         merged,
-        "Guardrails (Hooks & Permissions) 設定を更新",
+        tr(
+            "Guardrails (Hooks & Permissions) 設定を更新",
+            "Update Guardrails (Hooks & Permissions)",
+        ),
     )
 }
 

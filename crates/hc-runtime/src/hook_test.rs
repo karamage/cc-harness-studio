@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use chrono::Utc;
+use hc_core::i18n::{Locale, tr_loc};
 use hc_core::ir::{ExecutionRun, ExecutionRunKind, ExecutionStatus, HookStage, TraceEvent};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -50,6 +51,17 @@ pub async fn run_hook_test(
     req: &HookTestRequest,
     event_tx: Option<&broadcast::Sender<TraceEvent>>,
 ) -> Result<HookTestResult> {
+    run_hook_test_with_locale(repo_root, req, event_tx, Locale::Ja).await
+}
+
+/// ロケール指定付きでフックテストベンチを実行する。
+pub async fn run_hook_test_with_locale(
+    repo_root: &Path,
+    req: &HookTestRequest,
+    event_tx: Option<&broadcast::Sender<TraceEvent>>,
+    locale: Locale,
+) -> Result<HookTestResult> {
+    let en = locale.is_en();
     let run_id = Uuid::new_v4().to_string();
     let started_at = Utc::now().to_rfc3339();
     let t0 = Instant::now();
@@ -74,8 +86,16 @@ pub async fn run_hook_test(
         timestamp: Utc::now().to_rfc3339(),
         phase: req.stage.as_str().into(),
         kind: "hook_start".into(),
-        title: format!("フック検証開始: {}", req.command),
-        detail: format!("模擬ツール: {} / 対象: {}", req.tool_name, req.file_path),
+        title: if en {
+            format!("Hook test started: {}", req.command)
+        } else {
+            format!("フック検証開始: {}", req.command)
+        },
+        detail: if en {
+            format!("Mock tool: {} / Target: {}", req.tool_name, req.file_path)
+        } else {
+            format!("模擬ツール: {} / 対象: {}", req.tool_name, req.file_path)
+        },
         status: "running".into(),
         duration_ms: None,
         exit_code: None,
@@ -85,7 +105,12 @@ pub async fn run_hook_test(
     let mut hints = Vec::new();
     if req.command.contains("$CLAUDE_FILE_PATHS") || req.command.contains("${CLAUDE_FILE_PATHS}") {
         hints.push(
-            "コマンドが未定義環境変数 `$CLAUDE_FILE_PATHS` を参照しています。Claude Code は標準入力 JSON (`tool_input.file_path`) でパスを渡すため、期待通り動作しません。".into(),
+            tr_loc(
+                locale,
+                "コマンドが未定義環境変数 `$CLAUDE_FILE_PATHS` を参照しています。Claude Code は標準入力 JSON (`tool_input.file_path`) でパスを渡すため、期待通り動作しません。",
+                "Command references undefined `$CLAUDE_FILE_PATHS`. Claude Code passes target paths via stdin JSON (`tool_input.file_path`).",
+            )
+            .into(),
         );
     }
 
@@ -113,13 +138,25 @@ pub async fn run_hook_test(
             let stdout_s = String::from_utf8_lossy(&out.stdout).to_string();
             let stderr_s = String::from_utf8_lossy(&out.stderr).to_string();
             let (verdict, st) = match code {
-                0 => ("ALLOWED (通過 · exit 0)".to_string(), ExecutionStatus::Succeeded),
+                0 => (
+                    tr_loc(locale, "ALLOWED (通過 · exit 0)", "ALLOWED (pass · exit 0)").to_string(),
+                    ExecutionStatus::Succeeded,
+                ),
                 2 => (
-                    "BLOCKED (決定論的ブロック＆AIへフィードバック注入 · exit 2)".to_string(),
+                    tr_loc(
+                        locale,
+                        "BLOCKED (決定論的ブロック＆AIへフィードバック注入 · exit 2)",
+                        "BLOCKED (deterministic block & AI feedback · exit 2)",
+                    )
+                    .to_string(),
                     ExecutionStatus::Blocked,
                 ),
                 other => (
-                    format!("ERROR (非標準エラー終了 · exit {other})"),
+                    if en {
+                        format!("ERROR (non-standard exit · exit {other})")
+                    } else {
+                        format!("ERROR (非標準エラー終了 · exit {other})")
+                    },
                     ExecutionStatus::Failed,
                 ),
             };
@@ -128,22 +165,36 @@ pub async fn run_hook_test(
         Ok(Err(e)) => (
             -1,
             String::new(),
-            format!("プロセス実行エラー: {e}"),
-            "ERROR (起動失敗)".to_string(),
+            if en {
+                format!("Process execution error: {e}")
+            } else {
+                format!("プロセス実行エラー: {e}")
+            },
+            tr_loc(locale, "ERROR (起動失敗)", "ERROR (spawn failed)").to_string(),
             ExecutionStatus::Failed,
         ),
         Err(_) => (
             124,
             String::new(),
-            "タイムアウト（12秒超過）のため強制終了しました".to_string(),
-            "TIMEOUT (12秒超過)".to_string(),
+            tr_loc(
+                locale,
+                "タイムアウト（12秒超過）のため強制終了しました",
+                "Terminated after exceeding 12s timeout",
+            )
+            .to_string(),
+            tr_loc(locale, "TIMEOUT (12秒超過)", "TIMEOUT (>12s)").to_string(),
             ExecutionStatus::Failed,
         ),
     };
 
     if exit_code == 2 && stderr.trim().is_empty() {
         hints.push(
-            "exit 2 でブロックしていますが stderr が空です。AI が自力で軌道修正できるよう、理由と代替手順を stderr に出力してください。".into(),
+            tr_loc(
+                locale,
+                "exit 2 でブロックしていますが stderr が空です。AI が自力で軌道修正できるよう、理由と代替手順を stderr に出力してください。",
+                "Hook blocked with exit 2 but stderr is empty. Print the reason and remediation steps to stderr so the AI can self-correct.",
+            )
+            .into(),
         );
     }
 
@@ -158,7 +209,7 @@ pub async fn run_hook_test(
         } else if !stdout.trim().is_empty() {
             stdout.trim().to_string()
         } else {
-            "(出力なし)".to_string()
+            tr_loc(locale, "(出力なし)", "(no output)").to_string()
         },
         status: match status {
             ExecutionStatus::Succeeded => "ok",
@@ -180,7 +231,11 @@ pub async fn run_hook_test(
     let run = ExecutionRun {
         id: run_id,
         kind: ExecutionRunKind::HookTest,
-        title: format!("Hook テスト: {} [{}]", req.stage.as_str(), req.tool_name),
+        title: if en {
+            format!("Hook Test: {} [{}]", req.stage.as_str(), req.tool_name)
+        } else {
+            format!("Hook テスト: {} [{}]", req.stage.as_str(), req.tool_name)
+        },
         status,
         started_at,
         finished_at: Some(Utc::now().to_rfc3339()),

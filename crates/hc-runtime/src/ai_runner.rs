@@ -7,6 +7,7 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
+use hc_core::i18n::{Locale, tr_loc, with_locale};
 use hc_core::ir::{
     ExecutionRun, ExecutionRunKind, ExecutionStatus, HarnessGraph, ModelChoice, TraceEvent,
     TransactionPlan,
@@ -166,6 +167,17 @@ pub async fn run_ai_harness_task(
     req: &AiTaskRequest,
     event_tx: Option<&broadcast::Sender<TraceEvent>>,
 ) -> Result<ExecutionRun> {
+    run_ai_harness_task_with_locale(repo_root, graph, req, event_tx, Locale::Ja).await
+}
+
+pub async fn run_ai_harness_task_with_locale(
+    repo_root: &Path,
+    graph: &HarnessGraph,
+    req: &AiTaskRequest,
+    event_tx: Option<&broadcast::Sender<TraceEvent>>,
+    locale: Locale,
+) -> Result<ExecutionRun> {
+    let en = locale.is_en();
     let run_id = Uuid::new_v4().to_string();
     let started_at = Utc::now().to_rfc3339();
     let t0 = Instant::now();
@@ -177,9 +189,14 @@ pub async fn run_ai_harness_task(
         _ => ExecutionRunKind::AiAudit,
     };
     let title = match kind {
-        ExecutionRunKind::AiWorkflowDesign => "AI 自律ワークフロー設計".to_string(),
-        ExecutionRunKind::AiImprove => "AI ハーネス改善提案生成".to_string(),
-        _ => "AI ハーネス監査 (Read-Only)".to_string(),
+        ExecutionRunKind::AiWorkflowDesign => {
+            tr_loc(locale, "AI 自律ワークフロー設計", "AI Autonomous Workflow Design").to_string()
+        }
+        ExecutionRunKind::AiImprove => {
+            tr_loc(locale, "AI ハーネス改善提案生成", "AI Harness Improvement Proposal").to_string()
+        }
+        _ => tr_loc(locale, "AI ハーネス監査 (Read-Only)", "AI Harness Audit (Read-Only)")
+            .to_string(),
     };
 
     emit(
@@ -190,15 +207,24 @@ pub async fn run_ai_harness_task(
             timestamp: Utc::now().to_rfc3339(),
             phase: "Preflight".into(),
             kind: "ai_start".into(),
-            title: format!("{title} を開始（読み取り専用隔離モード）"),
-            detail: "Tools: Read, Grep, Glob のみ許可 / 秘密ファイル遮断有効".into(),
+            title: if en {
+                format!("Started {title} (Read-Only Isolated Mode)")
+            } else {
+                format!("{title} を開始（読み取り専用隔離モード）")
+            },
+            detail: tr_loc(
+                locale,
+                "Tools: Read, Grep, Glob のみ許可 / 秘密ファイル遮断有効",
+                "Tools: Read, Grep, Glob only / Secret file denylist active",
+            )
+            .into(),
             status: "running".into(),
             duration_ms: None,
             exit_code: None,
         },
     );
 
-    let prompt = build_task_prompt(graph, req);
+    let prompt = build_task_prompt(graph, req, locale);
     let args = build_readonly_claude_args(&prompt, PROPOSAL_SCHEMA, Some(repo_root), req.model);
 
     // 作業ディレクトリは空の一時ディレクトリにして隔離を徹底する
@@ -210,9 +236,13 @@ pub async fn run_ai_harness_task(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .context("`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）")?;
+        .context(tr_loc(
+            locale,
+            "`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）",
+            "Failed to launch `claude` CLI (check installation and login status)",
+        ))?;
 
-    let stdout = child.stdout.take().ok_or_else(|| anyhow!("stdout 取得失敗"))?;
+    let stdout = child.stdout.take().ok_or_else(|| anyhow!("failed to capture stdout"))?;
     let mut reader = BufReader::new(stdout).lines();
 
     let mut final_json_text: Option<String> = None;
@@ -224,7 +254,7 @@ pub async fn run_ai_harness_task(
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if let Some(evt) = parse_stream_event(&val) {
+                if let Some(evt) = parse_stream_event(&val, locale) {
                     emit(event_tx, &mut events, evt);
                 }
                 if val.get("type").and_then(|v| v.as_str()) == Some("result") {
@@ -241,7 +271,14 @@ pub async fn run_ai_harness_task(
     let timed = tokio::time::timeout(Duration::from_secs(240), stream_future).await;
     if timed.is_err() {
         let _ = child.kill().await;
-        bail!("AI 実行がタイムアウト（240秒）しました");
+        bail!(
+            "{}",
+            tr_loc(
+                locale,
+                "AI 実行がタイムアウト（240秒）しました",
+                "AI execution timed out after 240s"
+            )
+        );
     }
 
     let status_res = child.wait().await?;
@@ -265,7 +302,7 @@ pub async fn run_ai_harness_task(
                     timestamp: Utc::now().to_rfc3339(),
                     phase: "Result".into(),
                     kind: "ai_summary".into(),
-                    title: "AI 監査・提案完了".into(),
+                    title: tr_loc(locale, "AI 監査・提案完了", "AI audit & proposal complete").into(),
                     detail: proposal.summary.clone(),
                     status: "ok".into(),
                     duration_ms: Some(duration_ms),
@@ -305,12 +342,14 @@ pub async fn run_ai_harness_task(
                 .collect();
 
             if !safe_writes.is_empty() {
-                match build_transaction_plan(
-                    repo_root,
-                    format!("{title} の提案差分"),
-                    proposal.summary,
-                    safe_writes,
-                ) {
+                let plan_title = if en {
+                    format!("Proposed diff from {title}")
+                } else {
+                    format!("{title} の提案差分")
+                };
+                match with_locale(locale, || {
+                    build_transaction_plan(repo_root, plan_title, proposal.summary, safe_writes)
+                }) {
                     Ok(plan) => proposed_plan = Some(plan),
                     Err(e) => {
                         emit(
@@ -321,7 +360,12 @@ pub async fn run_ai_harness_task(
                                 timestamp: Utc::now().to_rfc3339(),
                                 phase: "Sandbox".into(),
                                 kind: "validation_error".into(),
-                                title: "提案ファイルの一部が安全検証に失敗".into(),
+                                title: tr_loc(
+                                    locale,
+                                    "提案ファイルの一部が安全検証に失敗",
+                                    "Some proposed files failed safety validation",
+                                )
+                                .into(),
                                 detail: e.to_string(),
                                 status: "error".into(),
                                 duration_ms: None,
@@ -353,7 +397,8 @@ pub async fn run_ai_harness_task(
     })
 }
 
-fn parse_stream_event(val: &serde_json::Value) -> Option<TraceEvent> {
+fn parse_stream_event(val: &serde_json::Value, locale: Locale) -> Option<TraceEvent> {
+    let en = locale.is_en();
     let msg_type = val.get("type").and_then(|v| v.as_str())?;
     if msg_type == "assistant" {
         let content_arr = val
@@ -371,7 +416,11 @@ fn parse_stream_event(val: &serde_json::Value) -> Option<TraceEvent> {
                     timestamp: Utc::now().to_rfc3339(),
                     phase: "Read-Only Tool".into(),
                     kind: "tool_use".into(),
-                    title: format!("ツール呼出: {tool}"),
+                    title: if en {
+                        format!("Tool call: {tool}")
+                    } else {
+                        format!("ツール呼出: {tool}")
+                    },
                     detail: snippet,
                     status: "running".into(),
                     duration_ms: None,
@@ -387,7 +436,7 @@ fn parse_stream_event(val: &serde_json::Value) -> Option<TraceEvent> {
                         timestamp: Utc::now().to_rfc3339(),
                         phase: "Reasoning".into(),
                         kind: "ai_thought".into(),
-                        title: "AI 分析中".into(),
+                        title: tr_loc(locale, "AI 分析中", "AI analyzing").into(),
                         detail: snippet,
                         status: "running".into(),
                         duration_ms: None,
@@ -400,7 +449,7 @@ fn parse_stream_event(val: &serde_json::Value) -> Option<TraceEvent> {
     None
 }
 
-fn build_task_prompt(graph: &HarnessGraph, req: &AiTaskRequest) -> String {
+fn build_task_prompt(graph: &HarnessGraph, req: &AiTaskRequest, locale: Locale) -> String {
     let diag_summary: String = graph
         .diagnostics
         .iter()
@@ -408,6 +457,41 @@ fn build_task_prompt(graph: &HarnessGraph, req: &AiTaskRequest) -> String {
         .map(|d| format!("- [{:?}] {} ({})", d.severity, d.title, d.detail))
         .collect::<Vec<_>>()
         .join("\n");
+
+    if locale.is_en() {
+        let mode_instruction = match req.mode.as_str() {
+            "design_workflow" => format!(
+                "Inspect the repository structure and existing skills/agents, then design an autonomous loop (`.harness/workflows/<name>.md` plus helper scripts/hooks if needed) in `proposed_files` for the following goal.\nGoal: {}",
+                if req.goal.is_empty() {
+                    "A safe feature development loop with deterministic tests and a read-only review gate"
+                } else {
+                    &req.goal
+                }
+            ),
+            "improve" => format!(
+                "Inspect the static diagnostics below and the repository files, then propose the highest-impact harness improvements (context consolidation, skill helper scripts, PreToolUse/Stop hooks, subagent least-privilege fixes) as concrete file contents in `proposed_files`.\nAdditional instructions: {}",
+                req.goal
+            ),
+            _ => "Audit the repository's harness configuration in detail and report runaway, oversight, or context-bloat risks in `findings`. Include concrete fixes in `proposed_files` if applicable.".to_string(),
+        };
+
+        return format!(
+            r#"You are an expert in autonomous AI development harness engineering.
+Target repository: {} (Always-on context: {} tokens)
+
+Current static diagnostics summary:
+{}
+
+Task:
+{}
+
+Constraints:
+- Strictly follow the specified JSON schema and write concise, concrete English descriptions.
+- `proposed_files` may ONLY include harness files (AGENTS.md, CLAUDE.md, .claude/**, .harness/**, .mcp.json). Do not propose edits to application source code.
+"#,
+            graph.repo_name, graph.always_on_tokens, diag_summary, mode_instruction
+        );
+    }
 
     let mode_instruction = match req.mode.as_str() {
         "design_workflow" => format!(

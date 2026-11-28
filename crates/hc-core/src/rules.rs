@@ -388,17 +388,41 @@ exit 0
             writes.push((settings_path.to_string(), merged));
         }
         SoftRuleKind::Convention => {
-            bail!("このルール種別は自動フック化の対象外です");
+            bail!(
+                "{}",
+                crate::i18n::tr(
+                    "このルール種別は自動フック化の対象外です",
+                    "This rule kind cannot be automatically converted to a hook"
+                )
+            );
         }
     }
 
+    let en = crate::i18n::current_locale().is_en();
     build_transaction_plan(
         repo_root,
-        format!("Soft-to-Hard フック生成: {}", rule.target_pattern.as_deref().unwrap_or("guardrail")),
-        format!(
-            "{}:{} の自然言語ルールを決定論的ガードレールへ昇華します",
-            rule.source_path, rule.line_number
-        ),
+        if en {
+            format!(
+                "Generate Soft-to-Hard hook: {}",
+                rule.target_pattern.as_deref().unwrap_or("guardrail")
+            )
+        } else {
+            format!(
+                "Soft-to-Hard フック生成: {}",
+                rule.target_pattern.as_deref().unwrap_or("guardrail")
+            )
+        },
+        if en {
+            format!(
+                "Promote natural-language rule at {}:{} into a deterministic guardrail",
+                rule.source_path, rule.line_number
+            )
+        } else {
+            format!(
+                "{}:{} の自然言語ルールを決定論的ガードレールへ昇華します",
+                rule.source_path, rule.line_number
+            )
+        },
         writes,
     )
 }

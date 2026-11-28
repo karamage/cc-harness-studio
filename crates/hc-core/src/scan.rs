@@ -755,10 +755,22 @@ fn parse_settings_json(
                     };
                     let mut issues = Vec::new();
                     if command.contains("$CLAUDE_FILE_PATHS") || command.contains("${CLAUDE_FILE_PATHS}") {
-                        issues.push("未定義変数 $CLAUDE_FILE_PATHS を参照しています（stdin JSON を読む必要があります）".into());
+                        issues.push(
+                            crate::i18n::tr(
+                                "未定義変数 $CLAUDE_FILE_PATHS を参照しています（stdin JSON を読む必要があります）",
+                                "References undefined $CLAUDE_FILE_PATHS (must read stdin JSON)",
+                            )
+                            .into(),
+                        );
                     }
                     if script_exists == Some(false) {
-                        issues.push("参照先スクリプトが存在しません".into());
+                        issues.push(
+                            crate::i18n::tr(
+                                "参照先スクリプトが存在しません",
+                                "Referenced script file does not exist",
+                            )
+                            .into(),
+                        );
                     }
                     hooks.push(GuardrailHook {
                         id: format!("hook:{}:{idx}", stage.as_str()),

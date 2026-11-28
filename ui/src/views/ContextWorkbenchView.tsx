@@ -21,6 +21,7 @@ import type {
   ToolPermissionMatrix,
 } from '../types';
 import { CodeEditor } from '../components/CodeEditor';
+import { useI18n } from '../i18n';
 
 interface ContextWorkbenchViewProps {
   graph: HarnessGraph;
@@ -49,6 +50,7 @@ export function ContextWorkbenchView({
   onUpdateAgent,
   onOpenCreateSkill,
 }: ContextWorkbenchViewProps) {
+  const { locale, t } = useI18n();
   const [subTab, setSubTab] = useState<'simulator' | 'bundles' | 'agents'>(initialSubTab);
 
   // Simulator state
@@ -87,10 +89,10 @@ export function ContextWorkbenchView({
     setAgentDrafts(map);
   }, [graph.agents]);
 
-  // 初回シミュレーション実行
+  // 初回シミュレーション実行（言語変更時にも再計算して理由文を更新）
   useEffect(() => {
     void runSim(targetPath, taskPrompt);
-  }, [graph.repo_root]);
+  }, [graph.repo_root, locale]);
 
   const runSim = async (path: string, prompt: string) => {
     setSimLoading(true);
@@ -126,7 +128,7 @@ export function ContextWorkbenchView({
     const boilerplate = finalName.endsWith('.py')
       ? `#!/usr/bin/env python3\n"""Bundled script for skill: ${activeSkill.name}"""\nimport sys\n\ndef main() -> int:\n    print("[skill:${activeSkill.name}] ok")\n    return 0\n\nif __name__ == "__main__":\n    raise SystemExit(main())\n`
       : `#!/usr/bin/env sh\n# Bundled script for skill: ${activeSkill.name}\nset -eu\n\necho "[skill:${activeSkill.name}] Running ${finalName}..."\nexit 0\n`;
-    await onPreviewFileEdit(relPath, boilerplate, `Skill スクリプト追加: ${relPath}`);
+    await onPreviewFileEdit(relPath, boilerplate, t('context.bundle.addScriptTitle', { path: relPath }));
     setNewScriptName('');
   };
 
@@ -152,7 +154,7 @@ export function ContextWorkbenchView({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            コンテキスト積層シミュレータ
+            {t('context.tab.simulator')}
           </button>
           <button
             onClick={() => setSubTab('bundles')}
@@ -163,7 +165,7 @@ export function ContextWorkbenchView({
             }`}
           >
             <Package className="w-3.5 h-3.5" />
-            Skill + Script バンドル編集 ({graph.skills.length})
+            {t('context.tab.bundles', { count: graph.skills.length })}
           </button>
           <button
             onClick={() => setSubTab('agents')}
@@ -174,7 +176,7 @@ export function ContextWorkbenchView({
             }`}
           >
             <Bot className="w-3.5 h-3.5" />
-            Subagent 権限マトリクス ({graph.agents.length})
+            {t('context.tab.agents', { count: graph.agents.length })}
           </button>
         </div>
 
@@ -184,7 +186,7 @@ export function ContextWorkbenchView({
             className="px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
-            新規 Skill Bundle
+            {t('context.newSkillBundle')}
           </button>
         )}
       </div>
@@ -199,10 +201,10 @@ export function ContextWorkbenchView({
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="text-xs font-semibold text-amber-200">
-                    AGENTS.md と CLAUDE.md が {Math.round(graph.duplication.overlap_ratio * 100)}% 重複しています
+                    {t('context.dup.title', { pct: Math.round(graph.duplication.overlap_ratio * 100) })}
                   </div>
                   <div className="text-[11px] text-amber-200/80 mt-0.5">
-                    同一ルールの二重管理はコンテキスト予算の浪費と矛盾を招きます。CLAUDE.md を <code className="px-1 rounded bg-black/30">@AGENTS.md</code> 参照＋差分のみへ統合できます。
+                    {t('context.dup.desc')}
                   </div>
                 </div>
               </div>
@@ -211,7 +213,7 @@ export function ContextWorkbenchView({
                 className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600 hover:bg-amber-500 text-white flex items-center gap-1.5 shrink-0"
               >
                 <GitMerge className="w-3.5 h-3.5" />
-                @AGENTS.md へ統合
+                {t('context.dup.consolidate')}
               </button>
             </div>
           )}
@@ -221,7 +223,7 @@ export function ContextWorkbenchView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="text-[11px] text-slate-400 block mb-1">
-                  対象ファイル／ディレクトリパス
+                  {t('context.sim.targetPath')}
                 </label>
                 <input
                   value={targetPath}
@@ -247,7 +249,7 @@ export function ContextWorkbenchView({
 
               <div>
                 <label className="text-[11px] text-slate-400 block mb-1">
-                  想定タスクプロンプト（スキル自動発火シミュレーション）
+                  {t('context.sim.taskPrompt')}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -262,7 +264,7 @@ export function ContextWorkbenchView({
                     className="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1.5 shrink-0"
                   >
                     <Play className="w-3.5 h-3.5" />
-                    計算
+                    {t('context.sim.calculate')}
                   </button>
                 </div>
               </div>
@@ -273,17 +275,17 @@ export function ContextWorkbenchView({
               <div className="pt-2 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-200">
-                    Token Budget Waterfall — 合計{' '}
+                    {t('context.sim.waterfallTotal')}{' '}
                     <span className="font-mono text-sky-300">
                       {simResult.total_tokens.toLocaleString()}
                     </span>{' '}
                     / {simResult.token_budget.toLocaleString()} tokens
                   </span>
                   <span className="text-[11px] text-slate-400">
-                    発火スキル:{' '}
+                    {t('context.sim.triggeredSkills')}{' '}
                     {simResult.triggered_skills.length > 0
                       ? simResult.triggered_skills.join(', ')
-                      : 'なし'}
+                      : t('context.sim.none')}
                   </span>
                 </div>
 
@@ -393,7 +395,7 @@ export function ContextWorkbenchView({
                   <span className="text-[10px] font-mono text-slate-400">{sk.body_tokens}t</span>
                 </div>
                 <div className="text-[10.5px] text-slate-400 line-clamp-2 mt-1">
-                  {sk.description || '発火条件未設定'}
+                  {sk.description || t('context.bundle.noDescription')}
                 </div>
                 <div className="flex items-center gap-1.5 mt-1.5 text-[10px] font-mono">
                   <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-300">
@@ -439,7 +441,7 @@ export function ContextWorkbenchView({
                         className="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 disabled:opacity-40 text-white text-[11px] font-medium flex items-center gap-1"
                       >
                         <Plus className="w-3 h-3" />
-                        Script追加
+                        {t('context.bundle.addScript')}
                       </button>
                     </div>
                     <button
@@ -447,13 +449,13 @@ export function ContextWorkbenchView({
                         onPreviewFileEdit(
                           activeBundleFilePath,
                           editorText,
-                          `Bundle 編集: ${activeBundleFilePath}`,
+                          t('context.bundle.editTitle', { path: activeBundleFilePath }),
                         )
                       }
                       className="px-3 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5"
                     >
                       <Save className="w-3.5 h-3.5" />
-                      Diff プレビュー
+                      {t('context.bundle.diffPreview')}
                     </button>
                   </div>
                 </div>
@@ -532,7 +534,7 @@ export function ContextWorkbenchView({
                     void onPreviewFileEdit(
                       activeBundleFilePath,
                       editorText,
-                      `Bundle 編集: ${activeBundleFilePath}`,
+                      t('context.bundle.editTitle', { path: activeBundleFilePath }),
                     )
                   }
                 />
@@ -540,7 +542,7 @@ export function ContextWorkbenchView({
             </div>
           ) : (
             <div className="flex-1 flex items-center justify-center text-slate-500 text-xs">
-              スキルがまだありません
+              {t('context.bundle.empty')}
             </div>
           )}
         </div>
@@ -562,7 +564,7 @@ export function ContextWorkbenchView({
                   <th className="py-2.5 px-2 text-center">Write</th>
                   <th className="py-2.5 px-2 text-center">Bash</th>
                   <th className="py-2.5 px-3">Bash Scope</th>
-                  <th className="py-2.5 px-3">操作</th>
+                  <th className="py-2.5 px-3">{t('context.agents.col.action')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1a2234] text-xs">
@@ -587,7 +589,7 @@ export function ContextWorkbenchView({
                           {ag.name}
                           {ag.permission_matrix.unrestricted && (
                             <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px]">
-                              全権限継承!
+                              {t('context.agents.unrestricted')}
                             </span>
                           )}
                         </div>
@@ -665,7 +667,7 @@ export function ContextWorkbenchView({
                           }
                           className="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-medium"
                         >
-                          Diff適用
+                          {t('context.agents.applyDiff')}
                         </button>
                       </td>
                     </tr>

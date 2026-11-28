@@ -21,6 +21,7 @@ import type {
   StudioView,
   TransactionPlan,
 } from '../types';
+import { useI18n } from '../i18n';
 
 interface ExecutionLabViewProps {
   graph: HarnessGraph;
@@ -41,6 +42,7 @@ export function ExecutionLabView({
   onRunAiTask,
   onOpenPlanInDiff,
 }: ExecutionLabViewProps) {
+  const { t } = useI18n();
   const [filterSev, setFilterSev] = useState<'all' | DiagnosticSeverity>('all');
   const [aiMode, setAiMode] = useState<'audit' | 'improve' | 'design_workflow'>('audit');
   const [aiModel, setAiModel] = useState<string>('default');
@@ -86,21 +88,17 @@ export function ExecutionLabView({
       <div className="flex-1 min-w-0 flex flex-col border-r border-[#192030]">
         <div className="px-4 py-2.5 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-2 shrink-0 flex-wrap">
           <div>
-            <div className="text-xs font-semibold text-slate-100">
-              Actionable Harness Diagnostics
-            </div>
-            <div className="text-[11px] text-slate-400">
-              構造欠陥を重要度別に列挙し、対象ノード遷移と Quick Fix 差分へ直結
-            </div>
+            <div className="text-xs font-semibold text-slate-100">{t('lab.diag.title')}</div>
+            <div className="text-[11px] text-slate-400">{t('lab.diag.subtitle')}</div>
           </div>
 
           <div className="flex items-center gap-1.5">
             {(
               [
-                { id: 'all', label: `すべて (${graph.diagnostics.length})`, cls: 'text-slate-200' },
-                { id: 'blocker', label: `Blocker (${blockers})`, cls: 'text-rose-300' },
-                { id: 'warning', label: `Warning (${warnings})`, cls: 'text-amber-300' },
-                { id: 'optimization', label: `Opt (${opts})`, cls: 'text-sky-300' },
+                { id: 'all', label: t('lab.diag.filter.all', { count: graph.diagnostics.length }), cls: 'text-slate-200' },
+                { id: 'blocker', label: t('lab.diag.filter.blocker', { count: blockers }), cls: 'text-rose-300' },
+                { id: 'warning', label: t('lab.diag.filter.warning', { count: warnings }), cls: 'text-amber-300' },
+                { id: 'optimization', label: t('lab.diag.filter.opt', { count: opts }), cls: 'text-sky-300' },
               ] as const
             ).map((f) => (
               <button
@@ -123,11 +121,9 @@ export function ExecutionLabView({
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 p-6 flex flex-col items-center justify-center gap-2 text-center">
               <CheckCircle2 className="w-8 h-8 text-emerald-400" />
               <div className="text-sm font-semibold text-emerald-200">
-                このカテゴリの診断エラーはゼロです
+                {t('lab.diag.emptyTitle')}
               </div>
-              <div className="text-xs text-emerald-200/75">
-                自律ハーネスの静的構造はクリーンな状態です。
-              </div>
+              <div className="text-xs text-emerald-200/75">{t('lab.diag.emptyDesc')}</div>
             </div>
           ) : (
             visibleDiags.map((d) => (
@@ -178,7 +174,7 @@ export function ExecutionLabView({
                     className="px-2.5 py-1 rounded-md text-[11px] bg-[#182134] hover:bg-[#222f4a] text-slate-200 flex items-center gap-1"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    対象画面で開く
+                    {t('lab.diag.openTarget')}
                   </button>
                   {d.quick_fix_id && (
                     <button
@@ -186,7 +182,7 @@ export function ExecutionLabView({
                       className="px-3 py-1 rounded-md text-[11px] font-medium bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5"
                     >
                       <Wrench className="w-3 h-3" />
-                      {d.quick_fix_label || 'Quick Fix 差分を生成'}
+                      {d.quick_fix_label || t('lab.diag.quickFixFallback')}
                     </button>
                   )}
                 </div>
@@ -202,32 +198,30 @@ export function ExecutionLabView({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
               <Bot className="w-4 h-4 text-indigo-400" />
-              AI ハーネス共同設計ラボ
+              {t('lab.ai.title')}
             </div>
             <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] text-emerald-300 flex items-center gap-1">
               <Lock className="w-2.5 h-2.5" />
-              Read-Only 隔離
+              {t('lab.ai.readOnlyBadge')}
             </span>
           </div>
 
           <div className="text-[11px] text-slate-400">
             {aiPreflight?.available ? (
               <span className="text-emerald-300">
-                ローカル `claude` CLI 検出済み ({aiPreflight.version || 'ready'}) — stream-json ライブ観測対応
+                {t('lab.ai.cliAvailable', { version: aiPreflight.version || 'ready' })}
               </span>
             ) : (
-              <span className="text-amber-300">
-                `claude` CLI が見つかりません。静的診断・テストベンチ・コンパイラは引き続きローカルで動作します。
-              </span>
+              <span className="text-amber-300">{t('lab.ai.cliUnavailable')}</span>
             )}
           </div>
 
           <div className="grid grid-cols-3 gap-1.5">
             {(
               [
-                { id: 'audit', label: 'ハーネス監査' },
-                { id: 'improve', label: '改善差分提案' },
-                { id: 'design_workflow', label: '自律ループ設計' },
+                { id: 'audit', label: t('lab.ai.mode.audit') },
+                { id: 'improve', label: t('lab.ai.mode.improve') },
+                { id: 'design_workflow', label: t('lab.ai.mode.designWorkflow') },
               ] as const
             ).map((m) => (
               <button
@@ -251,8 +245,8 @@ export function ExecutionLabView({
               onChange={(e) => setAiGoal(e.target.value)}
               placeholder={
                 aiMode === 'design_workflow'
-                  ? '設計したい自律ループの目的（例: API変更時にマイグレーション検証と契約テストを自動反復するループ）'
-                  : '追加の重点観点や指示（省略可）'
+                  ? t('lab.ai.goalPlaceholder.workflow')
+                  : t('lab.ai.goalPlaceholder.default')
               }
               className="w-full px-3 py-2 rounded-lg bg-[#090d15] border border-[#242f47] text-xs text-slate-100 resize-none"
             />
@@ -273,7 +267,7 @@ export function ExecutionLabView({
                 className="flex-1 py-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium flex items-center justify-center gap-1.5"
               >
                 <Play className="w-3.5 h-3.5" />
-                {aiBusy ? 'ストリーム実行中...' : 'AI 実行開始 (ライブ観測)'}
+                {aiBusy ? t('lab.ai.running') : t('lab.ai.start')}
               </button>
             </div>
           </div>
@@ -283,12 +277,10 @@ export function ExecutionLabView({
         <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
             <Zap className="w-3.5 h-3.5 text-amber-400" />
-            最近の実行セッション ({runs.length})
+            {t('lab.runs.title', { count: runs.length })}
           </div>
           {runs.length === 0 ? (
-            <div className="text-xs text-slate-500 py-8 text-center">
-              まだ実行履歴はありません。フック検証・ワークフロー検証・AI監査を実行するとここに記録されます。
-            </div>
+            <div className="text-xs text-slate-500 py-8 text-center">{t('lab.runs.empty')}</div>
           ) : (
             runs.map((run) => (
               <div
@@ -310,7 +302,7 @@ export function ExecutionLabView({
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  イベント {run.events.length} 件
+                  {t('lab.runs.eventCount', { count: run.events.length })}
                 </div>
                 {run.proposed_plan && (
                   <button
@@ -318,7 +310,7 @@ export function ExecutionLabView({
                     className="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600/85 hover:bg-emerald-500 text-white text-[11px] font-medium flex items-center justify-center gap-1.5"
                   >
                     <FileDiff className="w-3.5 h-3.5" />
-                    提案差分を Diff レビュー ({run.proposed_plan.changes.length} files)
+                    {t('lab.runs.reviewProposedDiff', { count: run.proposed_plan.changes.length })}
                   </button>
                 )}
               </div>

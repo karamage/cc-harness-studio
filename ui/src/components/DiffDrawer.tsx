@@ -15,6 +15,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { SnapshotMeta, TraceEvent, TransactionPlan } from '../types';
+import { useI18n } from '../i18n';
 
 interface DiffDrawerProps {
   open: boolean;
@@ -45,6 +46,7 @@ export function DiffDrawer({
   onRollback,
   applying,
 }: DiffDrawerProps) {
+  const { t } = useI18n();
   const [deselected, setDeselected] = useState<Record<string, boolean>>({});
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
 
@@ -82,7 +84,7 @@ export function DiffDrawer({
             }`}
           >
             <Activity className="w-3.5 h-3.5 text-amber-400" />
-            ライブトレース
+            {t('drawer.tab.trace')}
             {traceEvents.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-mono">
                 {traceEvents.length}
@@ -102,7 +104,7 @@ export function DiffDrawer({
             }`}
           >
             <FileDiff className="w-3.5 h-3.5 text-emerald-400" />
-            変更 Diff レビュー
+            {t('drawer.tab.diff')}
             {pendingPlan && (
               <span className="px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">
                 {pendingPlan.changes.length} files
@@ -122,7 +124,7 @@ export function DiffDrawer({
             }`}
           >
             <History className="w-3.5 h-3.5 text-sky-400" />
-            スナップショット
+            {t('drawer.tab.snapshots')}
             {snapshots.length > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-sky-500/15 text-sky-300 text-[10px] font-mono">
                 {snapshots.length}
@@ -134,13 +136,13 @@ export function DiffDrawer({
         <div className="flex items-center gap-2">
           {pendingPlan && (
             <span className="text-[11px] text-emerald-300 truncate max-w-md">
-              保留中: {pendingPlan.title}
+              {t('drawer.pending', { title: pendingPlan.title })}
             </span>
           )}
           <button
             onClick={onToggle}
             className="p-1 rounded hover:bg-[#1a2234] text-slate-400 hover:text-slate-200"
-            title={open ? 'ドロワーを閉じる' : 'ドロワーを開く'}
+            title={open ? t('drawer.close') : t('drawer.open')}
           >
             {open ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
           </button>
@@ -153,20 +155,20 @@ export function DiffDrawer({
           {activeTab === 'trace' && (
             <div className="h-full flex flex-col">
               <div className="px-3 py-1.5 border-b border-[#161c2a] flex items-center justify-between text-[11px] text-slate-400">
-                <span>Hook テスト・ワークフロー検証・AIストリーム実行ログ</span>
+                <span>{t('drawer.trace.subtitle')}</span>
                 {traceEvents.length > 0 && (
                   <button
                     onClick={onClearTrace}
                     className="text-slate-400 hover:text-slate-200 px-2 py-0.5 rounded hover:bg-[#1a2234]"
                   >
-                    ログ消去
+                    {t('drawer.trace.clear')}
                   </button>
                 )}
               </div>
               <div className="flex-1 overflow-y-auto p-2 space-y-1 font-mono text-[11.5px]">
                 {traceEvents.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-slate-500 font-sans">
-                    実行トレースはまだありません。フックテスト・ワークフロー検証・AI監査を実行するとリアルタイムに表示されます。
+                    {t('drawer.trace.empty')}
                   </div>
                 ) : (
                   traceEvents.map((ev) => (
@@ -225,7 +227,7 @@ export function DiffDrawer({
             <div className="h-full flex flex-col">
               {!pendingPlan ? (
                 <div className="h-full flex items-center justify-center text-slate-500 text-xs">
-                  保留中の変更トランザクションはありません。ノード配線・コンパイル・編集・Quick Fix を行うとここに Hunk Diff が表示されます。
+                  {t('drawer.diff.empty')}
                 </div>
               ) : (
                 <>
@@ -244,7 +246,7 @@ export function DiffDrawer({
                         className="px-2.5 py-1 rounded-md text-xs text-slate-300 hover:bg-[#1e2638] flex items-center gap-1"
                       >
                         <X className="w-3.5 h-3.5" />
-                        破棄
+                        {t('drawer.diff.dismiss')}
                       </button>
                       <button
                         disabled={applying || selectedPaths.length === 0}
@@ -253,8 +255,11 @@ export function DiffDrawer({
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
                         {applying
-                          ? '適用中...'
-                          : `スナップショット保存して適用 (${selectedPaths.length}/${pendingPlan.changes.length})`}
+                          ? t('drawer.diff.applying')
+                          : t('drawer.diff.apply', {
+                              selected: selectedPaths.length,
+                              total: pendingPlan.changes.length,
+                            })}
                       </button>
                     </div>
                   </div>
@@ -336,7 +341,7 @@ export function DiffDrawer({
             <div className="h-full overflow-y-auto p-3 space-y-2">
               {snapshots.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-slate-500 text-xs">
-                  まだスナップショットはありません。変更を適用すると自動で復元ポイントが作成されます。
+                  {t('drawer.snapshots.empty')}
                 </div>
               ) : (
                 snapshots.map((snap) => (
@@ -352,7 +357,7 @@ export function DiffDrawer({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5">
-                        対象: {snap.files.join(', ')}
+                        {t('drawer.snapshots.targets', { files: snap.files.join(', ') })}
                       </div>
                     </div>
                     <button
@@ -360,7 +365,7 @@ export function DiffDrawer({
                       className="px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#1d263b] hover:bg-rose-600/80 text-slate-200 hover:text-white flex items-center gap-1.5 shrink-0 transition"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      この世代へ復元
+                      {t('drawer.snapshots.restore')}
                     </button>
                   </div>
                 ))

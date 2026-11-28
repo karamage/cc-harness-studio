@@ -38,6 +38,7 @@ import type {
   LoopNode,
   LoopNodeKind,
 } from '../types';
+import { useI18n } from '../i18n';
 
 const NODE_META: Record<
   LoopNodeKind,
@@ -168,6 +169,7 @@ export function LoopsView({
   onRunWorkflow,
   onCreateFromTemplate,
 }: LoopsViewProps) {
+  const { t } = useI18n();
   const [activeWfName, setActiveWfName] = useState<string>(
     initialWorkflowName || graph.workflows[0]?.name || '',
   );
@@ -345,13 +347,13 @@ export function LoopsView({
     const fid = `loop_${draft.loop_frames.length + 1}`;
     const newFrame: LoopFrame = {
       id: fid,
-      label: '自律検証ループ',
+      label: t('loops.frame.defaultLabel'),
       node_ids: selectedNodeId ? [selectedNodeId] : [],
       max_iterations: 5,
-      exit_condition: 'テスト終了コード0 かつ レビュー通過',
+      exit_condition: t('loops.frame.defaultExitCondition'),
       context_isolation: 'progress_ledger',
       progress_file: `.harness/progress/${draft.name}.md`,
-      escalation_target: '上限到達時は HumanGate で停止',
+      escalation_target: t('loops.frame.defaultEscalation'),
     };
     setDraft({ ...draft, loop_frames: [...draft.loop_frames, newFrame] });
     setSelectedFrameId(fid);
@@ -364,33 +366,33 @@ export function LoopsView({
         <div className="p-3 border-b border-[#192030]">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Autonomous Loops
+              {t('loops.sidebarTitle')}
             </span>
             <button
               onClick={() => setShowTemplates((v) => !v)}
               className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-medium flex items-center gap-1"
             >
               <Plus className="w-3 h-3" />
-              雛形
+              {t('loops.templateButton')}
             </button>
           </div>
 
           {showTemplates && (
             <div className="mb-2 p-2 rounded-lg bg-[#121826] border border-amber-500/30 space-y-1">
               <div className="text-[10px] text-amber-300 font-semibold mb-1">
-                組み込みテンプレートから追加
+                {t('loops.templatePickerTitle')}
               </div>
-              {templates.map((t) => (
+              {templates.map((tpl) => (
                 <button
-                  key={t.name}
+                  key={tpl.name}
                   onClick={() => {
                     setShowTemplates(false);
-                    void onCreateFromTemplate(t);
+                    void onCreateFromTemplate(tpl);
                   }}
                   className="w-full text-left px-2 py-1.5 rounded hover:bg-[#1c2539] text-[11px] text-slate-200 block"
                 >
-                  <div className="font-medium">{t.name}</div>
-                  <div className="text-[10px] text-slate-400 truncate">{t.description}</div>
+                  <div className="font-medium">{tpl.name}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{tpl.description}</div>
                 </button>
               ))}
             </div>
@@ -419,7 +421,7 @@ export function LoopsView({
                   )}
                 </div>
                 <div className="text-[10px] text-slate-500 mt-0.5">
-                  {wf.nodes.length} steps · {wf.loop_frames.length} loop frame
+                  {t('loops.stepSummary', { steps: wf.nodes.length, frames: wf.loop_frames.length })}
                 </div>
               </button>
             ))}
@@ -430,7 +432,7 @@ export function LoopsView({
         <div className="flex-1 overflow-y-auto p-3 space-y-3">
           <div>
             <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-              ノードを追加
+              {t('loops.addNodeTitle')}
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {(
@@ -465,7 +467,7 @@ export function LoopsView({
           {graph.detected_scripts.length > 0 && (
             <div>
               <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                検出スクリプト (ScriptGate)
+                {t('loops.detectedScriptsTitle')}
               </div>
               <div className="space-y-1">
                 {graph.detected_scripts.map((s) => (
@@ -473,7 +475,7 @@ export function LoopsView({
                     key={`${s.source}-${s.name}`}
                     onClick={() => addNode('script_gate', `${s.command} green?`, s.command)}
                     className="w-full text-left px-2 py-1.5 rounded-md bg-[#111724] hover:bg-amber-500/10 border border-[#1e273b] hover:border-amber-500/40 text-[11px] font-mono text-amber-300 truncate"
-                    title={`クリックして ScriptGate を追加 (${s.source})`}
+                    title={t('loops.detectedScriptTooltip', { source: s.source })}
                   >
                     + $ {s.command}
                   </button>
@@ -486,7 +488,7 @@ export function LoopsView({
           {graph.skills.length > 0 && (
             <div>
               <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                Skill をドロップ追加
+                {t('loops.addSkillTitle')}
               </div>
               <div className="space-y-1">
                 {graph.skills.map((sk) => (
@@ -523,7 +525,7 @@ export function LoopsView({
                     onChange={(e) => setExecuteGates(e.target.checked)}
                     className="rounded border-slate-600"
                   />
-                  ScriptGate実実行
+                  {t('loops.executeGates')}
                 </label>
                 <button
                   disabled={running}
@@ -538,14 +540,14 @@ export function LoopsView({
                   className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#1a2234] hover:bg-[#232e46] text-sky-300 border border-sky-500/30 flex items-center gap-1.5"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  {running ? '検証中...' : 'ドライラン検証'}
+                  {running ? t('loops.running') : t('loops.dryRun')}
                 </button>
                 <button
                   onClick={() => onSaveWorkflow(draft)}
                   className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#1a2234] hover:bg-[#232e46] text-slate-200 border border-[#2c3852] flex items-center gap-1.5"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  保存
+                  {t('loops.save')}
                 </button>
                 <label className="flex items-center gap-1 text-[11px] text-slate-400 cursor-pointer">
                   <input
@@ -554,7 +556,7 @@ export function LoopsView({
                     onChange={(e) => setWireStopHook(e.target.checked)}
                     className="rounded border-slate-600"
                   />
-                  Stop Hook連携
+                  {t('loops.wireStopHook')}
                 </label>
                 <button
                   onClick={() =>
@@ -568,7 +570,7 @@ export function LoopsView({
                   className="px-3 py-1 rounded-md text-xs font-medium bg-amber-600 hover:bg-amber-500 text-white flex items-center gap-1.5"
                 >
                   <Cpu className="w-3.5 h-3.5" />
-                  ハーネスコンパイル
+                  {t('loops.compile')}
                 </button>
               </div>
             </div>
@@ -592,13 +594,13 @@ export function LoopsView({
         ) : (
           <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-3">
             <GitBranch className="w-10 h-10 text-slate-600" />
-            <div className="text-sm">ワークフローがまだありません</div>
+            <div className="text-sm">{t('loops.emptyTitle')}</div>
             {templates[0] && (
               <button
                 onClick={() => onCreateFromTemplate(templates[0])}
                 className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium"
               >
-                Feature TDD Loop テンプレートを作成
+                {t('loops.createDefaultTemplate')}
               </button>
             )}
           </div>
@@ -613,20 +615,20 @@ export function LoopsView({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
                 <Repeat className="w-3.5 h-3.5" />
-                自律ループ枠 (Loop Frame)
+                {t('loops.frameTitle')}
               </div>
               <button
                 onClick={addLoopFrame}
                 className="text-[10.5px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
               >
-                + 枠追加
+                {t('loops.addFrame')}
               </button>
             </div>
 
             {selectedFrame ? (
               <div className="space-y-2 text-xs">
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-0.5">ループ名称</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.frame.name')}</label>
                   <input
                     value={selectedFrame.label}
                     onChange={(e) => updateFrame({ label: e.target.value })}
@@ -635,7 +637,7 @@ export function LoopsView({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-[10.5px] text-slate-400 block mb-0.5">最大反復回数</label>
+                    <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.frame.maxIterations')}</label>
                     <input
                       type="number"
                       min={1}
@@ -648,7 +650,7 @@ export function LoopsView({
                     />
                   </div>
                   <div>
-                    <label className="text-[10.5px] text-slate-400 block mb-0.5">コンテキスト隔離</label>
+                    <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.frame.contextIsolation')}</label>
                     <select
                       value={selectedFrame.context_isolation}
                       onChange={(e) =>
@@ -656,14 +658,14 @@ export function LoopsView({
                       }
                       className="w-full px-2 py-1.5 rounded bg-[#0a0e17] border border-[#232d42] text-slate-100 text-[11px]"
                     >
-                      <option value="progress_ledger">進捗台帳引き継ぎ</option>
-                      <option value="fresh_subagent">周回毎サブエージェント</option>
-                      <option value="shared_window">同一ウィンドウ継続</option>
+                      <option value="progress_ledger">{t('loops.frame.isolation.progressLedger')}</option>
+                      <option value="fresh_subagent">{t('loops.frame.isolation.freshSubagent')}</option>
+                      <option value="shared_window">{t('loops.frame.isolation.sharedWindow')}</option>
                     </select>
                   </div>
                 </div>
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-0.5">終了条件</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.frame.exitCondition')}</label>
                   <input
                     value={selectedFrame.exit_condition}
                     onChange={(e) => updateFrame({ exit_condition: e.target.value })}
@@ -671,7 +673,7 @@ export function LoopsView({
                   />
                 </div>
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-0.5">進捗台帳ファイル</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.frame.progressFile')}</label>
                   <input
                     value={selectedFrame.progress_file}
                     onChange={(e) => updateFrame({ progress_file: e.target.value })}
@@ -679,7 +681,7 @@ export function LoopsView({
                   />
                 </div>
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-0.5">上限到達時のエスカレーション</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.frame.escalation')}</label>
                   <input
                     value={selectedFrame.escalation_target}
                     onChange={(e) => updateFrame({ escalation_target: e.target.value })}
@@ -689,7 +691,7 @@ export function LoopsView({
               </div>
             ) : (
               <div className="text-[11px] text-slate-400">
-                ループ枠がありません。反復上限と終了条件を明示するため「+ 枠追加」してください。
+                {t('loops.frame.empty')}
               </div>
             )}
           </div>
@@ -700,19 +702,19 @@ export function LoopsView({
               <div className="flex items-center justify-between">
                 <div className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                   <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
-                  ステップ編集: <span className="font-mono text-indigo-300">{selectedNode.id}</span>
+                  {t('loops.node.editTitle')} <span className="font-mono text-indigo-300">{selectedNode.id}</span>
                 </div>
                 <button
                   onClick={deleteSelectedNode}
                   className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                  title="このノードを削除"
+                  title={t('loops.node.deleteTooltip')}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
 
               <div>
-                <label className="text-[10.5px] text-slate-400 block mb-0.5">ノード種別</label>
+                <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.node.kind')}</label>
                 <select
                   value={selectedNode.kind}
                   onChange={(e) => updateNode({ kind: e.target.value as LoopNodeKind })}
@@ -727,7 +729,7 @@ export function LoopsView({
               </div>
 
               <div>
-                <label className="text-[10.5px] text-slate-400 block mb-0.5">表示ラベル</label>
+                <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.node.label')}</label>
                 <input
                   value={selectedNode.label}
                   onChange={(e) => updateNode({ label: e.target.value })}
@@ -738,7 +740,7 @@ export function LoopsView({
               {selectedNode.kind === 'script_gate' && (
                 <div>
                   <label className="text-[10.5px] text-slate-400 block mb-0.5">
-                    決定論的検証コマンド (終了コード 0=通過)
+                    {t('loops.node.command')}
                   </label>
                   <input
                     value={selectedNode.command || ''}
@@ -754,7 +756,7 @@ export function LoopsView({
                 selectedNode.kind === 'critic_gate' ||
                 selectedNode.kind === 'context_prime') && (
                 <div>
-                  <label className="text-[10.5px] text-slate-400 block mb-0.5">参照ターゲット</label>
+                  <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.node.targetRef')}</label>
                   <input
                     value={selectedNode.target_ref || ''}
                     onChange={(e) => updateNode({ target_ref: e.target.value })}
@@ -765,7 +767,7 @@ export function LoopsView({
               )}
 
               <div>
-                <label className="text-[10.5px] text-slate-400 block mb-0.5">詳細指示・完了基準</label>
+                <label className="text-[10.5px] text-slate-400 block mb-0.5">{t('loops.node.body')}</label>
                 <textarea
                   rows={5}
                   value={selectedNode.body}

@@ -42,7 +42,7 @@ pub fn unified_diff(rel_path: &str, old: Option<&str>, new: &str) -> String {
         }
     }
     if !has_hunks {
-        out.push_str("@@ 変更なし @@\n");
+        out.push_str(crate::i18n::tr("@@ 変更なし @@\n", "@@ No changes @@\n"));
     }
     out
 }

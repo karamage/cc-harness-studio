@@ -3,12 +3,13 @@
 use crate::state::StudioState;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use hc_core::compiler::{CompileOptions, compile_loop_graph};
+use hc_core::i18n::{Locale, tr_loc, with_locale};
 use hc_core::ir::{LoopGraph, TransactionPlan};
 use hc_core::lint::generate_quick_fix;
 use hc_core::rules::compile_soft_rule_to_guardrail;
@@ -20,9 +21,9 @@ use hc_core::wiring::{
     build_save_guardrails_plan, build_update_agent_plan, wire_topology_nodes,
 };
 use hc_core::workflow::{builtin_templates, serialize_workflow_md};
-use hc_runtime::ai_runner::{AiTaskRequest, check_claude_preflight, run_ai_harness_task};
-use hc_runtime::hook_test::{HookTestRequest, run_hook_test};
-use hc_runtime::loop_runner::{WorkflowRunOptions, run_workflow_verification};
+use hc_runtime::ai_runner::{AiTaskRequest, check_claude_preflight, run_ai_harness_task_with_locale};
+use hc_runtime::hook_test::{HookTestRequest, run_hook_test_with_locale};
+use hc_runtime::loop_runner::{WorkflowRunOptions, run_workflow_verification_with_locale};
 use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -42,6 +43,13 @@ type ApiResult<T> = Result<Json<T>, (StatusCode, Json<ApiError>)>;
 
 fn err_resp(code: StatusCode, msg: impl ToString) -> (StatusCode, Json<ApiError>) {
     (code, Json(ApiError { error: msg.to_string() }))
+}
+
+fn extract_locale(headers: &HeaderMap) -> Locale {
+    let raw = headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|v| v.to_str().ok());
+    Locale::from_accept_language(raw)
 }
 
 pub fn build_router(state: Arc<StudioState>) -> Router {
@@ -75,9 +83,13 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .with_state(state)
 }
 
-async fn api_get_graph(State(st): State<Arc<StudioState>>) -> ApiResult<hc_core::ir::HarnessGraph> {
+async fn api_get_graph(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<hc_core::ir::HarnessGraph> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let graph = tokio::task::spawn_blocking(move || scan_repository(&repo))
+    let graph = tokio::task::spawn_blocking(move || with_locale(locale, || scan_repository(&repo)))
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
@@ -111,34 +123,51 @@ struct OpenProjectReq {
 
 async fn api_open_project(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<OpenProjectReq>,
 ) -> ApiResult<hc_core::ir::HarnessGraph> {
+    let locale = extract_locale(&headers);
     let target = if req.pick_dialog {
-        let picked = tokio::task::spawn_blocking(|| {
+        let dialog_title = tr_loc(
+            locale,
+            "ハーネスを開くリポジトリフォルダを選択",
+            "Select a repository folder to open",
+        )
+        .to_string();
+        let picked = tokio::task::spawn_blocking(move || {
             rfd::FileDialog::new()
-                .set_title("ハーネスを開くリポジトリフォルダを選択")
+                .set_title(&dialog_title)
                 .pick_folder()
         })
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
         match picked {
             Some(p) => p,
-            None => return Err(err_resp(StatusCode::BAD_REQUEST, "キャンセルされました")),
+            None => {
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    tr_loc(locale, "キャンセルされました", "Cancelled"),
+                ));
+            }
         }
     } else if let Some(p) = req.path {
         PathBuf::from(p)
     } else {
-        return Err(err_resp(StatusCode::BAD_REQUEST, "path を指定してください"));
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            tr_loc(locale, "path を指定してください", "Please specify a path"),
+        ));
     };
 
     let canonical = st
         .set_repo(target)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    let graph = tokio::task::spawn_blocking(move || scan_repository(&canonical))
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let graph =
+        tokio::task::spawn_blocking(move || with_locale(locale, || scan_repository(&canonical)))
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(graph))
 }
 
@@ -151,26 +180,39 @@ struct SimulateContextReq {
 
 async fn api_simulate_context(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<SimulateContextReq>,
 ) -> ApiResult<hc_core::ir::ContextSimulationResult> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let graph = tokio::task::spawn_blocking(move || scan_repository(&repo))
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(simulate_context_stack(
-        &graph,
-        &req.target_path,
-        &req.task_prompt,
-    )))
+    let result = tokio::task::spawn_blocking(move || {
+        with_locale(locale, || {
+            let graph = scan_repository(&repo)?;
+            Ok::<_, anyhow::Error>(simulate_context_stack(
+                &graph,
+                &req.target_path,
+                &req.task_prompt,
+            ))
+        })
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(result))
 }
 
-async fn api_consolidate_context(State(st): State<Arc<StudioState>>) -> ApiResult<TransactionPlan> {
+async fn api_consolidate_context(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let repo2 = repo.clone();
     let plan = tokio::task::spawn_blocking(move || {
-        let g = scan_repository(&repo)?;
-        build_consolidate_claude_md_plan(&repo2, &g)
+        with_locale(locale, || {
+            let g = scan_repository(&repo)?;
+            build_consolidate_claude_md_plan(&repo2, &g)
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -186,12 +228,16 @@ struct WireReq {
 
 async fn api_wire_nodes(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<WireReq>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let plan = tokio::task::spawn_blocking(move || {
-        let g = scan_repository(&repo)?;
-        wire_topology_nodes(&repo, &g, &req.source_id, &req.target_id)
+        with_locale(locale, || {
+            let g = scan_repository(&repo)?;
+            wire_topology_nodes(&repo, &g, &req.source_id, &req.target_id)
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -201,13 +247,17 @@ async fn api_wire_nodes(
 
 async fn api_create_asset(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<CreateAssetRequest>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let plan = tokio::task::spawn_blocking(move || build_create_asset_plan(&repo, &req))
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let plan = tokio::task::spawn_blocking(move || {
+        with_locale(locale, || build_create_asset_plan(&repo, &req))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(plan))
 }
 
@@ -221,14 +271,22 @@ struct FilePreviewReq {
 
 async fn api_file_preview(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<FilePreviewReq>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let title = req
-        .title
-        .unwrap_or_else(|| format!("ファイル編集: {}", req.rel_path));
+    let title = req.title.unwrap_or_else(|| {
+        if locale.is_en() {
+            format!("Edit file: {}", req.rel_path)
+        } else {
+            format!("ファイル編集: {}", req.rel_path)
+        }
+    });
     let plan = tokio::task::spawn_blocking(move || {
-        build_single_file_plan(&repo, &req.rel_path, req.content, title)
+        with_locale(locale, || {
+            build_single_file_plan(&repo, &req.rel_path, req.content, title)
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -238,12 +296,16 @@ async fn api_file_preview(
 
 async fn api_update_agent(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<UpdateAgentMatrixRequest>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let plan = tokio::task::spawn_blocking(move || {
-        let g = scan_repository(&repo)?;
-        build_update_agent_plan(&repo, &g, &req)
+        with_locale(locale, || {
+            let g = scan_repository(&repo)?;
+            build_update_agent_plan(&repo, &g, &req)
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -253,13 +315,17 @@ async fn api_update_agent(
 
 async fn api_save_guardrails(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<SaveGuardrailsRequest>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let plan = tokio::task::spawn_blocking(move || build_save_guardrails_plan(&repo, &req))
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let plan = tokio::task::spawn_blocking(move || {
+        with_locale(locale, || build_save_guardrails_plan(&repo, &req))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(plan))
 }
 
@@ -270,17 +336,27 @@ struct CompileSoftRuleReq {
 
 async fn api_compile_soft_rule(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<CompileSoftRuleReq>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let plan = tokio::task::spawn_blocking(move || {
-        let g = scan_repository(&repo)?;
-        let rule = g
-            .soft_rules
-            .iter()
-            .find(|r| r.id == req.rule_id)
-            .ok_or_else(|| anyhow::anyhow!("ルールが見つかりません: {}", req.rule_id))?;
-        compile_soft_rule_to_guardrail(&repo, rule)
+        with_locale(locale, || {
+            let g = scan_repository(&repo)?;
+            let rule = g
+                .soft_rules
+                .iter()
+                .find(|r| r.id == req.rule_id)
+                .ok_or_else(|| {
+                    if locale.is_en() {
+                        anyhow::anyhow!("Rule not found: {}", req.rule_id)
+                    } else {
+                        anyhow::anyhow!("ルールが見つかりません: {}", req.rule_id)
+                    }
+                })?;
+            compile_soft_rule_to_guardrail(&repo, rule)
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -294,8 +370,10 @@ async fn api_workflow_templates() -> ApiResult<Vec<LoopGraph>> {
 
 async fn api_save_workflow(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(graph): Json<LoopGraph>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let rel_path = if graph.rel_path.is_empty() {
         format!(".harness/workflows/{}.md", graph.name)
@@ -303,8 +381,13 @@ async fn api_save_workflow(
         graph.rel_path.clone()
     };
     let md = serialize_workflow_md(&graph);
+    let title = if locale.is_en() {
+        format!("Save workflow: {}", graph.name)
+    } else {
+        format!("ワークフロー保存: {}", graph.name)
+    };
     let plan = tokio::task::spawn_blocking(move || {
-        build_single_file_plan(&repo, &rel_path, md, format!("ワークフロー保存: {}", graph.name))
+        with_locale(locale, || build_single_file_plan(&repo, &rel_path, md, title))
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -321,14 +404,17 @@ struct CompileWorkflowReq {
 
 async fn api_compile_workflow(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<CompileWorkflowReq>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let plan =
-        tokio::task::spawn_blocking(move || compile_loop_graph(&repo, &req.graph, &req.options))
-            .await
-            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let plan = tokio::task::spawn_blocking(move || {
+        with_locale(locale, || compile_loop_graph(&repo, &req.graph, &req.options))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     Ok(Json(plan))
 }
 
@@ -341,12 +427,20 @@ struct RunWorkflowReq {
 
 async fn api_run_workflow(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<RunWorkflowReq>,
 ) -> ApiResult<hc_core::ir::ExecutionRun> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let run = run_workflow_verification(&repo, &req.graph, &req.options, Some(&st.trace_tx))
-        .await
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let run = run_workflow_verification_with_locale(
+        &repo,
+        &req.graph,
+        &req.options,
+        Some(&st.trace_tx),
+        locale,
+    )
+    .await
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     st.record_run(run.clone()).await;
     Ok(Json(run))
 }
@@ -358,12 +452,16 @@ struct QuickFixReq {
 
 async fn api_quickfix(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<QuickFixReq>,
 ) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let plan = tokio::task::spawn_blocking(move || {
-        let g = scan_repository(&repo)?;
-        generate_quick_fix(&repo, &g, &req.quick_fix_id)
+        with_locale(locale, || {
+            let g = scan_repository(&repo)?;
+            generate_quick_fix(&repo, &g, &req.quick_fix_id)
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -385,13 +483,17 @@ struct ApplyTransactionResp {
 
 async fn api_apply_transaction(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<ApplyTransactionReq>,
 ) -> ApiResult<ApplyTransactionResp> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let (snapshot, graph) = tokio::task::spawn_blocking(move || {
-        let snap = apply_transaction(&repo, &req.plan, req.selected_paths.as_deref())?;
-        let g = scan_repository(&repo)?;
-        Ok::<_, anyhow::Error>((snap, g))
+        with_locale(locale, || {
+            let snap = apply_transaction(&repo, &req.plan, req.selected_paths.as_deref())?;
+            let g = scan_repository(&repo)?;
+            Ok::<_, anyhow::Error>((snap, g))
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -423,13 +525,17 @@ struct RollbackResp {
 
 async fn api_rollback_snapshot(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<RollbackReq>,
 ) -> ApiResult<RollbackResp> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let (restored_files, graph) = tokio::task::spawn_blocking(move || {
-        let files = rollback_snapshot(&repo, &req.snapshot_id)?;
-        let g = scan_repository(&repo)?;
-        Ok::<_, anyhow::Error>((files, g))
+        with_locale(locale, || {
+            let files = rollback_snapshot(&repo, &req.snapshot_id)?;
+            let g = scan_repository(&repo)?;
+            Ok::<_, anyhow::Error>((files, g))
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
@@ -442,10 +548,12 @@ async fn api_rollback_snapshot(
 
 async fn api_test_hook(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<HookTestRequest>,
 ) -> ApiResult<hc_runtime::hook_test::HookTestResult> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
-    let res = run_hook_test(&repo, &req, Some(&st.trace_tx))
+    let res = run_hook_test_with_locale(&repo, &req, Some(&st.trace_tx), locale)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     st.record_run(res.run.clone()).await;
@@ -458,16 +566,19 @@ async fn api_ai_preflight() -> ApiResult<hc_runtime::ai_runner::AiPreflightStatu
 
 async fn api_ai_run(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(req): Json<AiTaskRequest>,
 ) -> ApiResult<hc_core::ir::ExecutionRun> {
+    let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
     let repo_scan = repo.clone();
-    let graph = tokio::task::spawn_blocking(move || scan_repository(&repo_scan))
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let graph =
+        tokio::task::spawn_blocking(move || with_locale(locale, || scan_repository(&repo_scan)))
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
-    let run = run_ai_harness_task(&repo, &graph, &req, Some(&st.trace_tx))
+    let run = run_ai_harness_task_with_locale(&repo, &graph, &req, Some(&st.trace_tx), locale)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     st.record_run(run.clone()).await;

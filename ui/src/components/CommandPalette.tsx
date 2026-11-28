@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { HarnessGraph, HookStage, StudioView } from '../types';
+import { useI18n } from '../i18n';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -40,6 +41,7 @@ export function CommandPalette({
   onSwitchView,
   onCreateAsset,
 }: CommandPaletteProps) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<'search' | 'create'>(initialMode);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('skill');
@@ -62,11 +64,11 @@ export function CommandPalette({
   const items = useMemo(() => {
     if (!graph) return [];
     const list: Array<{ id: string; label: string; sub: string; badge: string; view: StudioView }> = [
-      { id: '__v_topology', label: 'Topology Canvas (全体配線図)', sub: 'View 1', badge: 'View', view: 'topology' },
-      { id: '__v_loops', label: 'Loop & Workflow Studio (自律ループ設計)', sub: 'View 2', badge: 'View', view: 'loops' },
-      { id: '__v_context', label: 'Context & Bundle Workbench (文脈・スキル統合編集)', sub: 'View 3', badge: 'View', view: 'context' },
-      { id: '__v_guardrails', label: 'Guardrails & Hook Pipeline (フック・安全境界)', sub: 'View 4', badge: 'View', view: 'guardrails' },
-      { id: '__v_lab', label: 'Execution Lab & Diagnostics (診断・ライブ実行)', sub: 'View 5', badge: 'View', view: 'lab' },
+      { id: '__v_topology', label: t('palette.view.topology'), sub: 'View 1', badge: 'View', view: 'topology' },
+      { id: '__v_loops', label: t('palette.view.loops'), sub: 'View 2', badge: 'View', view: 'loops' },
+      { id: '__v_context', label: t('palette.view.context'), sub: 'View 3', badge: 'View', view: 'context' },
+      { id: '__v_guardrails', label: t('palette.view.guardrails'), sub: 'View 4', badge: 'View', view: 'guardrails' },
+      { id: '__v_lab', label: t('palette.view.lab'), sub: 'View 5', badge: 'View', view: 'lab' },
     ];
     for (const node of graph.topology_nodes) {
       const view: StudioView =
@@ -93,7 +95,7 @@ export function CommandPalette({
         i.sub.toLowerCase().includes(q) ||
         i.badge.toLowerCase().includes(q),
     );
-  }, [graph, query]);
+  }, [graph, query, t]);
 
   if (!open) return null;
 
@@ -135,7 +137,7 @@ export function CommandPalette({
               }`}
             >
               <Search className="w-3.5 h-3.5" />
-              検索・ジャンプ
+              {t('palette.tab.search')}
             </button>
             <button
               onClick={() => setMode('create')}
@@ -144,7 +146,7 @@ export function CommandPalette({
               }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              新規ハーネス資産を作成
+              {t('palette.tab.create')}
             </button>
           </div>
           <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200">
@@ -160,7 +162,7 @@ export function CommandPalette({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="ノード・スキル・エージェント・ワークフロー・画面を検索..."
+                placeholder={t('palette.searchPlaceholder')}
                 className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
             </div>
@@ -221,7 +223,7 @@ export function CommandPalette({
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">識別名 (kebab-case)</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t('palette.field.name')}</label>
               <input
                 autoFocus
                 required
@@ -239,27 +241,27 @@ export function CommandPalette({
             </div>
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">役割・発火条件の説明</label>
+              <label className="block text-[11px] text-slate-400 mb-1">{t('palette.field.description')}</label>
               <input
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="いつ発動し、何を実現するか"
+                placeholder={t('palette.field.descriptionPlaceholder')}
                 className="w-full px-3 py-2 rounded-lg bg-[#0b0f18] border border-[#242e45] text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
               />
             </div>
 
             {kind === 'workflow' && (
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">ベーステンプレート</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t('palette.field.template')}</label>
                 <select
                   value={templateId}
                   onChange={(e) => setTemplateId(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg bg-[#0b0f18] border border-[#242e45] text-xs text-slate-100"
                 >
-                  <option value="feature-tdd-loop">Feature TDD Loop (標準TDD＋レビュー)</option>
-                  <option value="ci-auto-repair">CI Failure Auto-Repair Loop</option>
-                  <option value="safe-db-migration">Safe DB / Schema Migration Loop</option>
-                  <option value="multi-agent-spec-to-pr">Multi-Agent Spec-to-PR Pipeline</option>
+                  <option value="feature-tdd-loop">{t('palette.template.featureTdd')}</option>
+                  <option value="ci-auto-repair">{t('palette.template.ciRepair')}</option>
+                  <option value="safe-db-migration">{t('palette.template.dbMigration')}</option>
+                  <option value="multi-agent-spec-to-pr">{t('palette.template.specToPr')}</option>
                 </select>
               </div>
             )}
@@ -267,22 +269,22 @@ export function CommandPalette({
             {kind === 'hook' && (
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">ライフサイクル段階</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t('palette.field.stage')}</label>
                   <select
                     value={stage}
                     onChange={(e) => setStage(e.target.value as HookStage)}
                     className="w-full px-3 py-2 rounded-lg bg-[#0b0f18] border border-[#242e45] text-xs text-slate-100"
                   >
-                    <option value="PreToolUse">PreToolUse (事前ブロック)</option>
-                    <option value="PostToolUse">PostToolUse (編集後検査)</option>
-                    <option value="Stop">Stop (完了前ゲート)</option>
+                    <option value="PreToolUse">{t('palette.stage.preToolUse')}</option>
+                    <option value="PostToolUse">{t('palette.stage.postToolUse')}</option>
+                    <option value="Stop">{t('palette.stage.stop')}</option>
                     <option value="SubagentStop">SubagentStop</option>
                     <option value="UserPromptSubmit">UserPromptSubmit</option>
                     <option value="SessionStart">SessionStart</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">ツール Matcher</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t('palette.field.matcher')}</label>
                   <input
                     value={matcher}
                     onChange={(e) => setMatcher(e.target.value)}
@@ -299,7 +301,7 @@ export function CommandPalette({
                 onClick={onClose}
                 className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-slate-200"
               >
-                キャンセル
+                {t('palette.cancel')}
               </button>
               <button
                 type="submit"
@@ -307,7 +309,7 @@ export function CommandPalette({
                 className="px-4 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white flex items-center gap-1.5"
               >
                 <FileCode2 className="w-3.5 h-3.5" />
-                {busy ? '生成中...' : 'Diff プレビューを生成'}
+                {busy ? t('palette.generating') : t('palette.generateDiff')}
               </button>
             </div>
           </form>

@@ -7,6 +7,7 @@
 pub mod compiler;
 pub mod diff;
 pub mod frontmatter;
+pub mod i18n;
 pub mod ir;
 pub mod lint;
 pub mod rules;

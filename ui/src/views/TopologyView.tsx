@@ -27,13 +27,39 @@ import {
   Terminal,
 } from 'lucide-react';
 import type { HarnessGraph, TopologyLane, TopologyNode } from '../types';
+import { useI18n, type MessageKey } from '../i18n';
 
-const LANES: Array<{ key: TopologyLane; title: string; subtitle: string; color: string }> = [
-  { key: 'context_hierarchy', title: '1. Context Hierarchy', subtitle: 'AGENTS / CLAUDE / Rules / @import', color: '#38bdf8' },
-  { key: 'entrypoints', title: '2. Entrypoints', subtitle: 'Slash Commands & Triggers', color: '#818cf8' },
-  { key: 'agents_and_workflows', title: '3. Agents & Loops', subtitle: 'Autonomous Loops & Subagents', color: '#fbbf24' },
-  { key: 'skill_bundles', title: '4. Skill Bundles', subtitle: 'SKILL.md + scripts/ + refs/', color: '#34d399' },
-  { key: 'guardrails_and_mcp', title: '5. Guardrails & MCP', subtitle: 'Lifecycle Hooks & MCP Tools', color: '#fb7185' },
+const LANES: Array<{ key: TopologyLane; titleKey: MessageKey; subtitleKey: MessageKey; color: string }> = [
+  {
+    key: 'context_hierarchy',
+    titleKey: 'topology.lane.context_hierarchy.title',
+    subtitleKey: 'topology.lane.context_hierarchy.subtitle',
+    color: '#38bdf8',
+  },
+  {
+    key: 'entrypoints',
+    titleKey: 'topology.lane.entrypoints.title',
+    subtitleKey: 'topology.lane.entrypoints.subtitle',
+    color: '#818cf8',
+  },
+  {
+    key: 'agents_and_workflows',
+    titleKey: 'topology.lane.agents_and_workflows.title',
+    subtitleKey: 'topology.lane.agents_and_workflows.subtitle',
+    color: '#fbbf24',
+  },
+  {
+    key: 'skill_bundles',
+    titleKey: 'topology.lane.skill_bundles.title',
+    subtitleKey: 'topology.lane.skill_bundles.subtitle',
+    color: '#34d399',
+  },
+  {
+    key: 'guardrails_and_mcp',
+    titleKey: 'topology.lane.guardrails_and_mcp.title',
+    subtitleKey: 'topology.lane.guardrails_and_mcp.subtitle',
+    color: '#fb7185',
+  },
 ];
 
 const ACCENT_BY_KIND: Record<string, { border: string; bg: string; dot: string; text: string }> = {
@@ -201,6 +227,7 @@ export function TopologyView({
   onWireNodes,
   onOpenQuickCreate,
 }: TopologyViewProps) {
+  const { t } = useI18n();
   const [onlyProblems, setOnlyProblems] = useState(false);
 
   const { nodes, edges } = useMemo(() => {
@@ -225,8 +252,8 @@ export function TopologyView({
         draggable: false,
         selectable: false,
         data: {
-          title: lane.title,
-          subtitle: lane.subtitle,
+          title: t(lane.titleKey),
+          subtitle: t(lane.subtitleKey),
           color: lane.color,
           count: laneNodes.length,
         },
@@ -282,7 +309,7 @@ export function TopologyView({
       });
 
     return { nodes: rfNodes, edges: rfEdges };
-  }, [graph, selectedNodeId, onlyProblems]);
+  }, [graph, selectedNodeId, onlyProblems, t]);
 
   const handleConnect = useCallback(
     (conn: Connection) => {
@@ -300,11 +327,9 @@ export function TopologyView({
       {/* キャンバス上部フローティングツールバー */}
       <div className="px-4 py-2 border-b border-[#192030] bg-[#0c1018]/90 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 text-xs">
-          <span className="font-semibold text-slate-100">System Topology Canvas</span>
+          <span className="font-semibold text-slate-100">{t('topology.title')}</span>
           <span className="text-slate-500">|</span>
-          <span className="text-slate-400">
-            ノードの右ハンドルから接続先へドラッグして直接配線（@import / Skill付与 / MCP許可）
-          </span>
+          <span className="text-slate-400">{t('topology.hint')}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -316,14 +341,14 @@ export function TopologyView({
             }`}
           >
             <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-            問題ノードのみ ({problemCount})
+            {t('topology.onlyProblems', { count: problemCount })}
           </button>
           <button
             onClick={onOpenQuickCreate}
             className="px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white flex items-center gap-1.5 transition"
           >
             <Plus className="w-3.5 h-3.5" />
-            ノード追加
+            {t('topology.addNode')}
           </button>
         </div>
       </div>

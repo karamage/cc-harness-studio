@@ -3,6 +3,7 @@
 //! キャンバス上で設計した自律ループを「死んだ図」にせず、Claude Code 等がそのまま実行できる
 //! スラッシュコマンド・決定論的検証ゲートスクリプト・進捗台帳雛形へコンパイルする。
 
+use crate::i18n::current_locale;
 use crate::ir::{ContextIsolationMode, LoopGraph, LoopNodeKind, TransactionPlan};
 use crate::sandbox::{build_transaction_plan, merge_settings_json};
 use crate::workflow::serialize_workflow_md;
@@ -125,14 +126,27 @@ pub fn compile_loop_graph(
         writes.push((settings_path.to_string(), merged));
     }
 
+    let en = current_locale().is_en();
     build_transaction_plan(
         repo_root,
-        format!("ハーネスコンパイル: {}", graph.name),
-        format!(
-            "ループグラフ '{}' を実行可能なコマンド・検証スクリプトへコンパイルします（{}ファイル）",
-            graph.name,
-            writes.len()
-        ),
+        if en {
+            format!("Compile harness: {}", graph.name)
+        } else {
+            format!("ハーネスコンパイル: {}", graph.name)
+        },
+        if en {
+            format!(
+                "Compile loop graph '{}' into executable command & verification script ({} files)",
+                graph.name,
+                writes.len()
+            )
+        } else {
+            format!(
+                "ループグラフ '{}' を実行可能なコマンド・検証スクリプトへコンパイルします（{}ファイル）",
+                graph.name,
+                writes.len()
+            )
+        },
         writes,
     )
 }

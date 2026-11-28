@@ -1,5 +1,6 @@
 //! Actionable Harness Diagnostics（静的構造検査＋Quick Fix 自動生成）。
 
+use crate::i18n::{current_locale, tr};
 use crate::ir::{
     Diagnostic, DiagnosticSeverity, HarnessGraph, HookStage, LoopNodeKind, TransactionPlan,
 };
@@ -12,6 +13,7 @@ use std::path::Path;
 
 /// ハーネスグラフ全体を静的に検証し、重要度順の診断リストを返す。
 pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
+    let en = current_locale().is_en();
     let mut diags = Vec::new();
     let mut seq = 0usize;
     let mut next_id = || {
@@ -28,11 +30,22 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                     code: "BROKEN_IMPORT".into(),
                     severity: DiagnosticSeverity::Blocker,
                     category: "Context".into(),
-                    title: format!("リンク切れ参照: {}", imp.raw_ref),
-                    detail: format!(
-                        "{} が `{}` を @import していますが、該当ファイルが存在しません。",
-                        ctx.rel_path, imp.resolved_path
-                    ),
+                    title: if en {
+                        format!("Broken @import reference: {}", imp.raw_ref)
+                    } else {
+                        format!("リンク切れ参照: {}", imp.raw_ref)
+                    },
+                    detail: if en {
+                        format!(
+                            "{} imports `{}` via @import, but the target file does not exist.",
+                            ctx.rel_path, imp.resolved_path
+                        )
+                    } else {
+                        format!(
+                            "{} が `{}` を @import していますが、該当ファイルが存在しません。",
+                            ctx.rel_path, imp.resolved_path
+                        )
+                    },
                     target_node_id: Some(ctx.id.clone()),
                     file_path: Some(ctx.rel_path.clone()),
                     quick_fix_id: None,
@@ -50,15 +63,29 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "BROKEN_HOOK_ENV_VAR".into(),
                 severity: DiagnosticSeverity::Blocker,
                 category: "Guardrails".into(),
-                title: format!("フックの環境変数誤記: {}", hook.stage.as_str()),
-                detail: format!(
-                    "フック `{}` が未定義変数 `$CLAUDE_FILE_PATHS` を参照しています。Claude Code のフックは対象ファイルパスを標準入力の JSON (`tool_input.file_path`) で受け取ります。",
-                    hook.command
-                ),
+                title: if en {
+                    format!("Invalid hook env var: {}", hook.stage.as_str())
+                } else {
+                    format!("フックの環境変数誤記: {}", hook.stage.as_str())
+                },
+                detail: if en {
+                    format!(
+                        "Hook `{}` references undefined `$CLAUDE_FILE_PATHS`. Claude Code passes file paths via stdin JSON (`tool_input.file_path`).",
+                        hook.command
+                    )
+                } else {
+                    format!(
+                        "フック `{}` が未定義変数 `$CLAUDE_FILE_PATHS` を参照しています。Claude Code のフックは対象ファイルパスを標準入力の JSON (`tool_input.file_path`) で受け取ります。",
+                        hook.command
+                    )
+                },
                 target_node_id: Some(hook.id.clone()),
                 file_path: Some(hook.source_path.clone()),
                 quick_fix_id: Some(format!("fix-hook-stdin:{}", hook.id)),
-                quick_fix_label: Some("標準入力JSON解析スクリプトへ変換".into()),
+                quick_fix_label: Some(
+                    tr("標準入力JSON解析スクリプトへ変換", "Convert to stdin JSON parser script")
+                        .into(),
+                ),
             });
         }
         if hook.script_exists == Some(false) {
@@ -67,14 +94,28 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "MISSING_HOOK_SCRIPT".into(),
                 severity: DiagnosticSeverity::Blocker,
                 category: "Guardrails".into(),
-                title: format!(
-                    "フックスクリプト不在: {}",
-                    hook.script_path.as_deref().unwrap_or("")
-                ),
-                detail: format!(
-                    "{} フックが参照するスクリプトが存在しません。実行時に必ず失敗します。",
-                    hook.stage.as_str()
-                ),
+                title: if en {
+                    format!(
+                        "Missing hook script: {}",
+                        hook.script_path.as_deref().unwrap_or("")
+                    )
+                } else {
+                    format!(
+                        "フックスクリプト不在: {}",
+                        hook.script_path.as_deref().unwrap_or("")
+                    )
+                },
+                detail: if en {
+                    format!(
+                        "The script referenced by the {} hook does not exist and will fail at runtime.",
+                        hook.stage.as_str()
+                    )
+                } else {
+                    format!(
+                        "{} フックが参照するスクリプトが存在しません。実行時に必ず失敗します。",
+                        hook.stage.as_str()
+                    )
+                },
                 target_node_id: Some(hook.id.clone()),
                 file_path: Some(hook.source_path.clone()),
                 quick_fix_id: None,
@@ -87,18 +128,31 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "SCRIPT_NOT_EXECUTABLE".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Guardrails".into(),
-                title: format!(
-                    "実行権限なし: {}",
-                    hook.script_path.as_deref().unwrap_or("")
-                ),
-                detail: "フックスクリプトに +x 実行権限が付与されていません。".into(),
+                title: if en {
+                    format!(
+                        "Script not executable: {}",
+                        hook.script_path.as_deref().unwrap_or("")
+                    )
+                } else {
+                    format!(
+                        "実行権限なし: {}",
+                        hook.script_path.as_deref().unwrap_or("")
+                    )
+                },
+                detail: tr(
+                    "フックスクリプトに +x 実行権限が付与されていません。",
+                    "The hook script does not have +x executable permission.",
+                )
+                .into(),
                 target_node_id: Some(hook.id.clone()),
                 file_path: hook.script_path.clone(),
                 quick_fix_id: hook
                     .script_path
                     .as_ref()
                     .map(|p| format!("fix-chmod:{p}")),
-                quick_fix_label: Some("実行権限 (+x) を付与".into()),
+                quick_fix_label: Some(
+                    tr("実行権限 (+x) を付与", "Add executable permission (+x)").into(),
+                ),
             });
         }
     }
@@ -111,15 +165,32 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "UNRESTRICTED_AGENT".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Agents".into(),
-                title: format!("ツール無制限エージェント: {}", agent.name),
-                detail: format!(
-                    "{} のフロントマターに `tools` 制限がなく、親セッションの全ツール権限を無制限に継承しています。最小権限（Read/Grep/Glob 等）を明示してください。",
-                    agent.rel_path
-                ),
+                title: if en {
+                    format!("Unrestricted tool agent: {}", agent.name)
+                } else {
+                    format!("ツール無制限エージェント: {}", agent.name)
+                },
+                detail: if en {
+                    format!(
+                        "{} omits `tools` in frontmatter and inherits all parent tools unrestricted. Explicitly declare least-privilege tools (e.g., Read, Grep, Glob).",
+                        agent.rel_path
+                    )
+                } else {
+                    format!(
+                        "{} のフロントマターに `tools` 制限がなく、親セッションの全ツール権限を無制限に継承しています。最小権限（Read/Grep/Glob 等）を明示してください。",
+                        agent.rel_path
+                    )
+                },
                 target_node_id: Some(agent.id.clone()),
                 file_path: Some(agent.rel_path.clone()),
                 quick_fix_id: Some(format!("fix-agent-readonly:{}", agent.name)),
-                quick_fix_label: Some("最小権限 (Read, Grep, Glob) に制限".into()),
+                quick_fix_label: Some(
+                    tr(
+                        "最小権限 (Read, Grep, Glob) に制限",
+                        "Restrict to least privilege (Read, Grep, Glob)",
+                    )
+                    .into(),
+                ),
             });
         }
     }
@@ -132,18 +203,36 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "UNENFORCED_SOFT_RULE".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Guardrails".into(),
-                title: format!(
-                    "未保護の自然言語ルール: {}",
-                    rule.target_pattern.as_deref().unwrap_or(&rule.source_path)
-                ),
-                detail: format!(
-                    "{}:{} 「{}」は自然言語の記述のみで、決定論的フックまたは permissions.deny で強制されていません。",
-                    rule.source_path, rule.line_number, rule.text
-                ),
+                title: if en {
+                    format!(
+                        "Unenforced natural-language rule: {}",
+                        rule.target_pattern.as_deref().unwrap_or(&rule.source_path)
+                    )
+                } else {
+                    format!(
+                        "未保護の自然言語ルール: {}",
+                        rule.target_pattern.as_deref().unwrap_or(&rule.source_path)
+                    )
+                },
+                detail: if en {
+                    format!(
+                        "{}:{} \"{}\" is only written in prose and not enforced by a deterministic hook or permissions.deny.",
+                        rule.source_path, rule.line_number, rule.text
+                    )
+                } else {
+                    format!(
+                        "{}:{} 「{}」は自然言語の記述のみで、決定論的フックまたは permissions.deny で強制されていません。",
+                        rule.source_path, rule.line_number, rule.text
+                    )
+                },
                 target_node_id: Some(format!("ctx:{}", rule.source_path)),
                 file_path: Some(rule.source_path.clone()),
                 quick_fix_id: Some(format!("fix-soft-rule:{}", rule.id)),
-                quick_fix_label: Some(format!("{} フックへ自動変換", rule.suggested_stage.as_str())),
+                quick_fix_label: Some(if en {
+                    format!("Convert to {} hook", rule.suggested_stage.as_str())
+                } else {
+                    format!("{} フックへ自動変換", rule.suggested_stage.as_str())
+                }),
             });
         }
     }
@@ -156,15 +245,32 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "DUPLICATE_ROOT_CONTEXT".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Context".into(),
-                title: format!(
-                    "AGENTS.md と CLAUDE.md が {:.0}% 重複しています",
-                    dup.overlap_ratio * 100.0
-                ),
-                detail: "同じルールやコマンドが2ファイルに二重管理され、トークン消費とルール乖離の原因になっています。CLAUDE.md から `@AGENTS.md` を参照し差分のみに統合できます。".into(),
+                title: if en {
+                    format!(
+                        "AGENTS.md and CLAUDE.md overlap by {:.0}%",
+                        dup.overlap_ratio * 100.0
+                    )
+                } else {
+                    format!(
+                        "AGENTS.md と CLAUDE.md が {:.0}% 重複しています",
+                        dup.overlap_ratio * 100.0
+                    )
+                },
+                detail: tr(
+                    "同じルールやコマンドが2ファイルに二重管理され、トークン消費とルール乖離の原因になっています。CLAUDE.md から `@AGENTS.md` を参照し差分のみに統合できます。",
+                    "Duplicated rules across both files waste tokens and risk drift. Consolidate CLAUDE.md to import `@AGENTS.md` and keep only Claude-specific notes.",
+                )
+                .into(),
                 target_node_id: Some("ctx:CLAUDE.md".into()),
                 file_path: Some("CLAUDE.md".into()),
                 quick_fix_id: Some("fix-consolidate-claude-md".into()),
-                quick_fix_label: Some("CLAUDE.md を @AGENTS.md 参照へ統合".into()),
+                quick_fix_label: Some(
+                    tr(
+                        "CLAUDE.md を @AGENTS.md 参照へ統合",
+                        "Consolidate CLAUDE.md to @AGENTS.md import",
+                    )
+                    .into(),
+                ),
             });
         }
     }
@@ -182,8 +288,16 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "UNBOUNDED_LOOP".into(),
                 severity: DiagnosticSeverity::Blocker,
                 category: "Loops".into(),
-                title: format!("反復上限未設定のループ: {}", wf.name),
-                detail: "フィードバックループに LoopFrame（最大反復回数・終了条件・エスカレーション先）が定義されていません。暴走リスクがあります。".into(),
+                title: if en {
+                    format!("Unbounded feedback loop: {}", wf.name)
+                } else {
+                    format!("反復上限未設定のループ: {}", wf.name)
+                },
+                detail: tr(
+                    "フィードバックループに LoopFrame（最大反復回数・終了条件・エスカレーション先）が定義されていません。暴走リスクがあります。",
+                    "This feedback loop has no LoopFrame (max iterations, exit condition, escalation target), risking runaway execution.",
+                )
+                .into(),
                 target_node_id: Some(wf.id.clone()),
                 file_path: Some(wf.rel_path.clone()),
                 quick_fix_id: None,
@@ -196,8 +310,16 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "WORKFLOW_WITHOUT_GATE".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Loops".into(),
-                title: format!("検証ゲートなしのワークフロー: {}", wf.name),
-                detail: "ScriptGate または CriticGate が含まれていません。自律完了前に決定論的検証を挟んでください。".into(),
+                title: if en {
+                    format!("Workflow without verification gate: {}", wf.name)
+                } else {
+                    format!("検証ゲートなしのワークフロー: {}", wf.name)
+                },
+                detail: tr(
+                    "ScriptGate または CriticGate が含まれていません。自律完了前に決定論的検証を挟んでください。",
+                    "No ScriptGate or CriticGate is present. Add deterministic verification before autonomous completion.",
+                )
+                .into(),
                 target_node_id: Some(wf.id.clone()),
                 file_path: Some(wf.rel_path.clone()),
                 quick_fix_id: None,
@@ -210,15 +332,32 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "UNCOMPILED_WORKFLOW".into(),
                 severity: DiagnosticSeverity::Optimization,
                 category: "Loops".into(),
-                title: format!("未コンパイルのワークフロー: {}", wf.name),
-                detail: format!(
-                    "ワークフロー `{}` はまだ実行用スラッシュコマンド（`.claude/commands/run-{}.md`）や検証スクリプトへコンパイルされていません。",
-                    wf.name, wf.name
-                ),
+                title: if en {
+                    format!("Uncompiled workflow: {}", wf.name)
+                } else {
+                    format!("未コンパイルのワークフロー: {}", wf.name)
+                },
+                detail: if en {
+                    format!(
+                        "Workflow `{}` has not been compiled into an executable slash command (`.claude/commands/run-{}.md`) or gate script yet.",
+                        wf.name, wf.name
+                    )
+                } else {
+                    format!(
+                        "ワークフロー `{}` はまだ実行用スラッシュコマンド（`.claude/commands/run-{}.md`）や検証スクリプトへコンパイルされていません。",
+                        wf.name, wf.name
+                    )
+                },
                 target_node_id: Some(wf.id.clone()),
                 file_path: Some(wf.rel_path.clone()),
                 quick_fix_id: Some(format!("fix-compile-wf:{}", wf.name)),
-                quick_fix_label: Some("コマンド＆ゲートスクリプトへコンパイル".into()),
+                quick_fix_label: Some(
+                    tr(
+                        "コマンド＆ゲートスクリプトへコンパイル",
+                        "Compile to command & gate script",
+                    )
+                    .into(),
+                ),
             });
         }
     }
@@ -231,11 +370,22 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "ORPHAN_SKILL".into(),
                 severity: DiagnosticSeverity::Optimization,
                 category: "Bundles".into(),
-                title: format!("孤立スキル: {}", skill.name),
-                detail: format!(
-                    "スキル `{}` はワークフロー・コマンド・エージェント・AGENTS.md のいずれからも明示参照されていません。",
-                    skill.name
-                ),
+                title: if en {
+                    format!("Orphan skill: {}", skill.name)
+                } else {
+                    format!("孤立スキル: {}", skill.name)
+                },
+                detail: if en {
+                    format!(
+                        "Skill `{}` is not explicitly referenced by any workflow, command, agent, or AGENTS.md.",
+                        skill.name
+                    )
+                } else {
+                    format!(
+                        "スキル `{}` はワークフロー・コマンド・エージェント・AGENTS.md のいずれからも明示参照されていません。",
+                        skill.name
+                    )
+                },
                 target_node_id: Some(skill.id.clone()),
                 file_path: Some(skill.skill_md_path.clone()),
                 quick_fix_id: None,
@@ -251,8 +401,16 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 code: "WEAK_SKILL_TRIGGER".into(),
                 severity: DiagnosticSeverity::Optimization,
                 category: "Bundles".into(),
-                title: format!("スキル発火条件が曖昧: {}", skill.name),
-                detail: "フロントマターの `description` に「いつ発動すべきか（Use when ... / 〜するときに使用）」を明記すると自律発火精度が大幅に向上します。".into(),
+                title: if en {
+                    format!("Weak skill trigger description: {}", skill.name)
+                } else {
+                    format!("スキル発火条件が曖昧: {}", skill.name)
+                },
+                detail: tr(
+                    "フロントマターの `description` に「いつ発動すべきか（Use when ... / 〜するときに使用）」を明記すると自律発火精度が大幅に向上します。",
+                    "Specify when the skill should activate (e.g., \"Use when ...\") in frontmatter `description` to improve autonomous trigger accuracy.",
+                )
+                .into(),
                 target_node_id: Some(skill.id.clone()),
                 file_path: Some(skill.skill_md_path.clone()),
                 quick_fix_id: None,
@@ -266,12 +424,22 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                     code: "SKILL_SCRIPT_NOT_EXECUTABLE".into(),
                     severity: DiagnosticSeverity::Warning,
                     category: "Bundles".into(),
-                    title: format!("スキルスクリプトに実行権限なし: {}", script.name),
-                    detail: format!("`{}` に +x 実行権限が付与されていません。", script.rel_path),
+                    title: if en {
+                        format!("Skill script not executable: {}", script.name)
+                    } else {
+                        format!("スキルスクリプトに実行権限なし: {}", script.name)
+                    },
+                    detail: if en {
+                        format!("`{}` does not have +x executable permission.", script.rel_path)
+                    } else {
+                        format!("`{}` に +x 実行権限が付与されていません。", script.rel_path)
+                    },
                     target_node_id: Some(skill.id.clone()),
                     file_path: Some(script.rel_path.clone()),
                     quick_fix_id: Some(format!("fix-chmod:{}", script.rel_path)),
-                    quick_fix_label: Some("実行権限 (+x) を付与".into()),
+                    quick_fix_label: Some(
+                        tr("実行権限 (+x) を付与", "Add executable permission (+x)").into(),
+                    ),
                 });
             }
         }
@@ -284,11 +452,22 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
             code: "CONTEXT_BUDGET_EXCEEDED".into(),
             severity: DiagnosticSeverity::Warning,
             category: "Context".into(),
-            title: format!(
-                "常時コンテキスト予算超過 ({} / {} tokens)",
-                graph.always_on_tokens, graph.token_budget
-            ),
-            detail: "常時読込のコンテキストが肥大化しています。詳細手順は Skill の `references/` またはパス限定 `.claude/rules/` へ分離してください。".into(),
+            title: if en {
+                format!(
+                    "Always-on context budget exceeded ({} / {} tokens)",
+                    graph.always_on_tokens, graph.token_budget
+                )
+            } else {
+                format!(
+                    "常時コンテキスト予算超過 ({} / {} tokens)",
+                    graph.always_on_tokens, graph.token_budget
+                )
+            },
+            detail: tr(
+                "常時読込のコンテキストが肥大化しています。詳細手順は Skill の `references/` またはパス限定 `.claude/rules/` へ分離してください。",
+                "Always-on context is too large. Move detailed procedures into Skill `references/` or path-scoped `.claude/rules/`.",
+            )
+            .into(),
             target_node_id: Some("ctx:AGENTS.md".into()),
             file_path: Some("AGENTS.md".into()),
             quick_fix_id: None,
@@ -303,8 +482,12 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
             code: "MISSING_STOP_HOOK".into(),
             severity: DiagnosticSeverity::Optimization,
             category: "Guardrails".into(),
-            title: "Stop 検証フックが未設定です".into(),
-            detail: "エージェントが終了する前にテストや型検査を自動実行する Stop フックを配置すると、未検証のまま終了する失敗を防げます。".into(),
+            title: tr("Stop 検証フックが未設定です", "No Stop verification hook configured").into(),
+            detail: tr(
+                "エージェントが終了する前にテストや型検査を自動実行する Stop フックを配置すると、未検証のまま終了する失敗を防げます。",
+                "Configure a Stop hook to automatically run tests or typechecks before the agent finishes, preventing unverified completions.",
+            )
+            .into(),
             target_node_id: None,
             file_path: Some(".claude/settings.json".into()),
             quick_fix_id: None,
@@ -364,7 +547,11 @@ pub fn generate_quick_fix(
             repo_root,
             &agent.rel_path,
             updated,
-            format!("エージェント '{}' を最小権限 (Read, Grep, Glob) に制限", agent.name),
+            if current_locale().is_en() {
+                format!("Restrict agent '{}' to least privilege (Read, Grep, Glob)", agent.name)
+            } else {
+                format!("エージェント '{}' を最小権限 (Read, Grep, Glob) に制限", agent.name)
+            },
         );
     }
 
@@ -427,8 +614,14 @@ fi
         )?;
         return build_transaction_plan(
             repo_root,
-            "フックの $CLAUDE_FILE_PATHS 誤記を stdin JSON 解析へ修正",
-            "Claude Code フック仕様に準拠するスクリプトを生成し settings.json を更新します",
+            tr(
+                "フックの $CLAUDE_FILE_PATHS 誤記を stdin JSON 解析へ修正",
+                "Fix $CLAUDE_FILE_PATHS hook to parse stdin JSON",
+            ),
+            tr(
+                "Claude Code フック仕様に準拠するスクリプトを生成し settings.json を更新します",
+                "Generates a Claude Code compliant hook script and updates settings.json",
+            ),
             vec![(script_rel, script_content), (settings_path.into(), merged)],
         );
     }
@@ -439,7 +632,11 @@ fi
             repo_root,
             rel_path,
             content,
-            format!("実行権限 (+x) を付与: {rel_path}"),
+            if current_locale().is_en() {
+                format!("Add executable permission (+x): {rel_path}")
+            } else {
+                format!("実行権限 (+x) を付与: {rel_path}")
+            },
         )?;
         for c in &mut plan.changes {
             c.executable = true;
@@ -447,5 +644,9 @@ fi
         return Ok(plan);
     }
 
-    bail!("未知の Quick Fix ID です: {quick_fix_id}")
+    if current_locale().is_en() {
+        bail!("Unknown Quick Fix ID: {quick_fix_id}")
+    } else {
+        bail!("未知の Quick Fix ID です: {quick_fix_id}")
+    }
 }

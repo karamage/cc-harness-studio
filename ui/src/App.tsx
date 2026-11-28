@@ -4,6 +4,7 @@ import {
   AlertOctagon,
   FolderOpen,
   GitBranch,
+  Globe,
   Layers,
   Network,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   Workflow,
 } from 'lucide-react';
 import { api } from './api';
+import { SUPPORTED_LOCALES, useI18n, type MessageKey } from './i18n';
 import type {
   AiPreflightStatus,
   ExecutionRun,
@@ -34,18 +36,19 @@ import { CommandPalette } from './components/CommandPalette';
 
 const NAV_ITEMS: Array<{
   id: StudioView;
-  label: string;
-  short: string;
+  labelKey: MessageKey;
+  shortKey: MessageKey;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'topology', label: 'System Topology Canvas', short: 'Topology', icon: Network },
-  { id: 'loops', label: 'Autonomous Loop Studio', short: 'Loops', icon: Workflow },
-  { id: 'context', label: 'Context & Bundle Workbench', short: 'Context', icon: Layers },
-  { id: 'guardrails', label: 'Guardrails & Hook Pipeline', short: 'Guardrails', icon: Shield },
-  { id: 'lab', label: 'Execution Lab & Diagnostics', short: 'Lab', icon: Activity },
+  { id: 'topology', labelKey: 'nav.topology.label', shortKey: 'nav.topology.short', icon: Network },
+  { id: 'loops', labelKey: 'nav.loops.label', shortKey: 'nav.loops.short', icon: Workflow },
+  { id: 'context', labelKey: 'nav.context.label', shortKey: 'nav.context.short', icon: Layers },
+  { id: 'guardrails', labelKey: 'nav.guardrails.label', shortKey: 'nav.guardrails.short', icon: Shield },
+  { id: 'lab', labelKey: 'nav.lab.label', shortKey: 'nav.lab.short', icon: Activity },
 ];
 
 export default function App() {
+  const { locale, setLocale, t } = useI18n();
   const [graph, setGraph] = useState<HarnessGraph | null>(null);
   const [templates, setTemplates] = useState<LoopGraph[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
@@ -102,7 +105,7 @@ export default function App() {
     void refreshAll();
     void api.getWorkflowTemplates().then(setTemplates).catch(() => {});
     void api.getAiPreflight().then(setAiPreflight).catch(() => {});
-  }, [refreshAll]);
+  }, [refreshAll, locale]);
 
   // WebSocket ライブ接続（ファイル監視同期＆リアルタイム実行トレース）
   useEffect(() => {
@@ -165,7 +168,7 @@ export default function App() {
       setPendingPlan(null);
       const snaps = await api.getSnapshots();
       setSnapshots(snaps);
-      notify('ok', `適用完了（スナップショット ${res.snapshot.id} を保存しました）`);
+      notify('ok', t('toast.applySuccess', { id: res.snapshot.id }));
     } catch (e) {
       notify('err', String(e));
     } finally {
@@ -177,7 +180,7 @@ export default function App() {
     try {
       const res = await api.rollbackSnapshot(snapshotId);
       setGraph(res.graph);
-      notify('ok', `スナップショット ${snapshotId} へ復元しました (${res.restored_files.length} files)`);
+      notify('ok', t('toast.rollbackSuccess', { id: snapshotId, count: res.restored_files.length }));
     } catch (e) {
       notify('err', String(e));
     }
@@ -188,10 +191,10 @@ export default function App() {
       const g = await api.openProject({ pick_dialog: true });
       setGraph(g);
       setSelectedNodeId(null);
-      notify('ok', `リポジトリを開きました: ${g.repo_name}`);
+      notify('ok', t('toast.repoOpened', { name: g.repo_name }));
     } catch (e) {
       const msg = String(e);
-      if (!msg.includes('キャンセル')) {
+      if (!msg.includes('キャンセル') && !msg.toLowerCase().includes('cancel')) {
         notify('err', msg);
       }
     }
@@ -203,7 +206,7 @@ export default function App() {
       const g = await api.openProject({ path: sampleRepo });
       setGraph(g);
       setSelectedNodeId(null);
-      notify('ok', `サンプルプロジェクトを開きました: ${g.repo_name}`);
+      notify('ok', t('toast.sampleOpened', { name: g.repo_name }));
     } catch (e) {
       notify('err', String(e));
     }
@@ -233,10 +236,10 @@ export default function App() {
           <button
             onClick={handleOpenRepoDialog}
             className="px-2.5 py-1 rounded-md bg-[#131927] hover:bg-[#1c2539] border border-[#222d44] text-xs font-medium text-slate-100 flex items-center gap-1.5 max-w-[230px]"
-            title={graph?.repo_root || 'リポジトリを開く'}
+            title={graph?.repo_root || t('header.openRepo')}
           >
             <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="truncate">{graph?.repo_name || '読み込み中...'}</span>
+            <span className="truncate">{graph?.repo_name || t('header.loading')}</span>
           </button>
 
           {graph?.git_branch && (
@@ -251,7 +254,7 @@ export default function App() {
               onClick={handleOpenSample}
               className="px-2 py-0.5 rounded text-[11px] text-sky-300 hover:bg-sky-500/15"
             >
-              サンプルを開く
+              {t('header.openSample')}
             </button>
           )}
         </div>
@@ -261,9 +264,9 @@ export default function App() {
           <button
             onClick={() => setView('context')}
             className="hidden md:flex items-center gap-2.5 px-3 py-1 rounded-lg bg-[#111624] hover:bg-[#161e30] border border-[#1f293e] transition"
-            title="クリックしてコンテキスト積層シミュレータを開く"
+            title={t('header.alwaysOnContextTitle')}
           >
-            <span className="text-[10.5px] text-slate-400">常時コンテキスト</span>
+            <span className="text-[10.5px] text-slate-400">{t('header.alwaysOnContext')}</span>
             <div className="w-28 h-2 rounded-full bg-[#090c14] overflow-hidden border border-[#222d44]">
               <div
                 className={`h-full rounded-full ${
@@ -283,7 +286,7 @@ export default function App() {
           </button>
         )}
 
-        {/* 右: Cmd+K パレット・診断バッジ・更新 */}
+        {/* 右: Cmd+K パレット・診断バッジ・言語切替・更新 */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => {
@@ -293,7 +296,7 @@ export default function App() {
             className="px-2.5 py-1 rounded-md bg-[#121826] hover:bg-[#1a2235] border border-[#232e46] text-xs text-slate-300 flex items-center gap-2"
           >
             <Search className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden sm:inline">検索・作成</span>
+            <span className="hidden sm:inline">{t('header.searchAndCreate')}</span>
             <kbd className="px-1 rounded bg-[#1d273c] text-[10px] font-mono text-slate-400">
               ⌘K
             </kbd>
@@ -312,15 +315,37 @@ export default function App() {
             />
             <span>
               {blockerCount > 0
-                ? `Blocker ${blockerCount}`
-                : `診断 ${graph?.diagnostics.length ?? 0}`}
+                ? t('header.blockerCount', { count: blockerCount })
+                : t('header.diagnosticsCount', { count: graph?.diagnostics.length ?? 0 })}
             </span>
           </button>
+
+          {/* 言語切替スイッチャー */}
+          <div
+            className="flex items-center rounded-md bg-[#121826] border border-[#232e46] p-0.5"
+            title={t('header.languageSwitch')}
+          >
+            <Globe className="w-3 h-3 text-slate-500 mx-1 hidden sm:block" />
+            {SUPPORTED_LOCALES.map((opt) => (
+              <button
+                key={opt.code}
+                onClick={() => setLocale(opt.code)}
+                className={`px-1.5 py-0.5 rounded text-[10.5px] font-mono font-medium transition ${
+                  locale === opt.code
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+                title={opt.nativeLabel}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
           <button
             onClick={() => void refreshAll()}
             className="p-1.5 rounded-md hover:bg-[#1a2235] text-slate-400 hover:text-slate-100"
-            title="リポジトリを再スキャン"
+            title={t('header.rescanRepo')}
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
@@ -338,7 +363,7 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setView(item.id)}
-                title={item.label}
+                title={t(item.labelKey)}
                 className={`w-12 py-2 rounded-xl flex flex-col items-center gap-1 transition relative ${
                   active
                     ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/45'
@@ -346,7 +371,7 @@ export default function App() {
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="text-[9.5px] font-medium leading-none">{item.short}</span>
+                <span className="text-[9.5px] font-medium leading-none">{t(item.shortKey)}</span>
                 {item.id === 'lab' && blockerCount > 0 && (
                   <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
                 )}
@@ -362,7 +387,7 @@ export default function App() {
             <main className="flex-1 min-w-0 overflow-hidden">
               {!graph ? (
                 <div className="h-full flex items-center justify-center text-slate-400 text-xs">
-                  ハーネスグラフを解析しています...
+                  {t('app.analyzingGraph')}
                 </div>
               ) : (
                 <>
@@ -416,7 +441,7 @@ export default function App() {
                             task_input: '',
                           });
                           setRuns((prev) => [run, ...prev]);
-                          notify('ok', `ワークフロー検証完了: ${run.status}`);
+                          notify('ok', t('toast.workflowDone', { status: run.status }));
                         } catch (e) {
                           notify('err', String(e));
                         }
@@ -535,7 +560,7 @@ export default function App() {
                           if (run.proposed_plan) {
                             stagePlan(run.proposed_plan);
                           }
-                          notify('ok', `AI 実行完了: ${run.title}`);
+                          notify('ok', t('toast.aiDone', { title: run.title }));
                         } catch (e) {
                           notify('err', String(e));
                         }

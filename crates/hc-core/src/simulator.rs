@@ -1,5 +1,6 @@
 //! Context Stack Simulator（コンテキスト積層シミュレータ）＆重複・矛盾ディテクタ。
 
+use crate::i18n::{current_locale, tr};
 use crate::ir::{
     ContextDuplicationReport, ContextLayer, ContextScope, ContextSimulationResult, HarnessGraph,
     SimulatedContextLayer, TransactionPlan,
@@ -18,6 +19,7 @@ pub fn simulate_context_stack(
     target_path: &str,
     task_prompt: &str,
 ) -> ContextSimulationResult {
+    let en = current_locale().is_en();
     let norm_target = target_path.replace('\\', "/").trim_start_matches("./").to_string();
     let mut layers = Vec::new();
     let mut seen_paths: HashSet<String> = HashSet::new();
@@ -38,7 +40,8 @@ pub fn simulate_context_stack(
                 label: ctx.name.clone(),
                 rel_path: ctx.rel_path.clone(),
                 tokens: ctx.own_tokens,
-                reason: "リポジトリルート常時読込".to_string(),
+                reason: tr("リポジトリルート常時読込", "Always loaded at repository root")
+                    .to_string(),
                 exists: true,
             });
             // 再帰 @import 展開
@@ -53,10 +56,18 @@ pub fn simulate_context_stack(
         layers.push(SimulatedContextLayer {
             order,
             phase: "Skill Index".to_string(),
-            label: format!("全スキル記述メタデータ ({}件)", graph.skills.len()),
+            label: if en {
+                format!("All skill trigger metadata ({} skills)", graph.skills.len())
+            } else {
+                format!("全スキル記述メタデータ ({}件)", graph.skills.len())
+            },
             rel_path: ".claude/skills/*/SKILL.md (frontmatter)".to_string(),
             tokens: skill_meta_tokens,
-            reason: "発火判定のため常時プロンプトに注入".to_string(),
+            reason: tr(
+                "発火判定のため常時プロンプトに注入",
+                "Always injected into prompt for skill matching",
+            )
+            .to_string(),
             exists: true,
         });
     }
@@ -68,10 +79,18 @@ pub fn simulate_context_stack(
         layers.push(SimulatedContextLayer {
             order,
             phase: "MCP Schemas".to_string(),
-            label: format!("MCP サーバーツール定義 ({}台)", graph.mcps.len()),
+            label: if en {
+                format!("MCP server tool schemas ({} servers)", graph.mcps.len())
+            } else {
+                format!("MCP サーバーツール定義 ({}台)", graph.mcps.len())
+            },
             rel_path: ".mcp.json".to_string(),
             tokens: mcp_tokens,
-            reason: "接続中 MCP サーバーのツールスキーマ常駐コスト".to_string(),
+            reason: tr(
+                "接続中 MCP サーバーのツールスキーマ常駐コスト",
+                "Always-on tool schema overhead for connected MCP servers",
+            )
+            .to_string(),
             exists: true,
         });
     }
@@ -95,7 +114,11 @@ pub fn simulate_context_stack(
                     label: ctx.name.clone(),
                     rel_path: ctx.rel_path.clone(),
                     tokens: ctx.own_tokens,
-                    reason: format!("対象パスが `{dir}/` 配下のため自動読込"),
+                    reason: if en {
+                        format!("Auto-loaded because target is under `{dir}/`")
+                    } else {
+                        format!("対象パスが `{dir}/` 配下のため自動読込")
+                    },
                     exists: true,
                 });
                 push_imports(graph, ctx, &mut layers, &mut seen_paths, &mut order, &mut warnings);
@@ -110,7 +133,7 @@ pub fn simulate_context_stack(
         .filter(|c| c.scope == ContextScope::GlobRule)
     {
         let matched_pattern = if ctx.path_patterns.is_empty() {
-            Some("**/* (常時適用)".to_string())
+            Some(tr("**/* (常時適用)", "**/* (always applied)").to_string())
         } else {
             ctx.path_patterns
                 .iter()
@@ -126,7 +149,11 @@ pub fn simulate_context_stack(
                     label: ctx.name.clone(),
                     rel_path: ctx.rel_path.clone(),
                     tokens: ctx.own_tokens,
-                    reason: format!("パターン `{pat}` に一致"),
+                    reason: if en {
+                        format!("Matched pattern `{pat}`")
+                    } else {
+                        format!("パターン `{pat}` に一致")
+                    },
                     exists: true,
                 });
                 push_imports(graph, ctx, &mut layers, &mut seen_paths, &mut order, &mut warnings);
@@ -161,7 +188,13 @@ pub fn simulate_context_stack(
                     rel_path: skill.skill_md_path.clone(),
                     tokens: skill.body_tokens,
                     reason: if direct_hit {
-                        "タスク記述内でスキル名が直接一致".to_string()
+                        tr(
+                            "タスク記述内でスキル名が直接一致",
+                            "Skill name directly matched in task prompt",
+                        )
+                        .to_string()
+                    } else if en {
+                        format!("Matched {keyword_hits} keywords in trigger description")
                     } else {
                         format!("発火条件 description と {keyword_hits} キーワード一致")
                     },
@@ -173,11 +206,19 @@ pub fn simulate_context_stack(
 
     let total_tokens: usize = layers.iter().map(|l| l.tokens).sum();
     if total_tokens > graph.token_budget {
-        warnings.push(format!(
-            "合成コンテキストが推奨予算（{} tokens）を {} tokens 超過しています",
-            graph.token_budget,
-            total_tokens - graph.token_budget
-        ));
+        warnings.push(if en {
+            format!(
+                "Composed context exceeds recommended budget ({} tokens) by {} tokens",
+                graph.token_budget,
+                total_tokens - graph.token_budget
+            )
+        } else {
+            format!(
+                "合成コンテキストが推奨予算（{} tokens）を {} tokens 超過しています",
+                graph.token_budget,
+                total_tokens - graph.token_budget
+            )
+        });
     }
 
     ContextSimulationResult {
@@ -199,12 +240,20 @@ fn push_imports(
     order: &mut usize,
     warnings: &mut Vec<String>,
 ) {
+    let en = current_locale().is_en();
     for imp in &ctx.imports {
         if !imp.exists {
-            warnings.push(format!(
-                "{} 内の `@import` 先 `{}` が存在しません（リンク切れ）",
-                ctx.rel_path, imp.resolved_path
-            ));
+            warnings.push(if en {
+                format!(
+                    "`@import` target `{}` in {} does not exist (broken link)",
+                    imp.resolved_path, ctx.rel_path
+                )
+            } else {
+                format!(
+                    "{} 内の `@import` 先 `{}` が存在しません（リンク切れ）",
+                    ctx.rel_path, imp.resolved_path
+                )
+            });
             *order += 1;
             layers.push(SimulatedContextLayer {
                 order: *order,
@@ -212,7 +261,11 @@ fn push_imports(
                 label: imp.raw_ref.clone(),
                 rel_path: imp.resolved_path.clone(),
                 tokens: 0,
-                reason: format!("{} から参照されていますがファイル不在", ctx.rel_path),
+                reason: if en {
+                    format!("Referenced from {} but file is missing", ctx.rel_path)
+                } else {
+                    format!("{} から参照されていますがファイル不在", ctx.rel_path)
+                },
                 exists: false,
             });
             continue;
@@ -225,7 +278,11 @@ fn push_imports(
                 label: imp.raw_ref.clone(),
                 rel_path: imp.resolved_path.clone(),
                 tokens: imp.tokens,
-                reason: format!("{} からの @import 展開", ctx.rel_path),
+                reason: if en {
+                    format!("@import expansion from {}", ctx.rel_path)
+                } else {
+                    format!("{} からの @import 展開", ctx.rel_path)
+                },
                 exists: true,
             });
             if let Some(child_ctx) = graph
@@ -299,7 +356,13 @@ pub fn build_consolidate_claude_md_plan(
     graph: &HarnessGraph,
 ) -> Result<TransactionPlan> {
     let Some(dup) = &graph.duplication else {
-        bail!("AGENTS.md と CLAUDE.md の両方が存在しません");
+        bail!(
+            "{}",
+            tr(
+                "AGENTS.md と CLAUDE.md の両方が存在しません",
+                "Both AGENTS.md and CLAUDE.md must exist to consolidate"
+            )
+        );
     };
 
     let mut new_claude = String::new();
@@ -332,6 +395,10 @@ pub fn build_consolidate_claude_md_plan(
         repo_root,
         "CLAUDE.md",
         new_claude,
-        format!("CLAUDE.md を @AGENTS.md 参照へ統合（約 {saved} tokens 削減）"),
+        if current_locale().is_en() {
+            format!("Consolidate CLAUDE.md to @AGENTS.md import (saves ~{saved} tokens)")
+        } else {
+            format!("CLAUDE.md を @AGENTS.md 参照へ統合（約 {saved} tokens 削減）")
+        },
     )
 }
