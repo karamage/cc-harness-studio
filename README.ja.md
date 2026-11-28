@@ -3,6 +3,8 @@
 
   <h1>CC Harness Studio</h1>
 
+  <h3>Sharpen Your Harness Design.</h3>
+
   <p>
     <strong>散らばった <code>AGENTS.md</code> やスキル、壊れやすいフックの手書きに疲れていませんか？</strong>
   </p>

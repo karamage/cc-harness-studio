@@ -3,6 +3,8 @@
 
   <h1>CC Harness Studio</h1>
 
+  <h3>Sharpen Your Harness Design.</h3>
+
   <p>
     <strong>Tired of hand-editing scattered <code>AGENTS.md</code>, skills, and fragile hooks?</strong>
   </p>

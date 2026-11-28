@@ -141,6 +141,13 @@ p code, li code, dd code {
   background: rgb(19 25 41 / 0.8); border: 1px solid var(--hair-2);
   font: 500 0.75rem/1.4 var(--code); color: var(--sky);
 }
+/* キャッチコピー: 装飾書体を避け、本文サンセリフの太字＋グラデーションで目立たせる */
+.tagline {
+  margin-bottom: 18px;
+  font: 600 clamp(1.5rem, min(3vw, 5svh), 2.6rem)/1.15 var(--body); letter-spacing: -0.02em;
+  background: linear-gradient(90deg, var(--indigo), var(--sky) 55%, var(--emerald));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
 .hero-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
 
 .was {
@@ -444,6 +451,8 @@ figcaption { font-size: 0.84rem; line-height: 1.5; color: var(--dim); max-width:
 .foot { background: var(--ink); padding: 28px var(--edge) 48px; font-size: 0.8125rem; color: var(--dim); }
 .foot > * { max-width: 1360px; margin-inline: auto; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-bottom: 18px; padding-top: 22px; border-top: 1px solid var(--hair); font-size: 0.875rem; }
+.foot-tagline { font: 600 1rem/1.4 var(--body); color: var(--text); padding-top: 22px; border-top: 1px solid var(--hair); }
+.foot-tagline + nav { padding-top: 14px; border-top: 0; }
 .foot nav a { color: var(--mist); text-decoration: none; }
 .foot nav a:hover { color: var(--text); }
 .foot p + p { margin-top: 6px; }
