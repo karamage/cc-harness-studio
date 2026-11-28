@@ -163,9 +163,7 @@ Grab the latest build from **[GitHub Releases](https://github.com/karamage/cc-ha
 | `CC-Harness-Studio-<ver>-macos-arm64.zip` | Same `.app`, zipped |
 | `cc-harness-studio-<ver>-macos-arm64.tar.gz` | Standalone CLI binary (`studio` / `check` / `compile` / `run`) |
 
-> [!IMPORTANT]
-> Release builds are ad-hoc signed and not notarized. On first launch, right-click the app → **Open**, or run:
-> `xattr -dr com.apple.quarantine "/Applications/CC Harness Studio.app"`
+Release builds are signed with a Developer ID and notarized by Apple, so they open without Gatekeeper warnings.
 
 ### Prerequisites
 
@@ -331,8 +329,11 @@ cd ui && npm run dev
 # Regenerate AppIcon.png / AppIcon.icns / favicon
 python3 scripts/gen_icon.py
 
-# Build production macOS .app bundle
+# Build production macOS .app bundle (ad-hoc signed unless SIGN_IDENTITY is set)
 scripts/bundle.sh
+
+# Build signed + notarized release artifacts into target/dist
+SIGN_IDENTITY="Developer ID Application: ..." NOTARY_PROFILE=<notarytool profile> scripts/release.sh
 ```
 
 ## 🤝 Contributing

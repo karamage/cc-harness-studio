@@ -163,9 +163,7 @@
 | `CC-Harness-Studio-<ver>-macos-arm64.zip` | 同じ `.app` の zip 版 |
 | `cc-harness-studio-<ver>-macos-arm64.tar.gz` | 単体 CLI バイナリ（`studio` / `check` / `compile` / `run`） |
 
-> [!IMPORTANT]
-> リリースビルドはアドホック署名のみで公証（notarization）されていません。初回起動時はアプリを右クリック →「開く」を選ぶか、次を実行してください。
-> `xattr -dr com.apple.quarantine "/Applications/CC Harness Studio.app"`
+リリースビルドは Developer ID で署名し、Apple の公証（notarization）を通しているため、Gatekeeper の警告なしで起動できます。
 
 ### 必要なもの
 
@@ -329,8 +327,11 @@ cd ui && npm run dev
 # アプリアイコン（PNG / ICNS / favicon）を再生成
 python3 scripts/gen_icon.py
 
-# macOS .app バンドルを生成
+# macOS .app バンドルを生成（SIGN_IDENTITY 未指定ならアドホック署名）
 scripts/bundle.sh
+
+# 署名・公証済みのリリース成果物を target/dist に生成
+SIGN_IDENTITY="Developer ID Application: ..." NOTARY_PROFILE=<notarytool のプロファイル名> scripts/release.sh
 ```
 
 ## 🤝 コントリビュート
