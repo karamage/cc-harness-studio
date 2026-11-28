@@ -979,7 +979,11 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
                     nodes.push(TopologyNode {
                         id: target_id.clone(),
                         label: imp.raw_ref.clone(),
-                        subtitle: format!("{} (不在)", imp.resolved_path),
+                        subtitle: format!(
+                            "{} ({})",
+                            imp.resolved_path,
+                            crate::i18n::tr("不在", "missing")
+                        ),
                         lane: TopologyLane::ContextHierarchy,
                         entity_kind: "broken_import".into(),
                         rel_path: Some(imp.resolved_path.clone()),
