@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Search,
   Shield,
-  Sparkles,
   Workflow,
 } from 'lucide-react';
 import { api } from './api';
@@ -215,9 +214,11 @@ export default function App() {
       <header className="h-12 px-3 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-3 shrink-0 select-none">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-2 pr-2 border-r border-[#1f283d]">
-            <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-white" />
-            </div>
+            <img
+              src="/app-icon.png"
+              alt="CC Harness Studio"
+              className="w-6 h-6 rounded-md shadow-sm"
+            />
             <span className="text-xs font-bold tracking-tight text-slate-100">
               CC Harness Studio
             </span>
