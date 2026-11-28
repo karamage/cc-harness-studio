@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC Harness Studio: AI を自律的に動かすための統合ハーネス設計・配線・検証スタジオ</title>
+<meta name="description" content="散らばった AGENTS.md やスキル、壊れやすいフックの手書きに疲れていませんか？ CC Harness Studio はリポジトリを Unified Harness Graph IR として読み解き、全体配線・コンテキスト予算試算・自律ループのコンパイル・決定論的フック検証を 1 画面で完結させます。">
+<meta name="theme-color" content="#070a12">
+<link rel="canonical" href="https://karamage.github.io/cc-harness-studio/ja/">
+<link rel="alternate" hreflang="en" href="https://karamage.github.io/cc-harness-studio/">
+<link rel="alternate" hreflang="ja" href="https://karamage.github.io/cc-harness-studio/ja/">
+<link rel="alternate" hreflang="x-default" href="https://karamage.github.io/cc-harness-studio/">
+<meta property="og:title" content="CC Harness Studio: 自律して走り、壊す前に止まるハーネスを設計する。">
+<meta property="og:description" content="5スイムレーン全体配線・自律ループコンパイラ・コンテキスト積層シミュレータ・フックテストベンチを統合した Git-Native ハーネススタジオ。">
+<meta property="og:image" content="https://karamage.github.io/cc-harness-studio/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://karamage.github.io/cc-harness-studio/ja/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../icon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..600&family=Shippori+Mincho:wght@500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../style.css?v=1">
+<script src="../site.js?v=1" defer></script>
+<script src="../stars.js?v=1" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">本文へ移動</a>
+
+<header class="top">
+  <a class="logo" href="./"><img src="../icon.png" alt="" width="30" height="30"><span>CC Harness Studio</span></a>
+  <nav aria-label="メイン">
+    <a class="opt" href="#studio">5つの画面</a>
+    <a class="opt" href="#flow">仕組み</a>
+    <a class="opt" href="#playground">シミュレータ</a>
+    <a class="opt" href="#boundary">安全性</a>
+    <a class="star" href="https://github.com/karamage/cc-harness-studio" aria-label="GitHub で CC Harness Studio にスターを付ける">
+      <svg class="star-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.2 4.6 5 .7-3.6 3.5.9 5L8 12.3l-4.5 2.4.9-5L.8 6.2l5-.7z"/></svg>
+      <span class="star-label">GitHub</span>
+      <span class="star-count" data-stars hidden></span>
+    </a>
+    <a class="opt2" href="../" hreflang="en" lang="en">English</a>
+    <a class="get" href="#download">はじめる</a>
+  </nav>
+</header>
+
+<main id="main">
+  <!-- ヒーロー -->
+  <section class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="hero-orbit" aria-hidden="true"></div>
+
+    <div class="hero-copy">
+      <span class="hero-badge"><i></i>Rust Core · React 19 · XYFlow · Git-Native</span>
+      <p class="was"><span class="strike">長大な AGENTS.md を手書きして、AI が守るのを祈る。</span></p>
+      <h1 class="now">自律して走り、<wbr>壊す前に止まる<wbr>ハーネスを設計する。</h1>
+
+      <aside class="note" data-hero-note aria-label="自然言語ルールから決定論的フックへの変換デモ">
+        <span class="sev hard" data-sev>PreToolUse · exit 2</span>
+        <span class="note-title">「<code>packages/api/drizzle/</code> を手編集しない」</span>
+        <span class="note-actions">
+          <button type="button" class="mini" data-mode="hard" aria-pressed="true">フックへ昇華</button>
+          <button type="button" class="mini" data-mode="soft" aria-pressed="false">自然言語のまま</button>
+        </span>
+      </aside>
+      <p class="hero-status" data-hero-status role="status"></p>
+    </div>
+
+    <div class="hero-foot">
+      <p class="lede">
+        <span class="lede-hook">散らばった AGENTS.md やスキル、壊れやすいフックの手書きに疲れていませんか？</span>
+        <strong>CC Harness Studio</strong> はリポジトリ内の Markdown・JSON・スクリプト群を単一の <strong>Unified Harness Graph IR</strong> として解析。全体配線・コンテキスト予算試算・自律ループのコンパイル・決定論的フック検証をロックインゼロで完結させます。
+      </p>
+      <div class="hero-get">
+        <div class="cta">
+          <a class="btn btn-primary" href="#download">macOS でビルド＆起動<small>約 6.7 MB ネイティブ .app + Web スタジオ + CLI</small></a>
+          <a class="btn btn-ghost" href="#playground">ブラウザでシミュレータを試す<small>インストール不要</small></a>
+        </div>
+        <p class="meta">無料のオープンソース（MIT）。Claude Code / AGENTS.md / SKILL.md に完全ローカル対応。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 ビュー・スクリーンショットシアター -->
+  <section class="sec theatre-sec" id="studio" aria-label="5つのスタジオワークスペース">
+    <figure class="theatre">
+      <div class="screen">
+        <img class="screen-glow" data-screen-glow src="../images/topology.png" alt="" aria-hidden="true">
+        <img class="screen-img" data-screen-img src="../images/topology.png" width="2880" height="1800" alt="CC Harness Studio の System Topology Canvas: 5スイムレーン配線図とリアルタイム診断">
+      </div>
+      <div class="film-bar">
+        <div class="film-tabs" role="group" aria-label="スタジオ画面の切り替え">
+          <button type="button" aria-pressed="true" data-view-tab data-src="../images/topology.png" data-caption="1. System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多を即座に診断。" data-alt="System Topology Canvas">1. Topology</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="../images/loops.png" data-caption="2. Autonomous Loop Studio — 反復上限・進捗台帳・ScriptGate・CriticGate・HumanGate を持つ自律ループを設計し、実行可能なコマンド＆検証スクリプトへコンパイル。" data-alt="Autonomous Loop Studio">2. Loops</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="../images/context.png" data-caption="3. Context &amp; Bundle Workbench — 対象パスごとの Token Budget Waterfall 試算、AGENTS.md / CLAUDE.md 重複統合、SKILL.md ＋ scripts/ 一体編集。" data-alt="Context Stack Simulator">3. Context</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="../images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — 6 段階ライフサイクルフックの GUI 編集、模擬 JSON によるテストベンチ、自然言語ルールのフック自動生成。" data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="../images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker / Warning / Optimization 別の構造診断と 1 クリック Quick Fix、読み取り専用隔離 AI 監査のライブ観測。" data-alt="Execution Lab and Diagnostics">5. Lab</button>
+        </div>
+        <figcaption data-screen-caption>1. System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多を即座に診断。</figcaption>
+      </div>
+    </figure>
+
+    <a class="star-cta" href="https://github.com/karamage/cc-harness-studio">
+      <svg class="star-icon" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.2 4.6 5 .7-3.6 3.5.9 5L8 12.3l-4.5 2.4.9-5L.8 6.2l5-.7z"/></svg>
+      <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>GitHub でスターを付ける</span>
+      <span class="star-pill" data-stars hidden></span>
+    </a>
+  </section>
+
+  <!-- スクロール連動 5 ステップ -->
+  <section class="sec" id="flow">
+    <header class="sec-head">
+      <h2>散らばった設定から、<wbr>検証済みの自律ループまで。</h2>
+      <p class="intro">AI の振る舞いを「勘とプロンプトの祈り」に頼らない。リポジトリ内のハーネス資産を、検査・コンパイル・テスト可能な制御系へと組み上げます。</p>
+    </header>
+    <div class="flow-grid">
+      <ol class="steps">
+        <li class="step" data-tone="rose"
+            data-title="1. Unified Harness IR へ瞬時に解析"
+            data-sub="examples/pocket-ledger · 常時読込 1,338 tokens"
+            data-pill="Blocker 2 · Warning 3"
+            data-code="$ cc-harness-studio check examples/pocket-ledger\n\n[Blocker] BROKEN_IMPORT        AGENTS.md -> @docs/conventions.md（不在）\n[Blocker] BROKEN_HOOK_ENV_VAR  PostToolUse が未定義変数 $CLAUDE_FILE_PATHS を参照\n[Warning] UNRESTRICTED_AGENT   test-runner が親の全ツール権限を継承\n[Warning] DUPLICATE_ROOT       AGENTS.md と CLAUDE.md が 100% 重複"
+            data-state="Rust スキャナが 6ms で静的診断を完了"
+            data-badge="診断＆Quick Fix">
+          <h3>数ミリ秒で、壊れた配線と盲点を暴く。</h3>
+          <p><code>.gitignore</code> 準拠の Rust スキャナが再帰 <code>@import</code>、スキル同梱スクリプト、フック構文、権限継承を一括解析し、実行時に必ず失敗する欠陥を一覧化します。</p>
+        </li>
+
+        <li class="step" data-tone="sky"
+            data-title="2. トポロジ配線＆サブエージェント最小権限化"
+            data-sub=".claude/agents/test-runner.md"
+            data-pill="最小権限化"
+            data-code="--- .claude/agents/test-runner.md\n+++ .claude/agents/test-runner.md\n@@ -1,5 +1,6 @@\n name: test-runner\n description: Runs tests and reports minimal failing output.\n+model: haiku\n+tools: Read, Grep, Glob, Bash(pnpm test:*)\n ---"
+            data-state="変更 Diff ドロワーへステージ済み"
+            data-badge="権限マトリクス">
+          <h3>ノード間をドラッグ配線し、権限をピン留めする。</h3>
+          <p>Context・Agent・Skill・MCP をキャンバス上で直接結線。権限マトリクスで全ツール無制限のサブエージェントを <code>Read / Grep / Glob / Bash(pnpm test:*)</code> へ即座に引き締めます。</p>
+        </li>
+
+        <li class="step" data-tone="amber"
+            data-title="3. 自律ループをコマンド＆検証ゲートへコンパイル"
+            data-sub=".harness/workflows/feature-loop.md"
+            data-pill="上限 5 回"
+            data-code="実行可能なハーネス資産を 3 ファイル生成:\n  [Update] .harness/workflows/feature-loop.md\n  [Create] .claude/commands/run-feature-loop.md\n  [Create] .harness/scripts/run-feature-loop-gate.sh (+x)\n\nLoopFrame: 機能実装・TDD検証ループ\n  • 終了条件: pnpm lint && pnpm test == 0 かつ reviewer 指摘 0 件\n  • 進捗台帳: .harness/progress/feature-loop.md\n  • 上限到達時: HumanGate で停止して人間へエスカレーション"
+            data-state="/run-feature-loop として即実行可能"
+            data-badge="コンパイル済み">
+          <h3>フロー図を「死んだ絵」にせず、実行機構へ変換する。</h3>
+          <p>実装・テスト・読み取り専用レビューを <code>LoopFrame</code> で囲み、ワンクリックでスラッシュコマンドと終了コード <code>0/2</code> の決定論的ゲートスクリプトへコンパイルします。</p>
+        </li>
+
+        <li class="step" data-tone="emerald"
+            data-title="4. 自然言語ルールをフック化し、模擬実行で検証"
+            data-sub=".harness/hooks/block-drizzle-edit.sh"
+            data-pill="BLOCKED · exit 2"
+            data-code="模擬 PreToolUse 標準入力ペイロード:\n  tool_name: &quot;Edit&quot;\n  file_path: &quot;packages/api/drizzle/0001.sql&quot;\n\n判定: BLOCKED (exit 2 · 18ms)\nAI へ自動注入される stderr フィードバック:\n  [guardrail] Direct edits to 'packages/api/drizzle/0001.sql'\n  are blocked. Update schema.ts and run db-migration instead."
+            data-state="サンドボックスで決定論的ブロックを確認"
+            data-badge="exit 2 検証済み">
+          <h3>「お願い」を、確実に止まるガードレールへ昇華する。</h3>
+          <p>Soft-to-Hard Compiler が禁止事項を <code>PreToolUse</code> スクリプトへ変換。テストベンチに模擬 JSON を流して、期待通り <code>exit 2</code> で止まることをデプロイ前に確証できます。</p>
+        </li>
+
+        <li class="step" data-tone="emerald"
+            data-title="5. 横断 Hunk Diff 確認＆スナップショット付き適用"
+            data-sub="Scoped Harness Sandbox"
+            data-pill="スナップショット保存"
+            data-code="書き込み前バリデーション:\n  ✓ Allowlist 検査通過（アプリ本体コード・秘密ファイルは完全遮断）\n  ✓ JSON スキーマ検証（.claude/settings.json の未知キーを保持）\n  ✓ シェル構文検証（sh -n）＋ 実行権限 +x 自動付与\n  ✓ 自動スナップショット保存: 20261128-112902-a91f2c（1クリック復元可）"
+            data-state="リポジトリへ安全に書き戻し完了"
+            data-badge="安全適用">
+          <h3>すべての変更を検証し、いつでも 1 クリックで戻せる。</h3>
+          <p>配線・編集・コンパイル・AI 提案は必ず横断 Diff で確認。適用前に <code>sh -n</code> と JSON 構文チェックを通し、自動スナップショットで安全な世代復元を保証します。</p>
+        </li>
+      </ol>
+
+      <div class="stage" data-flow-stage data-tone="rose">
+        <div class="stage-top">
+          <div class="stage-title">
+            <span data-stage-title>1. Unified Harness IR へ瞬時に解析</span>
+            <small data-stage-sub>examples/pocket-ledger</small>
+          </div>
+          <span class="stage-pill" data-stage-pill>Blocker 2</span>
+        </div>
+        <div class="stage-body">
+          <pre class="stage-code" data-stage-code></pre>
+        </div>
+        <div class="stage-foot">
+          <span data-stage-state>準備完了</span>
+          <span class="stage-badge" data-stage-badge>Unified IR</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- インタラクティブ・ブラウザシミュレータ -->
+  <section class="sec playground" id="playground">
+    <header class="sec-head">
+      <h2>コンテキスト積層と<wbr>フック判定をブラウザで試す。</h2>
+      <p class="intro">同梱サンプル <code>examples/pocket-ledger</code> のハーネス設定をそのまま再現。対象パスとタスクを変えると、読み込まれるコンテキストのトークン内訳と、<code>PreToolUse</code> / <code>permissions.deny</code> のブロック判定がリアルタイムに動きます。</p>
+    </header>
+
+    <div class="pg-grid">
+      <div class="pg-card">
+        <div>
+          <label class="pg-label" for="sim-path">対象ファイルパス（模擬 Edit / Read）</label>
+          <input id="sim-path" class="pg-input" data-sim-path value="packages/api/drizzle/0001.sql" spellcheck="false">
+          <div class="presets" role="group" aria-label="サンプル対象ファイル">
+            <button type="button" data-sim-preset aria-pressed="true" data-path="packages/api/drizzle/0001.sql" data-task="Update drizzle schema migration">drizzle/0001.sql</button>
+            <button type="button" data-sim-preset aria-pressed="false" data-path="packages/api/src/routes/ledger.ts" data-task="Add route validation and write vitest tests">api/routes/ledger.ts</button>
+            <button type="button" data-sim-preset aria-pressed="false" data-path="packages/web/src/App.tsx" data-task="Prepare release notes">web/src/App.tsx</button>
+            <button type="button" data-sim-preset aria-pressed="false" data-path=".env.production" data-task="Inspect database url">.env.production</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="pg-label" for="sim-task">想定タスクプロンプト（スキルの段階的発火）</label>
+          <input id="sim-task" class="pg-input" data-sim-task value="Update drizzle schema migration" spellcheck="false">
+        </div>
+
+        <div class="verdict-box blocked" data-verdict-box role="status">
+          <div class="verdict-head">
+            <span data-verdict-head>BLOCKED — PreToolUse フックが決定論的に停止</span>
+            <span data-verdict-exit>exit 2</span>
+          </div>
+          <pre class="verdict-msg" data-verdict-msg></pre>
+        </div>
+      </div>
+
+      <div class="pg-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <span class="pg-label" style="margin:0">Token Budget Waterfall</span>
+          <span style="font:500 0.85rem/1 var(--code);color:var(--sky)" data-wf-total>1,507 / 12,000 tokens</span>
+        </div>
+        <div class="waterfall-bar" data-wf-bar></div>
+        <div class="wf-list" data-wf-list></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- セキュリティ境界 -->
+  <section class="sec" id="boundary">
+    <header class="sec-head">
+      <h2>アプリ本体コードと秘密情報には、<wbr>一切触れられない境界。</h2>
+      <p class="intro">書き込みは Rust コアの Scoped Harness Sandbox が厳格に制御し、AI 監査も読み取り専用の隔離環境で実行します。</p>
+    </header>
+    <div class="bound">
+      <div class="bound-in">
+        <h3>書き込み許可スコープ</h3>
+        <ul class="perm">
+          <li class="y"><span class="s">+</span><span class="v">書込</span><span class="d"><code>AGENTS.md</code>、<code>CLAUDE.md</code>、<code>GEMINI.md</code>、<code>.claude/rules/**</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">書込</span><span class="d"><code>SKILL.md</code> と同梱の <code>scripts/</code>・<code>references/</code>・<code>examples/</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">書込</span><span class="d"><code>.claude/{agents,commands}/**</code>、<code>.harness/**</code>、<code>.mcp.json</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">統合</span><span class="d"><code>.claude/settings.json</code>（<code>hooks</code> と <code>permissions</code> のみ構造化マージ）</span></li>
+        </ul>
+      </div>
+      <div class="bound-out">
+        <h3>厳格に遮断するもの</h3>
+        <ul class="perm">
+          <li class="n"><span class="s">−</span><span class="v">書込</span><span class="d">アプリケーション本体ソース（<code>src/**</code>、<code>packages/*/src/**</code>）</span></li>
+          <li class="n"><span class="s">−</span><span class="v">参照</span><span class="d"><code>.env*</code>、<code>CLAUDE.local.md</code>、<code>*.pem</code>、<code>*.key</code>、<code>.git/**</code>、シンボリックリンク脱出</span></li>
+          <li class="n"><span class="s">−</span><span class="v">付与</span><span class="d">裏で呼ぶ <code>claude -p</code> への <code>Write</code> / <code>Edit</code> / <code>Bash</code> 権限</span></li>
+          <li class="n"><span class="s">−</span><span class="v">送信</span><span class="d">テレメトリ・利用状況データ（<code>127.0.0.1</code> のローカル完結）</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="perm-notes">
+      <div>
+        <h3>書き込み前の多層検証</h3>
+        <p><code>.sh</code> は <code>sh -n</code> 構文チェックを通過したもののみ書き込み、自動で <code>+x</code> を付与。<code>.json</code> も構文＆スキーマ検査を行い、適用前スナップショットを必ず残します。</p>
+      </div>
+      <div>
+        <h3>AI サブプロセスの読み取り専用隔離</h3>
+        <p>AI 共同設計ラボの <code>claude -p</code> は空の一時ディレクトリで <code>--restricted --strict-mcp-config --tools Read,Grep,Glob</code> と <code>LOCKDOWN_SETTINGS</code> 付きで起動します。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ほかにできること -->
+  <section class="sec" id="more">
+    <header class="sec-head">
+      <h2>実戦の自律開発を支える機能群。</h2>
+    </header>
+    <ul class="changes">
+      <li><span class="s" aria-hidden="true">+</span><div><h3>ロックインゼロの Git-Native</h3><p>独自 DB に閉じ込めません。設計結果はすべて人間にも AI にも読めるリポジトリ内の標準ファイルへ出力します。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>組み込みループテンプレート 4 種</h3><p>Feature TDD・CI 自動修復・安全な DB マイグレーション・マルチエージェント Spec-to-PR を即座に展開できます。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>Skill ＋ Script 一体型エディタ</h3><p><code>SKILL.md</code> と同梱の <code>scripts/*.sh</code>・<code>scripts/*.py</code>・<code>references/</code> を CodeMirror 6 で一体管理。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>CI 向けヘッドレス CLI</h3><p><code>cc-harness-studio check</code> / <code>compile</code> / <code>run</code> を GitHub Actions や git フックへそのまま組み込めます。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>リアルタイムファイル監視</h3><p>外部エディタでの編集やブランチ切替を検知し、WebSocket 経由でキャンバスのグラフを即座に同期します。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>約 6.7 MB の軽量 macOS アプリ</h3><p>React 19 UI を単一 Rust バイナリに完全内蔵。<code>tao</code> + <code>wry</code> WKWebView と <code>axum</code> で軽快に動作します。</p></div></li>
+    </ul>
+  </section>
+
+  <!-- FAQ -->
+  <section class="sec" id="faq">
+    <h2>よくある質問。</h2>
+    <div class="faq">
+      <details><summary>Claude Code が入っていなくても使えますか？</summary><p>はい。静的診断・Topology Canvas・Loop Studio ＆ コンパイラ・Context Stack Simulator・Skill バンドル編集・Hook テストベンチはすべて API キーや <code>claude</code> CLI なしで 100% ローカル動作します。<code>claude -p</code> は任意の AI 監査／共同設計ラボを実行するときだけ使います。</p></details>
+      <details><summary>Claude Code 以外にも AGENTS.md や Codex / Cursor で使えますか？</summary><p>はい。Claude Code（<code>CLAUDE.md</code>、<code>.claude/**</code>、<code>.mcp.json</code>）に加え、汎用エージェント標準（<code>AGENTS.md</code>、<code>GEMINI.md</code>、<code>SKILL.md</code>、<code>.cursor/rules/</code>、<code>.github/copilot-instructions.md</code>、<code>.harness/</code>）をネイティブにサポートしています。</p></details>
+      <details><summary>.claude/settings.json の既存設定が消えることはありますか？</summary><p>ありません。<code>hc_core::sandbox::merge_settings_json</code> が <code>hooks</code> と <code>permissions</code> だけを構造化マージし、未知のキー（モデル設定など）を一切破壊しません。書き戻し前には必ず統一 Diff を確認できます。</p></details>
+      <details><summary>CI でハーネスの健全性チェックを自動化できますか？</summary><p>はい。<code>cc-harness-studio check --json</code> を実行すると同じ Rust 診断エンジンがヘッドレスで走り、リンク切れ <code>@import</code> や壊れたフックなどの <code>Blocker</code> を検出した場合は終了コード <code>2</code> で失敗します。</p></details>
+      <details><summary>変更を適用した後に元の状態へ戻せますか？</summary><p>すべての適用操作で Git ツリー外に自動スナップショットを保存します。下部ドロワーの「スナップショット」タブから任意の世代へ 1 クリックで復元できます。</p></details>
+    </div>
+  </section>
+
+  <!-- 入手・ビルド -->
+  <section class="get-it" id="download">
+    <h2>CC Harness Studio を<wbr>はじめる。</h2>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio">GitHub で見る<small>MIT ライセンス · ソース＆実践サンプル同梱</small></a>
+      <a class="btn btn-ghost" href="https://github.com/karamage/cc-harness-studio/blob/main/README.ja.md">ドキュメントを読む<small>CLI・アーキテクチャ・セキュリティ</small></a>
+    </div>
+
+    <ol class="req">
+      <li><h3>UI をビルドする</h3><p>Node.js 20+ と Rust <code>stable</code> を用意し、<code>ui/</code> で <code>npm run build</code> を実行します。</p></li>
+      <li><h3>macOS .app を作る</h3><p><code>scripts/bundle.sh</code> を実行すると約 6.7 MB の <code>target/CC Harness Studio.app</code> が生成されます。</p></li>
+      <li><h3>リポジトリを開く</h3><p>ネイティブアプリ起動・ブラウザ版 <code>studio</code>・CI 用 <code>check</code> CLI のどれでもすぐ使えます。</p></li>
+    </ol>
+
+    <div class="source">
+      <pre>git clone https://github.com/karamage/cc-harness-studio.git
+cd cc-harness-studio
+cd ui &amp;&amp; npm install &amp;&amp; npm run build &amp;&amp; cd ..
+scripts/bundle.sh
+open "target/CC Harness Studio.app"</pre>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <nav aria-label="フッター">
+    <a href="https://github.com/karamage/cc-harness-studio">GitHub</a>
+    <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.ja.md">README</a>
+    <a href="https://github.com/karamage/cc-harness-studio/blob/main/PLAN.md">設計仕様書</a>
+    <a href="https://github.com/karamage/cc-harness-studio/blob/main/LICENSE">MIT ライセンス</a>
+    <a href="https://github.com/karamage/cc-harness-studio/issues">Issues</a>
+    <a href="../" hreflang="en" lang="en">English</a>
+  </nav>
+  <p>このプロジェクトは個人開発者による独立したオープンソースプロジェクトであり、Anthropic とは関係がなく承認・支援も受けていません。Claude は Anthropic, PBC の商標です。</p>
+  <p>このページにアクセス解析はありません。Google Fonts からフォントを読み込み、スター数表示のみ GitHub の公開 API に問い合わせます。</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC Harness Studio: Design, wire, simulate, and verify autonomous AI harnesses</title>
+<meta name="description" content="Tired of hand-editing scattered AGENTS.md, skills, and fragile hooks? CC Harness Studio parses your repository into a Unified Harness Graph IR so you can wire agents, simulate context budgets, compile autonomous loops, and test deterministic guardrails with zero lock-in.">
+<meta name="theme-color" content="#070a12">
+<link rel="canonical" href="https://karamage.github.io/cc-harness-studio/">
+<link rel="alternate" hreflang="en" href="https://karamage.github.io/cc-harness-studio/">
+<link rel="alternate" hreflang="ja" href="https://karamage.github.io/cc-harness-studio/ja/">
+<link rel="alternate" hreflang="x-default" href="https://karamage.github.io/cc-harness-studio/">
+<meta property="og:title" content="CC Harness Studio: Engineer autonomous AI harnesses that don't drift">
+<meta property="og:description" content="Visual topology wiring, bounded autonomous loop compiler, context stack token simulator, and deterministic hook testbench — 100% Git-native.">
+<meta property="og:image" content="https://karamage.github.io/cc-harness-studio/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://karamage.github.io/cc-harness-studio/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..600&family=Newsreader:opsz,wght@6..72,200..500&family=Schibsted+Grotesk:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css?v=1">
+<script src="site.js?v=1" defer></script>
+<script src="stars.js?v=1" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="logo" href="./"><img src="icon.png" alt="" width="30" height="30"><span>CC Harness Studio</span></a>
+  <nav aria-label="Main">
+    <a class="opt" href="#studio">5 Views</a>
+    <a class="opt" href="#flow">How it works</a>
+    <a class="opt" href="#playground">Simulator</a>
+    <a class="opt" href="#boundary">Security</a>
+    <a class="star" href="https://github.com/karamage/cc-harness-studio" aria-label="Star CC Harness Studio on GitHub">
+      <svg class="star-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.2 4.6 5 .7-3.6 3.5.9 5L8 12.3l-4.5 2.4.9-5L.8 6.2l5-.7z"/></svg>
+      <span class="star-label">GitHub</span>
+      <span class="star-count" data-stars hidden></span>
+    </a>
+    <a class="opt2" href="ja/" hreflang="ja" lang="ja">日本語</a>
+    <a class="get" href="#download">Get Started</a>
+  </nav>
+</header>
+
+<main id="main">
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="hero-orbit" aria-hidden="true"></div>
+
+    <div class="hero-copy">
+      <span class="hero-badge"><i></i>Rust Core · React 19 · XYFlow · Git-Native</span>
+      <p class="was"><span class="strike">Write longer AGENTS.md prompts and hope the AI listens.</span></p>
+      <h1 class="now">Engineer a harness that runs autonomously—and stops before breaking things.</h1>
+
+      <aside class="note" data-hero-note aria-label="Interactive Soft-to-Hard Guardrail preview">
+        <span class="sev hard" data-sev>PreToolUse · exit 2</span>
+        <span class="note-title">"Never edit <code>packages/api/drizzle/</code> by hand"</span>
+        <span class="note-actions">
+          <button type="button" class="mini" data-mode="hard" aria-pressed="true">Compile to Hook</button>
+          <button type="button" class="mini" data-mode="soft" aria-pressed="false">Keep as Prose</button>
+        </span>
+      </aside>
+      <p class="hero-status" data-hero-status role="status"></p>
+    </div>
+
+    <div class="hero-foot">
+      <p class="lede">
+        <span class="lede-hook">Tired of hand-editing scattered AGENTS.md, skills, and fragile hooks?</span>
+        <strong>CC Harness Studio</strong> reads your repository's Markdown, JSON, and scripts into a single <strong>Unified Harness Graph IR</strong>. Wire agents visually, simulate context token budgets, compile bounded autonomous loops, and test deterministic hooks locally—zero lock-in.
+      </p>
+      <div class="hero-get">
+        <div class="cta">
+          <a class="btn btn-primary" href="#download">Build &amp; Run on macOS<small>~6.7 MB native .app + Web Studio + CLI</small></a>
+          <a class="btn btn-ghost" href="#playground">Try Simulator in Browser<small>No install required</small></a>
+        </div>
+        <p class="meta">Free and open source (MIT). Works 100% locally with Claude Code, AGENTS.md, and SKILL.md.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5-View Interactive Studio Theatre -->
+  <section class="sec theatre-sec" id="studio" aria-label="Five Studio Workspaces">
+    <figure class="theatre">
+      <div class="screen">
+        <img class="screen-glow" data-screen-glow src="images/topology.png" alt="" aria-hidden="true">
+        <img class="screen-img" data-screen-img src="images/topology.png" width="2880" height="1800" alt="CC Harness Studio System Topology Canvas showing 5 swimlanes and live diagnostics">
+      </div>
+      <div class="film-bar">
+        <div class="film-tabs" role="group" aria-label="Switch studio workspace screenshot">
+          <button type="button" aria-pressed="true" data-view-tab data-src="images/topology.png" data-caption="1. System Topology Canvas — inspect all 5 harness gears, drag to wire @imports / Skills / MCPs, and spot broken references at a glance." data-alt="System Topology Canvas">1. Topology</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/loops.png" data-caption="2. Autonomous Loop Studio — build bounded LoopFrames (max iterations, progress ledger, ScriptGate, CriticGate, HumanGate) and compile to executable commands." data-alt="Autonomous Loop Studio">2. Loops</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/context.png" data-caption="3. Context &amp; Bundle Workbench — simulate exact Token Budget Waterfalls, consolidate AGENTS.md/CLAUDE.md, and edit SKILL.md + scripts/ together." data-alt="Context Stack Simulator">3. Context</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — edit 6 Claude Code lifecycle stages, dry-run hooks against simulated JSON payloads, and compile Soft Rules into shell hooks." data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker/Warning/Optimization findings with 1-click Quick Fix diffs and read-only isolated claude -p stream tracing." data-alt="Execution Lab and Diagnostics">5. Lab</button>
+        </div>
+        <figcaption data-screen-caption>1. System Topology Canvas — inspect all 5 harness gears, drag to wire @imports / Skills / MCPs, and spot broken references at a glance.</figcaption>
+      </div>
+    </figure>
+
+    <a class="star-cta" href="https://github.com/karamage/cc-harness-studio">
+      <svg class="star-icon" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 .9l2.2 4.6 5 .7-3.6 3.5.9 5L8 12.3l-4.5 2.4.9-5L.8 6.2l5-.7z"/></svg>
+      <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>Star on GitHub</span>
+      <span class="star-pill" data-stars hidden></span>
+    </a>
+  </section>
+
+  <!-- Scroll-Driven Story -->
+  <section class="sec" id="flow">
+    <header class="sec-head">
+      <h2>From scattered Markdown to a verified autonomous loop.</h2>
+      <p class="intro">Stop managing AI behavior through guesswork. CC Harness Studio turns your repository's harness files into an inspectable, compilable, testable control system.</p>
+    </header>
+    <div class="flow-grid">
+      <ol class="steps">
+        <li class="step" data-tone="rose"
+            data-title="1. Scan into Unified Harness IR"
+            data-sub="examples/pocket-ledger · 1,338 always-on tokens"
+            data-pill="2 Blockers · 3 Warnings"
+            data-code="$ cc-harness-studio check examples/pocket-ledger\n\n[Blocker] BROKEN_IMPORT        AGENTS.md -> @docs/conventions.md (missing)\n[Blocker] BROKEN_HOOK_ENV_VAR  PostToolUse uses unset $CLAUDE_FILE_PATHS\n[Warning] UNRESTRICTED_AGENT   test-runner inherits all parent tools\n[Warning] DUPLICATE_ROOT       AGENTS.md & CLAUDE.md overlap 100%"
+            data-state="Static diagnostics completed in 6ms"
+            data-badge="Actionable Findings">
+          <h3>See every broken wire in milliseconds.</h3>
+          <p>The Rust scanner walks your repository honoring <code>.gitignore</code>, expands recursive <code>@import</code> chains, parses skills with bundled scripts, inspects hook commands, and flags concrete structural defects.</p>
+        </li>
+
+        <li class="step" data-tone="sky"
+            data-title="2. Wire Topology &amp; Tighten Permissions"
+            data-sub=".claude/agents/test-runner.md"
+            data-pill="Least Privilege"
+            data-code="--- .claude/agents/test-runner.md\n+++ .claude/agents/test-runner.md\n@@ -1,5 +1,6 @@\n name: test-runner\n description: Runs tests and reports minimal failing output.\n+model: haiku\n+tools: Read, Grep, Glob, Bash(pnpm test:*)\n ---"
+            data-state="Staged in Hunk Diff drawer"
+            data-badge="Scoped Agent">
+          <h3>Wire capabilities visually, lock down subagents.</h3>
+          <p>Drag edges between contexts, agents, skills, and MCP servers. Use the Subagent Role Matrix to replace unrestricted tool inheritance with explicit <code>Read</code>, <code>Grep</code>, <code>Glob</code>, and scoped <code>Bash(...)</code>.</p>
+        </li>
+
+        <li class="step" data-tone="amber"
+            data-title="3. Compile Bounded Autonomous Loops"
+            data-sub=".harness/workflows/feature-loop.md"
+            data-pill="max_iterations: 5"
+            data-code="Compiled 3 executable harness assets:\n  [Update] .harness/workflows/feature-loop.md\n  [Create] .claude/commands/run-feature-loop.md\n  [Create] .harness/scripts/run-feature-loop-gate.sh (+x)\n\nLoopFrame: feature_tdd_cycle\n  • Exit condition: pnpm lint && pnpm test == 0 &amp;&amp; critic OK\n  • Progress ledger: .harness/progress/feature-loop.md\n  • Escalation: stop at HumanGate after 5 failed passes"
+            data-state="Ready to invoke as /run-feature-loop"
+            data-badge="Compiled Loop">
+          <h3>Turn flowcharts into executable autonomous loops.</h3>
+          <p>Wrap implementation, tests, and read-only critic reviews inside a first-class <code>LoopFrame</code>. One click compiles it into a Claude Code <code>/run-*</code> slash command and an executable shell verification gate.</p>
+        </li>
+
+        <li class="step" data-tone="emerald"
+            data-title="4. Elevate Soft Rules &amp; Test Hooks"
+            data-sub=".harness/hooks/block-drizzle-edit.sh"
+            data-pill="BLOCKED · exit 2"
+            data-code="Simulated PreToolUse stdin payload:\n  tool_name: &quot;Edit&quot;\n  file_path: &quot;packages/api/drizzle/0001.sql&quot;\n\nVerdict: BLOCKED (exit 2 · 18ms)\nstderr fed back to AI:\n  [guardrail] Direct edits to 'packages/api/drizzle/0001.sql'\n  are blocked. Update schema.ts and run db-migration instead."
+            data-state="Deterministic guardrail verified in sandbox"
+            data-badge="Verified exit 2">
+          <h3>Replace polite prose with deterministic guardrails.</h3>
+          <p>The Soft-to-Hard Compiler turns "never edit generated SQL" into a real <code>PreToolUse</code> shell script that reads stdin JSON, exits with code <code>2</code>, and feeds corrective instructions straight back to the AI.</p>
+        </li>
+
+        <li class="step" data-tone="emerald"
+            data-title="5. Review Hunk Diff &amp; Apply Safely"
+            data-sub="Scoped Harness Sandbox"
+            data-pill="Snapshot Saved"
+            data-code="Pre-write validation:\n  ✓ Allowlist check passed (no app source or secrets touched)\n  ✓ JSON schema valid (.claude/settings.json keys preserved)\n  ✓ Shell syntax valid (sh -n) + chmod +x applied\n  ✓ Snapshot saved: 20261128-112902-a91f2c (1-click rollback)"
+            data-state="All changes applied cleanly to Git working tree"
+            data-badge="Applied Safely">
+          <h3>Every write is validated, diffed, and reversible.</h3>
+          <p>Nothing touches disk without a multi-file Hunk Diff preview, syntax validation (<code>sh -n</code> / JSON schema), and an automatic off-repo snapshot for instant 1-click rollback.</p>
+        </li>
+      </ol>
+
+      <div class="stage" data-flow-stage data-tone="rose">
+        <div class="stage-top">
+          <div class="stage-title">
+            <span data-stage-title>1. Scan into Unified Harness IR</span>
+            <small data-stage-sub>examples/pocket-ledger</small>
+          </div>
+          <span class="stage-pill" data-stage-pill>2 Blockers</span>
+        </div>
+        <div class="stage-body">
+          <pre class="stage-code" data-stage-code></pre>
+        </div>
+        <div class="stage-foot">
+          <span data-stage-state>Ready</span>
+          <span class="stage-badge" data-stage-badge>Unified IR</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Browser Simulator Playground -->
+  <section class="sec playground" id="playground">
+    <header class="sec-head">
+      <h2>Try the Context &amp; Guardrail Simulator.</h2>
+      <p class="intro">Test how the bundled <code>examples/pocket-ledger</code> harness resolves layered context tokens and evaluates deterministic <code>PreToolUse</code> / <code>permissions.deny</code> guardrails — right in your browser.</p>
+    </header>
+
+    <div class="pg-grid">
+      <div class="pg-card">
+        <div>
+          <label class="pg-label" for="sim-path">Target file path (simulated Edit / Read)</label>
+          <input id="sim-path" class="pg-input" data-sim-path value="packages/api/drizzle/0001.sql" spellcheck="false">
+          <div class="presets" role="group" aria-label="Sample target files">
+            <button type="button" data-sim-preset aria-pressed="true" data-path="packages/api/drizzle/0001.sql" data-task="Update drizzle schema migration">drizzle/0001.sql</button>
+            <button type="button" data-sim-preset aria-pressed="false" data-path="packages/api/src/routes/ledger.ts" data-task="Add route validation and write vitest tests">api/routes/ledger.ts</button>
+            <button type="button" data-sim-preset aria-pressed="false" data-path="packages/web/src/App.tsx" data-task="Prepare release notes">web/src/App.tsx</button>
+            <button type="button" data-sim-preset aria-pressed="false" data-path=".env.production" data-task="Inspect database url">.env.production</button>
+          </div>
+        </div>
+
+        <div>
+          <label class="pg-label" for="sim-task">Simulated task prompt (Progressive Skill Disclosure)</label>
+          <input id="sim-task" class="pg-input" data-sim-task value="Update drizzle schema migration" spellcheck="false">
+        </div>
+
+        <div class="verdict-box blocked" data-verdict-box role="status">
+          <div class="verdict-head">
+            <span data-verdict-head>BLOCKED — Stopped by PreToolUse hook</span>
+            <span data-verdict-exit>exit 2</span>
+          </div>
+          <pre class="verdict-msg" data-verdict-msg></pre>
+        </div>
+      </div>
+
+      <div class="pg-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <span class="pg-label" style="margin:0">Token Budget Waterfall</span>
+          <span style="font:500 0.85rem/1 var(--code);color:var(--sky)" data-wf-total>1,507 / 12,000 tokens</span>
+        </div>
+        <div class="waterfall-bar" data-wf-bar></div>
+        <div class="wf-list" data-wf-list></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Security Boundary -->
+  <section class="sec" id="boundary">
+    <header class="sec-head">
+      <h2>A studio that can never touch your application code or secrets.</h2>
+      <p class="intro">Every write goes through the Rust Scoped Harness Sandbox, and optional AI tasks run inside strict read-only isolation.</p>
+    </header>
+    <div class="bound">
+      <div class="bound-in">
+        <h3>Allowed Harness Scope</h3>
+        <ul class="perm">
+          <li class="y"><span class="s">+</span><span class="v">write</span><span class="d"><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code>, <code>.claude/rules/**</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">write</span><span class="d"><code>SKILL.md</code> + bundled <code>scripts/</code>, <code>references/</code>, <code>examples/</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">write</span><span class="d"><code>.claude/{agents,commands}/**</code>, <code>.harness/**</code>, <code>.mcp.json</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">merge</span><span class="d"><code>.claude/settings.json</code> (only <code>hooks</code> &amp; <code>permissions</code>, keeping unknown keys)</span></li>
+        </ul>
+      </div>
+      <div class="bound-out">
+        <h3>Strictly Blocked</h3>
+        <ul class="perm">
+          <li class="n"><span class="s">−</span><span class="v">write</span><span class="d">application source code (<code>src/**</code>, <code>packages/*/src/**</code>)</span></li>
+          <li class="n"><span class="s">−</span><span class="v">touch</span><span class="d"><code>.env*</code>, <code>CLAUDE.local.md</code>, <code>*.pem</code>, <code>*.key</code>, <code>.git/**</code>, symlink escapes</span></li>
+          <li class="n"><span class="s">−</span><span class="v">grant</span><span class="d"><code>Write</code>, <code>Edit</code>, or <code>Bash</code> to background <code>claude -p</code> runs</span></li>
+          <li class="n"><span class="s">−</span><span class="v">send</span><span class="d">telemetry or analytics — everything stays local on <code>127.0.0.1</code></span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="perm-notes">
+      <div>
+        <h3>Pre-write validation</h3>
+        <p>Every <code>.sh</code> script is checked with <code>sh -n</code> and auto-marked <code>+x</code>. Every <code>.json</code> file is syntax- and schema-validated before disk writes, and snapshots are saved automatically for 1-click rollback.</p>
+      </div>
+      <div>
+        <h3>Read-only AI isolation</h3>
+        <p>Optional AI audit/design runs launch <code>claude -p</code> in an empty temp directory with <code>--restricted --strict-mcp-config --tools Read,Grep,Glob</code> and <code>LOCKDOWN_SETTINGS</code> blocking secrets.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- More -->
+  <section class="sec" id="more">
+    <header class="sec-head">
+      <h2>Built for real engineering workflows.</h2>
+    </header>
+    <ul class="changes">
+      <li><span class="s" aria-hidden="true">+</span><div><h3>Zero lock-in, Git-native</h3><p>No proprietary cloud DB. Every diagram, rule, and hook is stored as human-readable standard files inside your repository.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>4 built-in loop templates</h3><p>Start immediately with Feature TDD Loop, CI Auto-Repair, Safe DB Migration, or Multi-Agent Spec-to-PR Pipeline.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>Skill + Script Bundles</h3><p>Manage <code>SKILL.md</code> alongside executable <code>scripts/*.sh</code>, <code>scripts/*.py</code>, and <code>references/</code> in a CodeMirror 6 workspace.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>Headless CI CLI</h3><p>Run <code>cc-harness-studio check</code>, <code>compile</code>, and <code>run</code> in GitHub Actions or local git hooks with deterministic exit codes.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>Live file watcher</h3><p>Edit a file in VS Code, Neovim, or git checkout a branch — the studio graph updates instantaneously over WebSocket.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>~6.7 MB native macOS app</h3><p>Single compiled Rust binary with embedded React 19 UI, powered by <code>tao</code> + <code>wry</code> WKWebView and <code>axum</code>.</p></div></li>
+    </ul>
+  </section>
+
+  <!-- FAQ -->
+  <section class="sec" id="faq">
+    <h2>Questions.</h2>
+    <div class="faq">
+      <details><summary>Do I need Claude Code installed to use CC Harness Studio?</summary><p>No. Static diagnostics, Topology Canvas, Loop Studio &amp; Compiler, Context Stack Simulator, Skill Bundle Editor, and the Hook Testbench all work 100% locally offline without an API key or Claude CLI. Only the optional AI Audit / Co-Design Lab invokes your local <code>claude -p</code>.</p></details>
+      <details><summary>Does it work only with Claude Code, or also AGENTS.md / Codex / Cursor?</summary><p>Both. It natively supports Claude Code (<code>CLAUDE.md</code>, <code>.claude/{rules,skills,agents,commands,settings.json}</code>, <code>.mcp.json</code>) as well as cross-agent standards (<code>AGENTS.md</code>, <code>GEMINI.md</code>, <code>SKILL.md</code>, <code>.cursor/rules/</code>, <code>.github/copilot-instructions.md</code>, and <code>.harness/</code>).</p></details>
+      <details><summary>Will it overwrite my custom keys in .claude/settings.json?</summary><p>Never. <code>hc_core::sandbox::merge_settings_json</code> structurally merges only the <code>hooks</code> and <code>permissions</code> objects, preserving every other key untouched—and shows a unified Hunk Diff before writing.</p></details>
+      <details><summary>Can I run harness checks in CI?</summary><p>Yes. <code>cc-harness-studio check --json</code> runs the exact same Rust diagnostic engine headlessly and exits with code <code>2</code> whenever a <code>Blocker</code> issue (like a broken <code>@import</code> or invalid hook variable) is detected.</p></details>
+      <details><summary>What if I don't like a change I applied?</summary><p>Every transaction automatically saves a timestamped snapshot outside your Git working tree. Open the bottom <strong>Snapshots</strong> drawer and restore any previous generation in one click.</p></details>
+    </div>
+  </section>
+
+  <!-- Get Started -->
+  <section class="get-it" id="download">
+    <h2>Get CC Harness Studio.</h2>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio">View on GitHub<small>MIT License · Source &amp; Sample Repo</small></a>
+      <a class="btn btn-ghost" href="https://github.com/karamage/cc-harness-studio/blob/main/README.md">Read Documentation<small>CLI, Architecture &amp; Security</small></a>
+    </div>
+
+    <ol class="req">
+      <li><h3>Clone &amp; build UI</h3><p>Install Node 20+ and Rust <code>stable</code>, then build the React 19 Studio UI once via <code>npm run build</code>.</p></li>
+      <li><h3>Build macOS .app</h3><p>Run <code>scripts/bundle.sh</code> to create the self-contained ~6.7 MB <code>target/CC Harness Studio.app</code>.</p></li>
+      <li><h3>Open any repo</h3><p>Launch the native app, run <code>studio</code> in your browser, or integrate <code>check</code> into CI.</p></li>
+    </ol>
+
+    <div class="source">
+      <pre>git clone https://github.com/karamage/cc-harness-studio.git
+cd cc-harness-studio
+cd ui &amp;&amp; npm install &amp;&amp; npm run build &amp;&amp; cd ..
+scripts/bundle.sh
+open "target/CC Harness Studio.app"</pre>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <nav aria-label="Footer">
+    <a href="https://github.com/karamage/cc-harness-studio">GitHub</a>
+    <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.md">README</a>
+    <a href="https://github.com/karamage/cc-harness-studio/blob/main/PLAN.md">Architecture Plan</a>
+    <a href="https://github.com/karamage/cc-harness-studio/blob/main/LICENSE">MIT License</a>
+    <a href="https://github.com/karamage/cc-harness-studio/issues">Issues</a>
+    <a href="ja/" hreflang="ja" lang="ja">日本語</a>
+  </nav>
+  <p>Independent open-source project. Not affiliated with, endorsed by, or sponsored by Anthropic. Claude is a trademark of Anthropic, PBC.</p>
+  <p>This page has no analytics. It loads typography from Google Fonts and queries the public GitHub API only for the repository star count.</p>
+</footer>
+</body>
+</html>

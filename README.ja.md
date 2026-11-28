@@ -28,7 +28,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   </p>
 
-  <p><a href="README.md">English README</a> · <a href="PLAN.md">ゼロベース設計仕様書</a></p>
+  <p><a href="https://karamage.github.io/cc-harness-studio/ja/"><strong>公式サイト</strong></a> · <a href="https://karamage.github.io/cc-harness-studio/ja/#playground"><strong>ブラウザでシミュレータを試す</strong></a> · <a href="README.md">English README</a> · <a href="PLAN.md">ゼロベース設計仕様書</a></p>
 
   <p>⭐ <strong>自律AIハーネス構築の手間が減ったら、スターを付けてもらえると他の開発者にも届きやすくなります。</strong><br>
   プロダクトのアーリーアクセスは X の <a href="https://x.com/kara_mage">@kara_mage</a> で案内しています。</p>

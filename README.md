@@ -28,7 +28,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   </p>
 
-  <p><a href="README.ja.md">日本語の README はこちら</a> · <a href="PLAN.md">Architecture Plan (JA)</a></p>
+  <p><a href="https://karamage.github.io/cc-harness-studio/"><strong>Website</strong></a> · <a href="https://karamage.github.io/cc-harness-studio/#playground"><strong>Try Simulator in Browser</strong></a> · <a href="README.ja.md">日本語の README はこちら</a> · <a href="PLAN.md">Architecture Plan (JA)</a></p>
 
   <p>⭐ <strong>If it helps you build more reliable AI harnesses, a star helps other engineers find it.</strong><br>
   Follow <a href="https://x.com/kara_mage">@kara_mage</a> on X for early access to our products.</p>
