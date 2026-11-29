@@ -5,6 +5,8 @@
 # 必要な環境変数:
 #   SIGN_IDENTITY   例: "Developer ID Application: Your Name (TEAMID)"
 #   NOTARY_PROFILE  `xcrun notarytool store-credentials` で保存したプロファイル名
+# 任意:
+#   ARCH            arm64 / x86_64（未指定ならホストのアーキテクチャ）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,7 +14,12 @@ cd "$(dirname "$0")/.."
 : "${NOTARY_PROFILE:?NOTARY_PROFILE を指定してください}"
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-ARCH="$(uname -m)"
+ARCH="${ARCH:-$(uname -m)}"
+case "$ARCH" in
+  arm64)  RUST_TARGET="aarch64-apple-darwin" ;;
+  x86_64) RUST_TARGET="x86_64-apple-darwin" ;;
+  *) echo "未対応の ARCH: $ARCH (arm64 / x86_64)" >&2; exit 1 ;;
+esac
 APP="target/CC Harness Studio.app"
 DIST="target/dist"
 WORK="target/release-work"
@@ -20,13 +27,16 @@ NAME="CC-Harness-Studio-${VERSION}-macos-${ARCH}"
 CLI_NAME="cc-harness-studio-${VERSION}-macos-${ARCH}"
 
 echo "== CC Harness Studio ${VERSION} (${ARCH}) =="
-SIGN_IDENTITY="$SIGN_IDENTITY" scripts/bundle.sh
+SIGN_IDENTITY="$SIGN_IDENTITY" ARCH="$ARCH" scripts/bundle.sh
 
-rm -rf "$DIST" "$WORK"
-mkdir -p "$DIST" "$WORK/cli"
+# 別アーキテクチャの成果物は残し、同じアーキテクチャの分だけ作り直す
+mkdir -p "$DIST"
+rm -f "$DIST/${NAME}".* "$DIST/${CLI_NAME}".* "$DIST/SHA256SUMS.txt"
+rm -rf "$WORK"
+mkdir -p "$WORK/cli"
 
 # 単体 CLI はバンドル外で使うため、別の識別子で個別に署名する
-cp target/release/cc-harness-studio "$WORK/cli/cc-harness-studio"
+cp "target/${RUST_TARGET}/release/cc-harness-studio" "$WORK/cli/cc-harness-studio"
 codesign --force --options runtime --timestamp \
   --identifier com.karamage.cc-harness-studio.cli \
   --sign "$SIGN_IDENTITY" "$WORK/cli/cc-harness-studio"
@@ -59,6 +69,6 @@ spctl -a -vv -t open --context context:primary-signature "$DIST/${NAME}.dmg"
 xcrun stapler validate "$APP"
 xcrun stapler validate "$DIST/${NAME}.dmg"
 
-(cd "$DIST" && shasum -a 256 -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+(cd "$DIST" && shasum -a 256 -- *.dmg *.zip *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt)
 rm -rf "$WORK"
 echo "Done: $DIST"

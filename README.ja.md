@@ -161,7 +161,7 @@
 
 ## 🚀 インストール
 
-### ダウンロード（macOS / Apple Silicon）
+### ダウンロード（macOS / Apple Silicon・Intel）
 
 最新版は **[GitHub Releases](https://github.com/karamage/cc-harness-studio/releases/latest)** から入手できます。
 
@@ -170,6 +170,8 @@
 | `CC-Harness-Studio-<ver>-macos-arm64.dmg` | ネイティブ `.app`（Applications へドラッグ） |
 | `CC-Harness-Studio-<ver>-macos-arm64.zip` | 同じ `.app` の zip 版 |
 | `cc-harness-studio-<ver>-macos-arm64.tar.gz` | 単体 CLI バイナリ（`studio` / `check` / `compile` / `run`） |
+
+Intel Mac 向けには、ファイル名の `arm64` が `x86_64` になった同じ構成のファイルを用意しています。
 
 リリースビルドは Developer ID で署名し、Apple の公証（notarization）を通しているため、Gatekeeper の警告なしで起動できます。
 
