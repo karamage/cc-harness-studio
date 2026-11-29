@@ -22,6 +22,7 @@
     <a href="#-開発"><img src="https://img.shields.io/badge/Develop-🛠-orange?style=for-the-badge" alt="開発"></a>
   </p>
   <p>
+    <a href="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml"><img src="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
     <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13 以降">
     <img src="https://img.shields.io/badge/Rust-Edition_2024-DEA584?logo=rust&logoColor=black" alt="Rust">
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
