@@ -10,6 +10,8 @@ export const ja = {
   'nav.guardrails.short': 'Guardrails',
   'nav.lab.label': 'Execution Lab & Diagnostics',
   'nav.lab.short': 'Lab',
+  'nav.spec.label': 'Spec Studio（meta-lang 仕様エディタ）',
+  'nav.spec.short': 'Spec',
 
   // ヘッダー・共通
   'header.openRepo': 'リポジトリを開く',
@@ -82,6 +84,7 @@ export const ja = {
   'palette.view.context': 'Context & Bundle Workbench (文脈・スキル統合編集)',
   'palette.view.guardrails': 'Guardrails & Hook Pipeline (フック・安全境界)',
   'palette.view.lab': 'Execution Lab & Diagnostics (診断・ライブ実行)',
+  'palette.view.spec': 'Spec Studio（meta-lang 仕様エディタ）を開く',
   'palette.field.name': '識別名 (kebab-case)',
   'palette.field.description': '役割・発火条件の説明',
   'palette.field.descriptionPlaceholder': 'いつ発動し、何を実現するか',

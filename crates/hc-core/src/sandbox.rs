@@ -87,6 +87,11 @@ pub fn is_allowed_path(rel: &str) -> bool {
         return true;
     }
 
+    // 5. meta-lang 仕様ファイル（任意階層の `*.meta`）。改ざん防止台帳 `meta.lock` は対象外。
+    if lower_name.ends_with(".meta") && lower_name.len() > ".meta".len() {
+        return true;
+    }
+
     false
 }
 
@@ -501,6 +506,11 @@ mod tests {
         assert!(is_allowed_path(".harness/hooks/block-drizzle.sh"));
 
         // 拒否されるべきアプリ本体・秘密情報・トラバーサル
+        assert!(is_allowed_path("gate.meta"));
+        assert!(is_allowed_path("specs/payments/escrow.meta"));
+        assert!(!is_allowed_path("meta.lock"));
+        assert!(!is_allowed_path(".meta"));
+        assert!(!is_allowed_path("secrets.meta"));
         assert!(!is_allowed_path("src/main.rs"));
         assert!(!is_allowed_path("packages/api/src/index.ts"));
         assert!(!is_allowed_path(".env"));

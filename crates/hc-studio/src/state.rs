@@ -16,6 +16,8 @@ pub enum WsEvent {
     RepoChanged { repo_root: String },
     Trace(TraceEvent),
     RunFinished { run_id: String, status: String },
+    /// `.meta` 仕様ファイルがディスク上で変更された（Spec Studio の外部変更検知用）
+    SpecChanged { paths: Vec<String> },
 }
 
 const MAX_RECENT: usize = 8;
@@ -170,6 +172,19 @@ impl StudioState {
                     let _ = ws_tx.send(WsEvent::GraphChanged {
                         repo_root: repo_str.clone(),
                     });
+                }
+                let specs: Vec<String> = evt
+                    .paths
+                    .iter()
+                    .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("meta"))
+                    .filter_map(|p| {
+                        p.strip_prefix(&repo_str)
+                            .ok()
+                            .map(|r| r.to_string_lossy().replace('\\', "/"))
+                    })
+                    .collect();
+                if !specs.is_empty() {
+                    let _ = ws_tx.send(WsEvent::SpecChanged { paths: specs });
                 }
             }
         })?;

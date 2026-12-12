@@ -6,6 +6,7 @@ import {
   Globe,
   Layers,
   Network,
+  ScrollText,
   RefreshCw,
   Search,
   Shield,
@@ -29,6 +30,7 @@ import { LoopsView } from './views/LoopsView';
 import { ContextWorkbenchView } from './views/ContextWorkbenchView';
 import { GuardrailsView } from './views/GuardrailsView';
 import { ExecutionLabView } from './views/ExecutionLabView';
+import { SpecStudioView } from './views/SpecStudioView';
 import { NodeInspector } from './components/NodeInspector';
 import { DiffDrawer } from './components/DiffDrawer';
 import { CommandPalette } from './components/CommandPalette';
@@ -45,6 +47,7 @@ const NAV_ITEMS: Array<{
   { id: 'context', labelKey: 'nav.context.label', shortKey: 'nav.context.short', icon: Layers },
   { id: 'guardrails', labelKey: 'nav.guardrails.label', shortKey: 'nav.guardrails.short', icon: Shield },
   { id: 'lab', labelKey: 'nav.lab.label', shortKey: 'nav.lab.short', icon: Activity },
+  { id: 'spec', labelKey: 'nav.spec.label', shortKey: 'nav.spec.short', icon: ScrollText },
 ];
 
 export default function App() {
@@ -59,12 +62,17 @@ export default function App() {
 
   const [view, setView] = useState<StudioView>(() => {
     const p = new URLSearchParams(window.location.search).get('view');
-    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab') {
+    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab' || p === 'spec') {
       return p;
     }
     return 'topology';
   });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  // Spec Studio は一度開いたら非表示時もマウントを保ち、未保存の編集を保持する
+  const [specMounted, setSpecMounted] = useState(view === 'spec');
+  useEffect(() => {
+    if (view === 'spec') setSpecMounted(true);
+  }, [view]);
   const [focusWorkflow, setFocusWorkflow] = useState<string | null>(null);
   const [focusContextId, setFocusContextId] = useState<string | null>(null);
 
@@ -133,6 +141,9 @@ export default function App() {
           const parsed = JSON.parse(msg.data);
           if (parsed.type === 'repo_changed') {
             onRepoChangedRef.current();
+          } else if (parsed.type === 'spec_changed') {
+            // Spec Studio へ .meta ファイルの変更を通知する
+            window.dispatchEvent(new CustomEvent('hc:spec-changed', { detail: parsed.payload }));
           } else if (parsed.type === 'graph_changed') {
             void api.getGraph().then(setGraph).catch(() => {});
           } else if (parsed.type === 'trace') {
@@ -590,6 +601,17 @@ export default function App() {
                       }}
                       onOpenPlanInDiff={stagePlan}
                     />
+                  )}
+
+                  {specMounted && (
+                    <div className={view === 'spec' ? 'h-full' : 'hidden'}>
+                      <SpecStudioView
+                        active={view === 'spec'}
+                        repoRoot={graph.repo_root}
+                        onStagePlan={stagePlan}
+                        notify={notify}
+                      />
+                    </div>
                   )}
                 </>
               )}

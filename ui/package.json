@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-json": "^6.0.1",
     "@codemirror/lang-markdown": "^6.3.2",
@@ -16,10 +17,13 @@
     "@codemirror/lang-yaml": "^6.1.2",
     "@codemirror/language": "^6.10.8",
     "@codemirror/legacy-modes": "^6.5.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.5.2",
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.4",
     "@dagrejs/dagre": "^1.1.4",
+    "@lezer/highlight": "^1.2.5",
     "@xyflow/react": "^12.4.4",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",

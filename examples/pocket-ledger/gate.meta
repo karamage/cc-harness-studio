@@ -1,0 +1,128 @@
+// Pocket Ledger — the executable specification.
+// Open this file in CC Harness Studio → Spec to see every proof live:
+//   • the budget alert table is proved complete and conflict-free
+//   • the ledger entry state machine is model-checked over its full state space
+//   • the web → api boundary is enforced against the real imports
+
+type Category = Food | Rent | Fun
+type Percent = Int where self >= 0 and self <= 200
+type Alert = Quiet | Nudge | Warn | Block
+type EntryStatus = Draft | Pending | Posted | Voided
+type Cents = Int where self >= 0 and self <= 10_000
+
+spec pocket-ledger {
+  tier standard
+
+  adr API_OWNS_WRITES "The API is the only writer" {
+    statement "All writes go through the Hono API; the web app only calls /api/*."
+    rationale "A single writer keeps ledger invariants in one place and makes audit trails trustworthy."
+    reject web_direct_db "Letting the web app talk to Postgres would duplicate validation and leak credentials to the browser."
+    reject shared_orm_package "A shared Drizzle package invites the web bundle to import server-only code."
+    governs web, api
+  }
+
+  component api "Hono API" {
+    doc "Validates and persists every ledger write."
+    owns "packages/api/src/**"
+  }
+
+  component web "React web app" {
+    doc "Renders the ledger; talks to the API over HTTP only."
+    owns "packages/web/src/**"
+    forbids api per API_OWNS_WRITES reason "The browser must reach the ledger through /api/* only."
+  }
+
+  req BUDGET-001 "Budget alerts are total and never contradict each other" per API_OWNS_WRITES {
+    decision alert(category: Category, used: Percent) -> Alert {
+      doc "How loudly to warn when a monthly budget is being used up."
+      | category | used      | -> | level |
+      | Rent     | 0..=100   | -> | Quiet |
+      | Rent     | 101..=200 | -> | Warn  |
+      | Food     | 0..=79    | -> | Quiet |
+      | Food     | 80..=100  | -> | Nudge |
+      | Food     | 101..=200 | -> | Warn  |
+      | Fun      | 0..=89    | -> | Quiet |
+      | Fun      | 90..=119  | -> | Nudge |
+      | Fun      | 120..=200 | -> | Block |
+    }
+  }
+
+  req LEDGER-001 "Posted money never changes and voiding needs two approvals" {
+    machine LedgerEntry {
+      doc "Lifecycle of a single ledger entry."
+
+      state {
+        status: EntryStatus,
+        amount: Cents,
+        approvals: Int where self in 0..=2,
+      }
+
+      init {
+        status: Draft,
+        amount: 0,
+        approvals: 0,
+      }
+
+      terminal {
+        status in [Posted, Voided]
+      }
+
+      invariant OnlyRealMoneyIsPosted {
+        status == Posted implies amount > 0
+      }
+
+      invariant VoidNeedsTwoApprovals {
+        status == Voided implies approvals == 2
+      }
+
+      // Every submitted entry is eventually settled one way or the other.
+      property Settles {
+        status == Pending leads_to status in [Posted, Voided]
+      }
+
+      reachable CanVoid {
+        status == Voided
+      }
+
+      action fill(value: Int where self in [1_200, 4_800]) {
+        require status == Draft
+        step {
+          amount = value
+        }
+      }
+
+      action submit() {
+        require status == Draft and amount > 0
+        step {
+          status = Pending
+        }
+      }
+
+      fair action post() {
+        require status == Pending and approvals == 0
+        step {
+          status = Posted
+        }
+      }
+
+      fair action approve_void() {
+        require status == Pending and approvals < 2
+        step {
+          approvals = approvals + 1
+        }
+      }
+
+      fair action void() {
+        require status == Pending and approvals == 2
+        step {
+          status = Voided
+        }
+      }
+    }
+  }
+
+  req DOCS-001 "The repo explains itself" {
+    file "README.md" exists
+    file "docs/architecture.md" exists
+  }
+}

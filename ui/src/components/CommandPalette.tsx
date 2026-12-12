@@ -69,6 +69,7 @@ export function CommandPalette({
       { id: '__v_context', label: t('palette.view.context'), sub: 'View 3', badge: 'View', view: 'context' },
       { id: '__v_guardrails', label: t('palette.view.guardrails'), sub: 'View 4', badge: 'View', view: 'guardrails' },
       { id: '__v_lab', label: t('palette.view.lab'), sub: 'View 5', badge: 'View', view: 'lab' },
+      { id: '__v_spec', label: t('palette.view.spec'), sub: 'View 6 · meta-lang', badge: 'View', view: 'spec' },
     ];
     for (const node of graph.topology_nodes) {
       const view: StudioView =

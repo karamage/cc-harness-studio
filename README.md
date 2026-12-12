@@ -78,6 +78,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   - [4. Guardrails & Hook Pipeline](#4-guardrails--hook-pipeline)
   - [5. Execution Lab & Diagnostics](#5-execution-lab--diagnostics)
   - [6. Multi-File Diff, Snapshots & Hybrid Runtime](#6-multi-file-diff-snapshots--hybrid-runtime)
+  - [7. Spec Studio — a live editor for meta-lang specifications](#7-spec-studio--a-live-editor-for-meta-lang-specifications)
 - [🚀 Installation](#-installation)
 - [📖 Usage](#-usage)
   - [Studio workflow](#studio-workflow)
@@ -159,6 +160,34 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 - **Unified Hunk Diff Drawer**: every mutation — wiring, compiling, form editing, Quick Fix, or AI proposal — stages a multi-file `TransactionPlan` with per-file checkboxes before touching disk.
 - **Automatic Snapshots & 1-Click Rollback**: every apply snapshots the prior state outside your Git tree so you can roll back any generation cleanly.
 - **3 Ways to Run**: native macOS `.app` (~6.7 MB via `tao`/`wry` WKWebView), local Web Studio (`studio`), or headless CI CLI (`check` / `compile` / `run`).
+
+### 7. Spec Studio — a live editor for meta-lang specifications
+Write the *intent* of your system as structured data in [meta-lang](https://github.com/karamage/meta-lang) (`*.meta`) — types, decision tables, state machines, temporal laws, components, ADRs — and watch it get **proved while you type**.
+
+- **Proof on every keystroke**: the real meta-lang compiler runs in-process (~1–5 ms for typical specs). Decision tables are proved exhaustive & disjoint, state machines are model-checked over their full state space, and temporal properties (`always` / `leads_to` / `reachable`) are verified. Errors land inline with the counterexample, e.g. `uncovered input: (category: Travel, used: 0)`.
+- **Decision tables as a spreadsheet**: edit cells in a grid that writes back canonical `meta fmt` source. A missing case becomes a **one-click fix** — the counterexample is widened into the smallest range that closes the gap (`120..=129`, not 10 separate rows). 60 test vectors are synthesized from the proof.
+- **State-space explorer**: the checked state graph rendered with dagre; step through actions, random-walk, and replay the synthesized conformance traces. Changed fields are highlighted per step.
+- **Architecture & ADR view**: `component` boundaries, `forbids … per ADR` edges, rejected alternatives, protected files and waivers in one place.
+- **Quality Gate & agent contracts**: run the static gate against the repo (import boundaries, locks, file rules — command-spawning checks are deliberately skipped), see the exact *edit contract* a coding agent receives for any file, and wire `meta hook claude-guard` / `claude-stop` into `.claude/settings.json` through the usual diff review.
+- **Export**: Markdown, TLA+, SMT-LIB2, agent prompt, GitHub Actions, Graphviz, scaffolds (TS/Python/Rust/Go), Gate IR JSON, and a self-contained interactive HTML explorer.
+- **Editor niceties**: syntax highlighting, snippets for every block, keyword hover docs (EN/JA), folding, outline + breadcrumbs, proof gutter (✓ / ✗ per declaration), external-change detection, starter templates.
+
+Saving goes through the same `TransactionPlan` → Hunk Diff → snapshot pipeline as every other edit; the sandbox allowlist accepts `*.meta` and nothing new besides.
+
+<p align="center">
+  <img src="docs/images/spec-tables.png" alt="Spec Studio: a meta-lang decision table edited as a grid, proved complete and consistent, with 60 synthesized test vectors" width="880">
+  <br>
+  <sub>Spec Studio — the decision table is proved complete &amp; conflict-free on every keystroke, and doubles as a spreadsheet.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/spec-machines.png" alt="Spec Studio: the model-checked state graph of a ledger entry state machine with an interactive stepper" width="880">
+  <br>
+  <sub>The ledger-entry state machine, model-checked over all 13 reachable states — click through transitions or replay synthesized traces.</sub>
+</p>
+
+> [!TIP]
+> Open `examples/pocket-ledger` and go to **Spec**. While writing that sample, the verifier caught a real bug: `approve_void` was not declared `fair`, so "every pending entry eventually settles" could fail forever. One keyword fixed it — that is the kind of mistake Spec Studio surfaces before code exists.
 
 ## 🚀 Installation
 
@@ -252,6 +281,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 | Subagents & Commands | `.claude/agents/**/*.md`, `.claude/commands/**/*.md` |
 | Guardrails & MCP | `.claude/settings.json` (`hooks`, `permissions`), `.harness/hooks/**`, `.mcp.json` |
 | Autonomous Loops | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
+| Specifications (meta-lang) | `**/*.meta` (e.g. `gate.meta`, `specs/**/*.meta`) — `.gitignore`-aware, symlinks skipped |
 
 ### Built-in loop templates
 
@@ -279,6 +309,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 │   ├── Embedded React 19 UI (rust-embed ← ui/dist)
 │   ├── File watcher broadcasts live graph updates over /ws
 │   └── REST API + real-time TraceEvent stream over /ws
+├── hc-spec (meta-lang integration: live analysis, UTF-16 offsets, outline, static gate, exports)
 ├── hc-core (pure Rust domain engine)
 │   ├── Unified Harness Graph IR & .gitignore-aware scanner
 │   ├── Context Stack Simulator & AGENTS/CLAUDE deduplicator
@@ -314,11 +345,13 @@ cc-harness-studio/
 ├── crates/
 │   ├── hc-core/               # Unified Harness IR, scanner, simulator, Soft-to-Hard rules, compiler, lint, sandbox
 │   ├── hc-runtime/            # Hook Testbench, Loop Runner, Read-Only claude -p stream-json runner
+│   ├── hc-spec/               # meta-lang Spec Studio engine (analysis, proof views, gate, exports, templates)
 │   └── hc-studio/             # Hybrid CLI, Axum REST/WS server, file watcher, tao/wry native desktop host
 ├── ui/
 │   ├── public/                # App icon & favicon
 │   └── src/
-│       ├── views/             # TopologyView, LoopsView, ContextWorkbenchView, GuardrailsView, ExecutionLabView
+│       ├── views/             # TopologyView, LoopsView, ContextWorkbenchView, GuardrailsView, ExecutionLabView, SpecStudioView
+│       ├── spec/              # meta-lang CodeMirror language, table model, proof/machine/table/gate/export panels
 │       └── components/        # CodeEditor (CM6), DiffDrawer, NodeInspector, CommandPalette
 ├── examples/pocket-ledger/    # Realistic monorepo sample harness (rules, bundled scripts, hooks, workflows)
 └── scripts/                   # bundle.sh (.app packaging), gen_icon.py (2x supersampled icon generator)
@@ -364,6 +397,7 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for detai
 ## 🙏 Acknowledgments
 
 - [Claude Code](https://claude.com/claude-code) by Anthropic
+- [meta-lang](https://github.com/karamage/meta-lang) — the specification language and verifier behind Spec Studio
 - [React Flow / XYFlow](https://reactflow.dev) and [CodeMirror 6](https://codemirror.net) for world-class graph & code editing
 - [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao), and [Axum](https://github.com/tokio-rs/axum) for the lightweight Rust native desktop & server stack
 - [cc-auto-review](https://github.com/karamage/cc-auto-review) and [opcode](https://github.com/winfunc/opcode) for README structure inspiration

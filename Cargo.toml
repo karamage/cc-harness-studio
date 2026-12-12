@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hc-core", "crates/hc-runtime", "crates/hc-studio"]
+members = ["crates/hc-core", "crates/hc-runtime", "crates/hc-spec", "crates/hc-studio"]
 
 [workspace.package]
 edition = "2024"

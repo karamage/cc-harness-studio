@@ -78,6 +78,7 @@
   - [4. Guardrails & Hook Pipeline（決定論的フック・安全境界）](#4-guardrails--hook-pipeline決定論的フック安全境界)
   - [5. Execution Lab & Diagnostics（診断・ライブ実行ラボ）](#5-execution-lab--diagnostics診断ライブ実行ラボ)
   - [6. 横断 Diff レビュー・スナップショット・3 つの実行形態](#6-横断-diff-レビュースナップショット3-つの実行形態)
+  - [7. Spec Studio（meta-lang 仕様エディタ）](#7-spec-studiometa-lang-仕様エディタ)
 - [🚀 インストール](#-インストール)
 - [📖 使い方](#-使い方)
   - [スタジオでの作業フロー](#スタジオでの作業フロー)
@@ -159,6 +160,34 @@
 - **複数ファイル横断 Hunk Diff ドロワー**: 配線・コンパイル・編集・Quick Fix・AI 提案はすべて事前に統一 Diff で確認でき、ファイル単位の採否チェックボックスで適用対象を選べます。
 - **自動スナップショット＆1 クリック復元**: 適用ごとに変更前の状態を Git ツリー外へ自動保存し、いつでもワンクリックで任意の世代へ戻せます。
 - **3 つの起動形態**: 約 6.7 MB の macOS ネイティブ `.app`（WKWebView）、ローカル Web スタジオ（`studio`）、CI 向けヘッドレス CLI（`check` / `compile` / `run`）。
+
+### 7. Spec Studio（meta-lang 仕様エディタ）
+システムの「意図」を [meta-lang](https://github.com/karamage/meta-lang)（`*.meta`）の構造化データとして書けます。型・決定表・状態機械・時相法則・コンポーネント・ADR を記述すると、**入力するそばから証明されます**。
+
+- **キー入力ごとの形式検証**: 本物の meta-lang コンパイラをプロセス内で実行します（一般的な仕様で 1〜5 ms）。決定表は網羅性と排他性を証明し、状態機械は全状態空間をモデル検査し、`always` / `leads_to` / `reachable` などの時相性質を検証します。エラーは `uncovered input: (category: Travel, used: 0)` のような反例付きでエディタ上に出ます。
+- **決定表をスプレッドシートとして編集**: グリッドで編集すると `meta fmt` と同じ整形でソースへ書き戻します。漏れているケースは **1 クリックで修正**できます。反例の値を、隙間を埋める最小の範囲（10 行ではなく `120..=129`）に広げて追加します。証明から 60 件のテストベクタも合成します。
+- **状態空間エクスプローラ**: 検査済みの状態グラフを dagre で描画します。アクションを 1 ステップずつ実行したり、ランダムウォークしたり、合成された適合トレースを再生したりでき、変化したフィールドを強調表示します。
+- **アーキテクチャと ADR**: `component` 境界、`forbids … per ADR` の依存禁止、却下した代替案、保護ファイル、waiver を 1 画面で確認できます。
+- **Quality Gate とエージェント契約**: リポジトリに対して静的ゲート（import 境界・ロック・ファイル規則）を実行します。コマンドを起動するチェックは安全のため実行しません。任意のファイルについてコーディングエージェントが受け取る編集契約を確認でき、`meta hook claude-guard` / `claude-stop` を `.claude/settings.json` へ Diff レビュー経由で配線できます。
+- **エクスポート**: Markdown、TLA+、SMT-LIB2、エージェント向けプロンプト、GitHub Actions、Graphviz、雛形コード（TS / Python / Rust / Go）、Gate IR JSON、単体で動く対話型 HTML エクスプローラ。
+- **エディタ機能**: シンタックスハイライト、全ブロックのスニペット、キーワードのホバー解説（日英）、折りたたみ、アウトラインとパンくず、宣言ごとの証明ガター（✓ / ✗）、外部変更の検知、スターターテンプレート。
+
+保存も他の編集と同じく `TransactionPlan` → Hunk Diff → スナップショットの流れを通ります。サンドボックスの許可リストに追加したのは `*.meta` だけです。
+
+<p align="center">
+  <img src="docs/images/spec-tables.png" alt="Spec Studio: グリッドで編集する meta-lang の決定表。網羅性と無矛盾性が証明され、60 件のテストベクタが合成されている" width="880">
+  <br>
+  <sub>Spec Studio — 決定表はキー入力ごとに網羅性・無矛盾性が証明され、そのままスプレッドシートとして編集できる</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/spec-machines.png" alt="Spec Studio: 台帳エントリ状態機械のモデル検査済み状態グラフと対話型ステッパー" width="880">
+  <br>
+  <sub>到達可能な 13 状態すべてをモデル検査した台帳エントリの状態機械。遷移をクリックで辿ったり、合成トレースを再生したりできる</sub>
+</p>
+
+> [!TIP]
+> `examples/pocket-ledger` を開いて **Spec** を選んでください。このサンプルを書いている最中に、検証器が実際のバグを見つけました。`approve_void` に `fair` を付け忘れていたため、「保留中のエントリはいずれ確定する」が永遠に成り立たない実行が存在したのです。キーワード 1 つで直りました。Spec Studio は、こうした誤りをコードを書く前に見つけます。
 
 ## 🚀 インストール
 
@@ -250,6 +279,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 | サブエージェント＆コマンド | `.claude/agents/**/*.md`, `.claude/commands/**/*.md` |
 | ガードレール＆MCP | `.claude/settings.json`（`hooks`, `permissions`）, `.harness/hooks/**`, `.mcp.json` |
 | 自律ループ＆台帳 | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
+| 仕様（meta-lang） | `**/*.meta`（`gate.meta`、`specs/**/*.meta` など）。`.gitignore` を尊重し、シンボリックリンクは読まない |
 
 ### 組み込み自律ループテンプレート
 
@@ -277,6 +307,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 │   ├── 埋め込み React 19 UI（rust-embed ← ui/dist）
 │   ├── ファイル監視で外部エディタ・Git 操作の変更を /ws へ即配信
 │   └── REST API ＋ ライブ実行トレースのストリーム配信
+├── hc-spec（meta-lang 統合: ライブ解析・UTF-16 オフセット変換・アウトライン・静的ゲート・エクスポート）
 ├── hc-core（純 Rust コアエンジン）
 │   ├── Unified Harness Graph IR ＆ .gitignore 準拠高速スキャナ
 │   ├── Context Stack Simulator ＆ AGENTS/CLAUDE 重複統合
@@ -312,11 +343,13 @@ cc-harness-studio/
 ├── crates/
 │   ├── hc-core/               # Unified Harness IR・スキャナ・シミュレータ・Soft-to-Hard・コンパイラ・Lint・Sandbox
 │   ├── hc-runtime/            # フックテストベンチ・ループ検証ランナー・読み取り専用 claude -p ストリーム実行器
+│   ├── hc-spec/               # meta-lang Spec Studio エンジン（解析・証明ビュー・ゲート・エクスポート・テンプレート）
 │   └── hc-studio/             # ハイブリッド CLI・Axum REST/WS サーバ・ファイル監視・tao/wry ネイティブウィンドウ
 ├── ui/
 │   ├── public/                # アプリアイコン・ファビコン
 │   └── src/
-│       ├── views/             # TopologyView / LoopsView / ContextWorkbenchView / GuardrailsView / ExecutionLabView
+│       ├── views/             # TopologyView / LoopsView / ContextWorkbenchView / GuardrailsView / ExecutionLabView / SpecStudioView
+│       ├── spec/              # meta-lang の CodeMirror 言語定義・決定表モデル・証明／状態機械／決定表／ゲート／出力パネル
 │       └── components/        # CodeEditor (CM6) / DiffDrawer / NodeInspector / CommandPalette
 ├── examples/pocket-ledger/    # 実践サンプル（階層ルール・同梱スクリプト・PreToolUse フック・自律ループ）
 └── scripts/                   # bundle.sh（.app パッケージング）、gen_icon.py（アイコン生成）
@@ -362,6 +395,7 @@ MIT License です。詳しくは [LICENSE](LICENSE) を見てください。
 ## 🙏 謝辞
 
 - AI 実行基盤である Anthropic の [Claude Code](https://claude.com/claude-code)
+- Spec Studio の仕様言語と検証器である [meta-lang](https://github.com/karamage/meta-lang)
 - グラフキャンバスとエディタを支える [React Flow / XYFlow](https://reactflow.dev) と [CodeMirror 6](https://codemirror.net)
 - 軽量ネイティブアプリと高速バックエンドを支える [wry](https://github.com/tauri-apps/wry)・[tao](https://github.com/tauri-apps/tao)・[Axum](https://github.com/tokio-rs/axum)
 - README の構成の参考にした [cc-auto-review](https://github.com/karamage/cc-auto-review) と [opcode](https://github.com/winfunc/opcode)

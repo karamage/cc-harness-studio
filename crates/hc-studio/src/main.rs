@@ -8,6 +8,7 @@
 
 mod desktop;
 mod server;
+mod spec_api;
 mod state;
 
 use anyhow::{Result, bail};

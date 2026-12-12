@@ -35,17 +35,17 @@ use tower_http::cors::CorsLayer;
 struct UiAssets;
 
 #[derive(Serialize)]
-struct ApiError {
+pub(crate) struct ApiError {
     error: String,
 }
 
-type ApiResult<T> = Result<Json<T>, (StatusCode, Json<ApiError>)>;
+pub(crate) type ApiResult<T> = Result<Json<T>, (StatusCode, Json<ApiError>)>;
 
-fn err_resp(code: StatusCode, msg: impl ToString) -> (StatusCode, Json<ApiError>) {
+pub(crate) fn err_resp(code: StatusCode, msg: impl ToString) -> (StatusCode, Json<ApiError>) {
     (code, Json(ApiError { error: msg.to_string() }))
 }
 
-fn extract_locale(headers: &HeaderMap) -> Locale {
+pub(crate) fn extract_locale(headers: &HeaderMap) -> Locale {
     let raw = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|v| v.to_str().ok());
@@ -77,6 +77,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .route("/api/ai/preflight", get(api_ai_preflight))
         .route("/api/ai/run", post(api_ai_run))
         .route("/api/runs", get(api_list_runs))
+        .merge(crate::spec_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
         .layer(CorsLayer::permissive())

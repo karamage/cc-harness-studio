@@ -12,6 +12,8 @@ export const en: Messages = {
   'nav.guardrails.short': 'Guardrails',
   'nav.lab.label': 'Execution Lab & Diagnostics',
   'nav.lab.short': 'Lab',
+  'nav.spec.label': 'Spec Studio (meta-lang editor)',
+  'nav.spec.short': 'Spec',
 
   // Header & Common
   'header.openRepo': 'Open repository',
@@ -85,6 +87,7 @@ export const en: Messages = {
   'palette.view.context': 'Context & Bundle Workbench (Context & Skills)',
   'palette.view.guardrails': 'Guardrails & Hook Pipeline (Hooks & Permissions)',
   'palette.view.lab': 'Execution Lab & Diagnostics (Diagnostics & Live Runs)',
+  'palette.view.spec': 'Open Spec Studio (meta-lang editor)',
   'palette.field.name': 'Identifier (kebab-case)',
   'palette.field.description': 'Role & Trigger Description',
   'palette.field.descriptionPlaceholder': 'When it triggers and what it accomplishes',

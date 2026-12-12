@@ -6,6 +6,8 @@ version.workspace = true
 [dependencies]
 hc-core = { path = "../hc-core" }
 hc-runtime = { path = "../hc-runtime" }
+hc-spec = { path = "../hc-spec" }
+ignore.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
