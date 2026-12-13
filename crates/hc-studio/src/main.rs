@@ -8,6 +8,7 @@
 
 mod desktop;
 mod server;
+mod prose_api;
 mod spec_api;
 mod state;
 

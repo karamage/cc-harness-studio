@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  FileCheck2,
   AlertOctagon,
   GitBranch,
   Globe,
@@ -31,6 +32,7 @@ import { ContextWorkbenchView } from './views/ContextWorkbenchView';
 import { GuardrailsView } from './views/GuardrailsView';
 import { ExecutionLabView } from './views/ExecutionLabView';
 import { SpecStudioView } from './views/SpecStudioView';
+import { ProseStudioView } from './views/ProseStudioView';
 import { NodeInspector } from './components/NodeInspector';
 import { DiffDrawer } from './components/DiffDrawer';
 import { CommandPalette } from './components/CommandPalette';
@@ -48,6 +50,7 @@ const NAV_ITEMS: Array<{
   { id: 'guardrails', labelKey: 'nav.guardrails.label', shortKey: 'nav.guardrails.short', icon: Shield },
   { id: 'lab', labelKey: 'nav.lab.label', shortKey: 'nav.lab.short', icon: Activity },
   { id: 'spec', labelKey: 'nav.spec.label', shortKey: 'nav.spec.short', icon: ScrollText },
+  { id: 'prose', labelKey: 'nav.prose.label', shortKey: 'nav.prose.short', icon: FileCheck2 },
 ];
 
 export default function App() {
@@ -62,7 +65,7 @@ export default function App() {
 
   const [view, setView] = useState<StudioView>(() => {
     const p = new URLSearchParams(window.location.search).get('view');
-    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab' || p === 'spec') {
+    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab' || p === 'spec' || p === 'prose') {
       return p;
     }
     return 'topology';
@@ -72,6 +75,11 @@ export default function App() {
   const [specMounted, setSpecMounted] = useState(view === 'spec');
   useEffect(() => {
     if (view === 'spec') setSpecMounted(true);
+  }, [view]);
+  // Prose Studio も同様に、一度開いたら未保存の編集を保持する
+  const [proseMounted, setProseMounted] = useState(view === 'prose');
+  useEffect(() => {
+    if (view === 'prose') setProseMounted(true);
   }, [view]);
   const [focusWorkflow, setFocusWorkflow] = useState<string | null>(null);
   const [focusContextId, setFocusContextId] = useState<string | null>(null);
@@ -144,6 +152,9 @@ export default function App() {
           } else if (parsed.type === 'spec_changed') {
             // Spec Studio へ .meta ファイルの変更を通知する
             window.dispatchEvent(new CustomEvent('hc:spec-changed', { detail: parsed.payload }));
+          } else if (parsed.type === 'prose_changed') {
+            // Prose Studio へ Markdown 仕様書の変更を通知する
+            window.dispatchEvent(new CustomEvent('hc:prose-changed', { detail: parsed.payload }));
           } else if (parsed.type === 'graph_changed') {
             void api.getGraph().then(setGraph).catch(() => {});
           } else if (parsed.type === 'trace') {
@@ -607,6 +618,16 @@ export default function App() {
                     <div className={view === 'spec' ? 'h-full' : 'hidden'}>
                       <SpecStudioView
                         active={view === 'spec'}
+                        repoRoot={graph.repo_root}
+                        onStagePlan={stagePlan}
+                        notify={notify}
+                      />
+                    </div>
+                  )}
+                  {proseMounted && (
+                    <div className={view === 'prose' ? 'h-full' : 'hidden'}>
+                      <ProseStudioView
+                        active={view === 'prose'}
                         repoRoot={graph.repo_root}
                         onStagePlan={stagePlan}
                         notify={notify}

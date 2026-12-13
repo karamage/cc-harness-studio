@@ -1,0 +1,18 @@
+[package]
+name = "hc-prose"
+edition.workspace = true
+version.workspace = true
+description = "rubicon による自然言語 Markdown 仕様書の論理構造検査エンジン（診断・構造化 IR・欠落ケース列挙・互換性・シーン生成・静的ゲート）"
+
+[dependencies]
+rubicon = { git = "https://github.com/karamage/rubicon", tag = "v0.1.1" }
+# rubicon が内部で使う meta-lang と同じタグ（生成ゲートの静的実行に使う）
+meta-lang = { git = "https://github.com/karamage/meta-lang", tag = "v0.2.1" }
+hc-core = { path = "../hc-core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ignore.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

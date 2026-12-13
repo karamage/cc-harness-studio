@@ -92,6 +92,43 @@ pub fn is_allowed_path(rel: &str) -> bool {
         return true;
     }
 
+    // 6. 自然言語 Markdown 仕様書（rubicon の規約: spec.md / SPEC.md / *.spec.md / specs/** / *.feature）
+    if is_markdown_spec_path(norm) {
+        return true;
+    }
+
+    false
+}
+
+/// rubicon が仕様書として扱う Markdown / Gherkin ファイルのパス規約か判定する。
+///
+/// - 任意階層の `spec.md` / `SPEC.md`
+/// - `*.spec.md` / `*.feature.md` / `*.feature`
+/// - `specs/` ディレクトリ（`docs/specs/` など任意の深さ）配下の `*.md`
+///
+/// 正規化済み（`./` なし・`/` 区切り）のリポジトリ相対パスを受け取る。
+/// `README.md` は仕様ディレクトリ内でも解説文書であることが多いため除外する。
+pub fn is_markdown_spec_path(norm: &str) -> bool {
+    let path = Path::new(norm);
+    let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let lower = file_name.to_ascii_lowercase();
+    if norm.starts_with(".git/") || lower == "claude.local.md" {
+        return false;
+    }
+    if lower == "spec.md" {
+        return true;
+    }
+    let stem_ok = |suffix: &str| lower.ends_with(suffix) && lower.len() > suffix.len();
+    if stem_ok(".spec.md") || stem_ok(".feature.md") || stem_ok(".feature") {
+        return true;
+    }
+    if (lower.ends_with(".md") || lower.ends_with(".markdown")) && lower != "readme.md" {
+        let parent_has_specs = path
+            .parent()
+            .map(|p| p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("specs")))
+            .unwrap_or(false);
+        return parent_has_specs;
+    }
     false
 }
 
@@ -519,6 +556,27 @@ mod tests {
         assert!(!is_allowed_path("../AGENTS.md"));
         assert!(!is_allowed_path(".git/config"));
         assert!(!is_allowed_path("secrets.json"));
+    }
+
+    #[test]
+    fn markdown_specs_follow_rubicon_conventions() {
+        assert!(is_allowed_path("spec.md"));
+        assert!(is_allowed_path("SPEC.md"));
+        assert!(is_allowed_path("services/billing/spec.md"));
+        assert!(is_allowed_path("specs/checkout.md"));
+        assert!(is_allowed_path("docs/specs/payments/refund.md"));
+        assert!(is_allowed_path("docs/checkout.spec.md"));
+        assert!(is_allowed_path("features/login.feature"));
+        assert!(is_allowed_path("features/login.feature.md"));
+        // 規約外の Markdown・コード・秘密情報は拒否
+        assert!(!is_allowed_path("README.md"));
+        assert!(!is_allowed_path("specs/README.md"));
+        assert!(!is_allowed_path("docs/design.md"));
+        assert!(!is_allowed_path("specs/checker.rs"));
+        assert!(!is_allowed_path(".spec.md"));
+        assert!(!is_allowed_path("specs/secret-plan.md"));
+        assert!(!is_allowed_path("../specs/a.md"));
+        assert!(!is_allowed_path(".git/specs/a.md"));
     }
 
     #[test]

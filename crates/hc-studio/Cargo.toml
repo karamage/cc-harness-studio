@@ -7,6 +7,7 @@ version.workspace = true
 hc-core = { path = "../hc-core" }
 hc-runtime = { path = "../hc-runtime" }
 hc-spec = { path = "../hc-spec" }
+hc-prose = { path = "../hc-prose" }
 ignore.workspace = true
 anyhow.workspace = true
 serde.workspace = true

@@ -18,6 +18,8 @@ pub enum WsEvent {
     RunFinished { run_id: String, status: String },
     /// `.meta` 仕様ファイルがディスク上で変更された（Spec Studio の外部変更検知用）
     SpecChanged { paths: Vec<String> },
+    /// Markdown 仕様書がディスク上で変更された（Prose Studio の外部変更検知用）
+    ProseChanged { paths: Vec<String> },
 }
 
 const MAX_RECENT: usize = 8;
@@ -185,6 +187,23 @@ impl StudioState {
                     .collect();
                 if !specs.is_empty() {
                     let _ = ws_tx.send(WsEvent::SpecChanged { paths: specs });
+                }
+                let prose: Vec<String> = evt
+                    .paths
+                    .iter()
+                    .filter_map(|p| {
+                        p.strip_prefix(&repo_str)
+                            .ok()
+                            .map(|r| r.to_string_lossy().replace('\\', "/"))
+                    })
+                    .filter(|r| {
+                        let lower = r.to_ascii_lowercase();
+                        lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".feature")
+                    })
+                    .filter(|r| !r.starts_with(".git/") && !r.contains("node_modules/"))
+                    .collect();
+                if !prose.is_empty() {
+                    let _ = ws_tx.send(WsEvent::ProseChanged { paths: prose });
                 }
             }
         })?;

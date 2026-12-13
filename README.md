@@ -79,6 +79,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   - [5. Execution Lab & Diagnostics](#5-execution-lab--diagnostics)
   - [6. Multi-File Diff, Snapshots & Hybrid Runtime](#6-multi-file-diff-snapshots--hybrid-runtime)
   - [7. Spec Studio — a live editor for meta-lang specifications](#7-spec-studio--a-live-editor-for-meta-lang-specifications)
+  - [8. Prose Studio — a logic checker for the Markdown specs you already write](#8-prose-studio--a-logic-checker-for-the-markdown-specs-you-already-write)
 - [🚀 Installation](#-installation)
 - [📖 Usage](#-usage)
   - [Studio workflow](#studio-workflow)
@@ -189,6 +190,35 @@ Saving goes through the same `TransactionPlan` → Hunk Diff → snapshot pipeli
 > [!TIP]
 > Open `examples/pocket-ledger` and go to **Spec**. While writing that sample, the verifier caught a real bug: `approve_void` was not declared `fair`, so "every pending entry eventually settles" could fail forever. One keyword fixed it — that is the kind of mistake Spec Studio surfaces before code exists.
 
+### 8. Prose Studio — a logic checker for the Markdown specs you already write
+Most teams will never write a formal spec, but they do write `spec.md`. Prose Studio runs [rubicon](https://github.com/karamage/rubicon) in-process and treats ordinary Markdown (Japanese or English) as a program: requirement IDs, RFC 2119 modals, glossary terms, decision tables, state-transition tables and Gherkin scenarios are lifted into a typed IR, and the tables are **proved** with meta-lang — on every keystroke, with no LLM and no network.
+
+- **57 deterministic rules, inline**: duplicate or dangling requirement IDs, vague words (`appropriately`, `適切に`, `速やかに`), open-ended lists (`etc.`, `など`), placeholders (`TBD`, `未定`), undefined terms, contradictory numeric constraints (`at least 12` vs `at most 8`), requirements with two modals, and more. Each finding carries a code, a "why", and a quick fix where one is safe (insert the policy line, unify a term everywhere, uppercase a modal, silence one line).
+- **Decision tables, enumerated exactly**: the input space is split at every row boundary and evaluated partition by partition, so a gap is reported as a merged interval (`(Team, -)`, `10..=19`) and closed with **one click** — the missing rows are inserted as `TBD` so the spec stays honest until someone decides. Overlapping rows are shown with the exact inputs they fight over, and an evaluator answers "what does the table say for (Pro, 12)?".
+- **State machines, model-checked**: unreachable states, dead ends and nondeterministic events are drawn on the diagram; step through transitions with a simulator.
+- **Coverage you can act on**: every MUST is classified as *proved*, *gate-checked*, *test-traced* or *unchecked*; the coverage ring, a per-line gutter, a traceability matrix and a logic graph (red `?` nodes for dangling references) all point at the same lines.
+- **From prose to Quality Gate**: compile the spec to a meta-lang gate (with a line-by-line source map back to the Markdown), run it statically against the repo (command-spawning checks are skipped), wire `rubicon check` into a Claude Code `Stop` hook, or generate a GitHub Actions workflow.
+- **"Who does this change break?"**: compare the buffer with the saved file, `HEAD`, or any revision; rubicon evaluates every input the old table handled and reports behavior changes, removed enum values and narrowed ranges as breaking.
+- **Exports**: meta-lang, IR JSON, Gherkin (`.feature`, with tag expressions), synthesized boundary + negative scenarios, test vectors, pickles, trace matrix, an agent-ready fix list, SARIF.
+- **Editor niceties**: semantic highlighting of IDs and modals, hover cards for requirements and terms, Mod-click / F12 to jump to a definition, `/` slash commands and block snippets (EN/JA), completion for the next free ID, terms and enum values, outline + breadcrumbs, a problems panel, and external-change detection.
+
+Analysis takes a few milliseconds for a typical spec. Saving uses the same `TransactionPlan` → Hunk Diff → snapshot pipeline; the sandbox allowlist accepts only rubicon's spec conventions (`spec.md`, `*.spec.md`, `*.feature(.md)`, and `.md` files under a `specs/` directory). Markdown files elsewhere that declare `spec:` in their front matter are opened read-only.
+
+<p align="center">
+  <img src="docs/images/prose-health.png" alt="Prose Studio: a Japanese Markdown spec with vague words and ungated MUSTs flagged inline, and a health panel showing 14% formalization coverage" width="880">
+  <br>
+  <sub>Prose Studio — plain Japanese Markdown, linted for logic: vague words, unverified MUSTs and failed proofs, each pointing at its line.</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/prose-models.png" alt="Prose Studio: a Markdown decision table with one missing case and one overlap, an Add rows button and an evaluator" width="880">
+  <br>
+  <sub>The discount table misses <code>(Team, -)</code> and has two rows that disagree on <code>(Pro, 12)</code> — both found by exhaustive evaluation, the gap closed with one click.</sub>
+</p>
+
+> [!TIP]
+> Open any repository, choose **Prose**, and pick the *Broken spec* template. It is a realistic billing spec with twelve logic errors hidden in ordinary prose.
+
 ## 🚀 Installation
 
 ### Download (macOS, Apple Silicon / Intel)
@@ -282,6 +312,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 | Guardrails & MCP | `.claude/settings.json` (`hooks`, `permissions`), `.harness/hooks/**`, `.mcp.json` |
 | Autonomous Loops | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
 | Specifications (meta-lang) | `**/*.meta` (e.g. `gate.meta`, `specs/**/*.meta`) — `.gitignore`-aware, symlinks skipped |
+| Specifications (Markdown) | `spec.md`, `*.spec.md`, `*.feature.md`, `*.feature`, `specs/**/*.md`; other `.md` with `spec:` front matter (read-only) |
 
 ### Built-in loop templates
 
@@ -310,6 +341,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 │   ├── File watcher broadcasts live graph updates over /ws
 │   └── REST API + real-time TraceEvent stream over /ws
 ├── hc-spec (meta-lang integration: live analysis, UTF-16 offsets, outline, static gate, exports)
+├── hc-prose (rubicon integration: Markdown spec analysis, exact decision-table gaps, compat, gate, scenes)
 ├── hc-core (pure Rust domain engine)
 │   ├── Unified Harness Graph IR & .gitignore-aware scanner
 │   ├── Context Stack Simulator & AGENTS/CLAUDE deduplicator
@@ -325,7 +357,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 ## 🔒 Security
 
 1. **Local loopback only**: the studio server binds strictly to `127.0.0.1` (random ephemeral port in desktop mode).
-2. **Scoped Harness Sandbox**: all writes pass through `hc_core::sandbox::is_allowed_path`. Application source code (`src/**`, `packages/*/src/**`), `.git/**`, `.env*`, `CLAUDE.local.md`, private keys (`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`), and symlink escapes outside the repository are unconditionally rejected.
+2. **Scoped Harness Sandbox**: all writes pass through `hc_core::sandbox::is_allowed_path`. Application source code (`src/**`, `packages/*/src/**`), `.git/**`, `.env*`, `CLAUDE.local.md`, private keys (`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`), and symlink escapes outside the repository are unconditionally rejected. Outside the harness files, the only writable paths are specifications: `*.meta` and rubicon-style Markdown specs (`spec.md`, `*.spec.md`, `*.feature(.md)`, `specs/**/*.md`). No code file is ever writable.
 3. **Pre-write syntax & schema validation**: `.json` files are parsed and schema-checked (`.claude/settings.json` merges only `hooks` and `permissions`, preserving unknown keys); `.sh` scripts are validated with `sh -n` before any byte is written.
 4. **Strict Read-Only AI isolation**: when invoking `claude -p`, `hc-runtime` runs in an empty temporary working directory with `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` and `LOCKDOWN_SETTINGS` denying `.env*`, `.ssh`, `.aws`, keys, and `CLAUDE.local.md`. `Write`, `Edit`, and `Bash` are never granted.
 5. **No telemetry**: zero analytics or background network calls. Everything stays on your machine (and only talks to Anthropic via your local `claude` CLI when you explicitly start an AI lab run).
@@ -346,12 +378,14 @@ cc-harness-studio/
 │   ├── hc-core/               # Unified Harness IR, scanner, simulator, Soft-to-Hard rules, compiler, lint, sandbox
 │   ├── hc-runtime/            # Hook Testbench, Loop Runner, Read-Only claude -p stream-json runner
 │   ├── hc-spec/               # meta-lang Spec Studio engine (analysis, proof views, gate, exports, templates)
+│   ├── hc-prose/              # rubicon Prose Studio engine (Markdown analysis, table/machine insight, compat, gate, scenes)
 │   └── hc-studio/             # Hybrid CLI, Axum REST/WS server, file watcher, tao/wry native desktop host
 ├── ui/
 │   ├── public/                # App icon & favicon
 │   └── src/
-│       ├── views/             # TopologyView, LoopsView, ContextWorkbenchView, GuardrailsView, ExecutionLabView, SpecStudioView
+│       ├── views/             # TopologyView, LoopsView, ContextWorkbenchView, GuardrailsView, ExecutionLabView, SpecStudioView, ProseStudioView
 │       ├── spec/              # meta-lang CodeMirror language, table model, proof/machine/table/gate/export panels
+│       ├── prose/             # Markdown spec language extensions, quick fixes, health/requirements/models/gate/compat panels
 │       └── components/        # CodeEditor (CM6), DiffDrawer, NodeInspector, CommandPalette
 ├── examples/pocket-ledger/    # Realistic monorepo sample harness (rules, bundled scripts, hooks, workflows)
 └── scripts/                   # bundle.sh (.app packaging), gen_icon.py (2x supersampled icon generator)
@@ -398,6 +432,7 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for detai
 
 - [Claude Code](https://claude.com/claude-code) by Anthropic
 - [meta-lang](https://github.com/karamage/meta-lang) — the specification language and verifier behind Spec Studio
+- [rubicon](https://github.com/karamage/rubicon) — the Markdown specification linter behind Prose Studio
 - [React Flow / XYFlow](https://reactflow.dev) and [CodeMirror 6](https://codemirror.net) for world-class graph & code editing
 - [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao), and [Axum](https://github.com/tokio-rs/axum) for the lightweight Rust native desktop & server stack
 - [cc-auto-review](https://github.com/karamage/cc-auto-review) and [opcode](https://github.com/winfunc/opcode) for README structure inspiration

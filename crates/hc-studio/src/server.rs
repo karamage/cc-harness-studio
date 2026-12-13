@@ -78,6 +78,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .route("/api/ai/run", post(api_ai_run))
         .route("/api/runs", get(api_list_runs))
         .merge(crate::spec_api::routes())
+        .merge(crate::prose_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
         .layer(CorsLayer::permissive())

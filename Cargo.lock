@@ -479,6 +479,7 @@ dependencies = [
  "dirs 5.0.1",
  "futures-util",
  "hc-core",
+ "hc-prose",
  "hc-runtime",
  "hc-spec",
  "ignore",
@@ -1537,6 +1538,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hc-prose"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "hc-core",
+ "ignore",
+ "meta-lang 0.2.1",
+ "rubicon",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hc-runtime"
 version = "0.2.0"
 dependencies = [
@@ -1556,7 +1571,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "ignore",
- "meta-lang",
+ "meta-lang 0.1.2",
  "serde",
  "serde_json",
  "tempfile",
@@ -2165,6 +2180,23 @@ dependencies = [
 name = "meta-lang"
 version = "0.1.2"
 source = "git+https://github.com/karamage/meta-lang?tag=v0.1.2#1821165e4d44b1e787c20dbb7231e1b377deed18"
+dependencies = [
+ "anstyle",
+ "clap",
+ "globset",
+ "ignore",
+ "libc",
+ "rayon",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "meta-lang"
+version = "0.2.1"
+source = "git+https://github.com/karamage/meta-lang?tag=v0.2.1#b3a782285bd409e2b09af4aba34172300ca72623"
 dependencies = [
  "anstyle",
  "clap",
@@ -2832,6 +2864,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3078,6 +3121,22 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "rubicon"
+version = "0.1.1"
+source = "git+https://github.com/karamage/rubicon?tag=v0.1.1#14938e8db294dd1f2e8efa139c9afea3d474e9e6"
+dependencies = [
+ "clap",
+ "meta-lang 0.2.1",
+ "pulldown-cmark",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "unicode-normalization",
+ "unicode-width",
 ]
 
 [[package]]
@@ -3704,6 +3763,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3992,10 +4057,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-segmentation"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unsafe-libyaml"

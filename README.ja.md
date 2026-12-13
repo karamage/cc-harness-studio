@@ -79,6 +79,7 @@
   - [5. Execution Lab & Diagnostics（診断・ライブ実行ラボ）](#5-execution-lab--diagnostics診断ライブ実行ラボ)
   - [6. 横断 Diff レビュー・スナップショット・3 つの実行形態](#6-横断-diff-レビュースナップショット3-つの実行形態)
   - [7. Spec Studio（meta-lang 仕様エディタ）](#7-spec-studiometa-lang-仕様エディタ)
+  - [8. Prose Studio（Markdown 仕様書の論理検査）](#8-prose-studiomarkdown-仕様書の論理検査)
 - [🚀 インストール](#-インストール)
 - [📖 使い方](#-使い方)
   - [スタジオでの作業フロー](#スタジオでの作業フロー)
@@ -189,6 +190,35 @@
 > [!TIP]
 > `examples/pocket-ledger` を開いて **Spec** を選んでください。このサンプルを書いている最中に、検証器が実際のバグを見つけました。`approve_void` に `fair` を付け忘れていたため、「保留中のエントリはいずれ確定する」が永遠に成り立たない実行が存在したのです。キーワード 1 つで直りました。Spec Studio は、こうした誤りをコードを書く前に見つけます。
 
+### 8. Prose Studio（Markdown 仕様書の論理検査）
+形式仕様を書くチームは多くありませんが、`spec.md` ならどのチームでも書いています。Prose Studio は [rubicon](https://github.com/karamage/rubicon) をプロセス内で動かし、普段どおりの Markdown（日本語・英語）をプログラムとして検査します。要件 ID・RFC 2119 の助動詞・用語集・判定表・状態遷移表・Gherkin シナリオを型付きの IR に持ち上げ、表は meta-lang で**証明**します。入力のたびに走り、LLM もネットワークも使いません。
+
+- **57 の決定論的ルールをエディタ上に表示**: 要件 ID の重複・未定義参照、曖昧な語（`適切に`・`速やかに`）、閉じていない列挙（`など`）、未決のプレースホルダ（`未定`・`TBD`）、用語集にない語、矛盾する数値制約（「12文字以上」と「8文字以下」）、1 文に助動詞が 2 つある要件などを検出します。各検出にはコードと理由が付き、安全に直せるものには Quick Fix があります（評価順の行を挿入、表記ゆれを一括統一、助動詞を大文字化、この行だけ無視）。
+- **判定表を厳密に全数評価**: 行の境界で入力空間を分割して区間ごとに評価するので、抜けは `(チーム, -)` や `10..=19` のようにまとめた区間で報告されます。**1 クリック**で不足行を `未定` として挿入でき、誰かが決めるまで仕様書は正直なままです。重なる行は食い違う入力そのものを示し、評価器で「(プロ, 12) なら表は何と言うか」を確かめられます。
+- **状態機械のモデル検査**: 到達不能な状態・行き止まり・非決定的なイベントを状態図に描き、シミュレータで遷移をたどれます。
+- **行動につながるカバレッジ**: すべての MUST を「証明済み」「ゲートで検査」「テストで追跡」「検査なし」に分類します。カバレッジリング、行ごとのガター、トレース行列、論理グラフ（未定義参照は赤い `?` ノード）が同じ行を指します。
+- **散文から Quality Gate へ**: 仕様書を meta-lang のゲートにコンパイルし（Markdown への行対応マップ付き）、リポジトリに対して静的に実行します（外部コマンドを起動するチェックは除外）。`rubicon check` を Claude Code の `Stop` フックに配線したり、GitHub Actions のワークフローを生成したりできます。
+- **「この変更は誰かを壊すか？」**: 編集中の内容を保存済みファイル・`HEAD`・任意のリビジョンと比べます。rubicon が旧版の表が扱っていた全入力を評価し、出力の変化・列挙子の削除・入力範囲の縮小を破壊的変更として報告します。
+- **出力**: meta-lang、IR JSON、Gherkin（`.feature`、タグ式で絞り込み可）、境界値と異常系を合成したシナリオ、テストベクタ、pickles、トレース行列、エージェント向け修正リスト、SARIF。
+- **エディタの機能**: ID と助動詞の意味ハイライト、要件と用語のホバーカード、Mod+クリック / F12 で定義へ移動、`/` スラッシュコマンドとブロックスニペット（日英）、空き ID・用語・列挙値の補完、アウトラインとパンくず、問題パネル、外部変更の検知。
+
+一般的な仕様書なら解析は数ミリ秒です。保存はほかの編集と同じく `TransactionPlan` → Hunk Diff → スナップショットの流れを通ります。サンドボックスの書き込み許可に加わるのは rubicon の規約に沿ったパス（`spec.md`・`*.spec.md`・`*.feature(.md)`・`specs/` 配下の `.md`）だけです。それ以外の場所にあり front matter で `spec:` を宣言した Markdown は読み取り専用で開きます。
+
+<p align="center">
+  <img src="docs/images/prose-health.png" alt="Prose Studio: 曖昧な語と検査のない MUST がエディタ上で指摘され、診断パネルが形式化カバレッジ 14% を示している日本語の Markdown 仕様書" width="880">
+  <br>
+  <sub>Prose Studio — 普通の日本語 Markdown を論理で検査する。曖昧な語・未検証の MUST・失敗した証明が、それぞれの行を指す</sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/prose-models.png" alt="Prose Studio: 抜けが 1 区間・重なりが 1 区間ある Markdown の判定表と「行を追加」ボタン、評価器" width="880">
+  <br>
+  <sub>割引率の表には <code>(チーム, -)</code> の抜けと、<code>(プロ, 12)</code> で食い違う 2 行がある。どちらも全数評価で見つかり、抜けは 1 クリックで埋まる</sub>
+</p>
+
+> [!TIP]
+> 任意のリポジトリを開いて **Prose** を選び、「壊れた仕様（日本語デモ）」テンプレートを開いてください。普通の文章に 12 個の論理エラーが紛れ込んだ、課金仕様書の例です。
+
 ## 🚀 インストール
 
 ### ダウンロード（macOS / Apple Silicon・Intel）
@@ -280,6 +310,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 | ガードレール＆MCP | `.claude/settings.json`（`hooks`, `permissions`）, `.harness/hooks/**`, `.mcp.json` |
 | 自律ループ＆台帳 | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
 | 仕様（meta-lang） | `**/*.meta`（`gate.meta`、`specs/**/*.meta` など）。`.gitignore` を尊重し、シンボリックリンクは読まない |
+| 仕様（Markdown） | `spec.md`、`*.spec.md`、`*.feature.md`、`*.feature`、`specs/**/*.md`。front matter に `spec:` を持つその他の `.md` は読み取り専用 |
 
 ### 組み込み自律ループテンプレート
 
@@ -308,6 +339,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 │   ├── ファイル監視で外部エディタ・Git 操作の変更を /ws へ即配信
 │   └── REST API ＋ ライブ実行トレースのストリーム配信
 ├── hc-spec（meta-lang 統合: ライブ解析・UTF-16 オフセット変換・アウトライン・静的ゲート・エクスポート）
+├── hc-prose（rubicon 統合: Markdown 仕様書の解析・判定表の抜けの厳密列挙・互換性・ゲート・出力）
 ├── hc-core（純 Rust コアエンジン）
 │   ├── Unified Harness Graph IR ＆ .gitignore 準拠高速スキャナ
 │   ├── Context Stack Simulator ＆ AGENTS/CLAUDE 重複統合
@@ -323,7 +355,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 ## 🔒 セキュリティ
 
 1. **ローカルループバック限定**: サーバは `127.0.0.1` にのみバインドします（デスクトップモードでは起動ごとに空きポートを自動割当）。
-2. **Scoped Harness Sandbox**: すべての書き込みは `hc_core::sandbox::is_allowed_path` を経由し、アプリ本体コード（`src/**` 等）、`.git/**`、`.env*`、`CLAUDE.local.md`、秘密鍵（`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`）、およびシンボリックリンクによるリポジトリ外脱出を完全に遮断します。
+2. **Scoped Harness Sandbox**: すべての書き込みは `hc_core::sandbox::is_allowed_path` を経由し、アプリ本体コード（`src/**` 等）、`.git/**`、`.env*`、`CLAUDE.local.md`、秘密鍵（`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`）、およびシンボリックリンクによるリポジトリ外脱出を完全に遮断します。ハーネス関連ファイル以外で書き込めるのは仕様書（`*.meta` と rubicon 規約の Markdown 仕様書 `spec.md` / `*.spec.md` / `*.feature(.md)` / `specs/**/*.md`）だけで、コードのファイルには書き込みません。
 3. **書き込み前バリデーション**: `.json` は構文・スキーマ検証（`.claude/settings.json` は `hooks` と `permissions` のみ構造化マージして未知キーを保持）、`.sh` は `sh -n` 構文検査を通過したもののみ書き込みます。
 4. **AI サブプロセスの厳格な読み取り専用隔離**: `claude -p` は空の一時ディレクトリ上で `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` と `LOCKDOWN_SETTINGS`（`.env*`, `.ssh`, `.aws`, 鍵ファイル, `CLAUDE.local.md` 遮断）を付けて実行し、`Write` / `Edit` / `Bash` は一切許可しません。
 5. **テレメトリなし**: 利用状況の送信やバックグラウンド通信は一切行いません（AI 実行ボタンを押したときのみ、手元の `claude` CLI 経由で通信します）。
@@ -344,12 +376,14 @@ cc-harness-studio/
 │   ├── hc-core/               # Unified Harness IR・スキャナ・シミュレータ・Soft-to-Hard・コンパイラ・Lint・Sandbox
 │   ├── hc-runtime/            # フックテストベンチ・ループ検証ランナー・読み取り専用 claude -p ストリーム実行器
 │   ├── hc-spec/               # meta-lang Spec Studio エンジン（解析・証明ビュー・ゲート・エクスポート・テンプレート）
+│   ├── hc-prose/              # rubicon Prose Studio エンジン（Markdown 解析・判定表／状態機械の分析・互換性・ゲート・出力）
 │   └── hc-studio/             # ハイブリッド CLI・Axum REST/WS サーバ・ファイル監視・tao/wry ネイティブウィンドウ
 ├── ui/
 │   ├── public/                # アプリアイコン・ファビコン
 │   └── src/
-│       ├── views/             # TopologyView / LoopsView / ContextWorkbenchView / GuardrailsView / ExecutionLabView / SpecStudioView
+│       ├── views/             # TopologyView / LoopsView / ContextWorkbenchView / GuardrailsView / ExecutionLabView / SpecStudioView / ProseStudioView
 │       ├── spec/              # meta-lang の CodeMirror 言語定義・決定表モデル・証明／状態機械／決定表／ゲート／出力パネル
+│       ├── prose/             # Markdown 仕様書向け CodeMirror 拡張・Quick Fix・診断／要件／モデル／ゲート／互換性パネル
 │       └── components/        # CodeEditor (CM6) / DiffDrawer / NodeInspector / CommandPalette
 ├── examples/pocket-ledger/    # 実践サンプル（階層ルール・同梱スクリプト・PreToolUse フック・自律ループ）
 └── scripts/                   # bundle.sh（.app パッケージング）、gen_icon.py（アイコン生成）
@@ -396,6 +430,7 @@ MIT License です。詳しくは [LICENSE](LICENSE) を見てください。
 
 - AI 実行基盤である Anthropic の [Claude Code](https://claude.com/claude-code)
 - Spec Studio の仕様言語と検証器である [meta-lang](https://github.com/karamage/meta-lang)
+- Prose Studio の Markdown 仕様書リンターである [rubicon](https://github.com/karamage/rubicon)
 - グラフキャンバスとエディタを支える [React Flow / XYFlow](https://reactflow.dev) と [CodeMirror 6](https://codemirror.net)
 - 軽量ネイティブアプリと高速バックエンドを支える [wry](https://github.com/tauri-apps/wry)・[tao](https://github.com/tauri-apps/tao)・[Axum](https://github.com/tokio-rs/axum)
 - README の構成の参考にした [cc-auto-review](https://github.com/karamage/cc-auto-review) と [opcode](https://github.com/winfunc/opcode)
