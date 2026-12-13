@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "cc-harness-studio"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1520,7 +1520,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hc-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1539,7 +1539,7 @@ dependencies = [
 
 [[package]]
 name = "hc-prose"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "hc-core",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "hc-runtime"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1567,7 +1567,7 @@ dependencies = [
 
 [[package]]
 name = "hc-spec"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "ignore",
