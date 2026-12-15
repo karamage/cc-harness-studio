@@ -6,7 +6,8 @@ version.workspace = true
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
-serde_json = { workspace = true, features = ["raw_value"] }
+# 単体 CLI と Studio の差分を同じキー順で出力する。
+serde_json = { workspace = true, features = ["raw_value", "preserve_order"] }
 toml = "0.8"
 url = "2"
 serde_yaml.workspace = true
