@@ -220,7 +220,7 @@ cargo run --locked -p hc-mcp -- examples/mcp-drift
 cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
 ```
 
-For CI, install the CLI with `cargo install --locked --path crates/hc-mcp`. Run `hc-mcp --check --json` in the target project. It exits with code `2` for missing, conflicting or unverified entries. This feature is available from source on `main` and is not included in the v0.2.1 downloads.
+For CI, install the CLI with `cargo install --locked --path crates/hc-mcp`. Run `hc-mcp --check --json` in the target project. It exits with code `2` for missing, conflicting or unverified entries. It is included in the v0.3.0 downloads and later.
 
 [Try the demo](https://karamage.github.io/cc-harness-studio/#mcp) · [CLI guide and safeguards](examples/mcp-drift/README.md) · [Design notes (Japanese)](docs/mcp-design.ja.md)
 

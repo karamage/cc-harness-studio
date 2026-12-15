@@ -220,7 +220,7 @@ cargo run --locked -p hc-mcp -- examples/mcp-drift
 cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
 ```
 
-CI では `cargo install --locked --path crates/hc-mcp` で CLI をインストールし、対象プロジェクトで `hc-mcp --check --json` を実行します。不足・競合・要確認がある場合は終了コード `2` を返します。この機能は `main` のソース版で利用できます。配布中の v0.2.1 には含まれません。
+CI では `cargo install --locked --path crates/hc-mcp` で CLI をインストールし、対象プロジェクトで `hc-mcp --check --json` を実行します。不足・競合・要確認がある場合は終了コード `2` を返します。この機能は v0.3.0 以降の配布版に含まれます。
 
 [ブラウザで試す](https://karamage.github.io/cc-harness-studio/ja/#mcp) · [CLI の使い方と注意点（英語）](examples/mcp-drift/README.md) · [設計判断と CC Switch の調査結果](docs/mcp-design.ja.md)
 
