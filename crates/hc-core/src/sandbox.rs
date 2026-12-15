@@ -284,6 +284,47 @@ pub fn apply_transaction(
     plan: &TransactionPlan,
     selected_paths: Option<&[String]>,
 ) -> Result<SnapshotMeta> {
+    if plan.id.starts_with("mcp-") {
+        bail!("MCP sync requires the original selection");
+    }
+    apply_scoped(repo_root, plan, selected_paths, false)
+}
+
+/// MCP 専用の追加先。汎用のファイル編集 API には公開しない。
+fn is_mcp_path(rel: &str) -> bool {
+    crate::mcp::Client::ALL.iter().any(|client| client.path() == rel)
+}
+
+pub(crate) fn check_mcp_path(root: &Path, rel: &str) -> Result<()> {
+    if !is_mcp_path(rel) {
+        bail!("Invalid MCP path");
+    }
+    let mut path = root.to_path_buf();
+    for part in Path::new(rel).components() {
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) => {
+                if meta.is_symlink() {
+                    bail!("{rel}: symlink");
+                }
+                #[cfg(unix)]
+                if meta.is_file() && std::os::unix::fs::MetadataExt::nlink(&meta) > 1 {
+                    bail!("{rel}: hard link");
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_scoped(
+    repo_root: &Path,
+    plan: &TransactionPlan,
+    selected_paths: Option<&[String]>,
+    mcp_only: bool,
+) -> Result<SnapshotMeta> {
     let canonical_root = repo_root
         .canonicalize()
         .with_context(|| format!("リポジトリルートが見つかりません: {}", repo_root.display()))?;
@@ -303,7 +344,14 @@ pub fn apply_transaction(
 
     // 事前全件検証（1件でも違反があれば一切書き込まない）
     for change in &active_changes {
-        if !is_allowed_path(&change.rel_path) {
+        if mcp_only || change.rel_path == ".mcp.json" {
+            check_mcp_path(&canonical_root, &change.rel_path)?;
+            let path = canonical_root.join(&change.rel_path);
+            if path.try_exists()? != change.old_content.is_some()
+                || (path.exists() && Some(fs::read_to_string(&path)?) != change.old_content) {
+                bail!("MCP configuration changed");
+            }
+        } else if !is_allowed_path(&change.rel_path) {
             bail!("安全境界エラー: '{}' は書き込み禁止です", change.rel_path);
         }
         ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
@@ -320,6 +368,11 @@ pub fn apply_transaction(
     );
     let snap_dir = snapshot_root_dir(&canonical_root).join(&snapshot_id);
     fs::create_dir_all(snap_dir.join("files"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&snap_dir, fs::Permissions::from_mode(0o700))?;
+    }
 
     #[derive(serde::Serialize, serde::Deserialize)]
     struct SnapshotRecord {
@@ -365,26 +418,57 @@ pub fn apply_transaction(
         serde_json::to_string_pretty(&record)?,
     )?;
 
-    // 実ファイルへの書き込み実行
-    for change in &active_changes {
-        let target = canonical_root.join(&change.rel_path);
-        match change.operation {
-            FileOperation::Delete => {
-                if target.exists() {
-                    fs::remove_file(&target)?;
+    // MCP は全ファイルを同一ディレクトリに準備してから、ファイル単位で置き換える。
+    if mcp_only {
+        let mut staged = Vec::new();
+        for change in &active_changes {
+            let target = canonical_root.join(&change.rel_path);
+            let parent = target.parent().unwrap();
+            fs::create_dir_all(parent)?;
+            let tmp = tempfile::NamedTempFile::new_in(parent)?;
+            fs::write(tmp.path(), &change.new_content)?;
+            if change.old_content.is_some() {
+                let perms = fs::metadata(&target)?.permissions();
+                if perms.readonly() {
+                    bail!("{}: read-only", change.rel_path);
                 }
+                fs::set_permissions(tmp.path(), perms)?;
             }
-            FileOperation::Create | FileOperation::Update => {
-                if let Some(parent) = target.parent() {
-                    fs::create_dir_all(parent)?;
+            staged.push((tmp, target, change));
+        }
+        for (tmp, target, change) in staged {
+            check_mcp_path(&canonical_root, &change.rel_path)?;
+            if let Some(old) = &change.old_content {
+                if &fs::read_to_string(&target)? != old {
+                    bail!("MCP configuration changed");
                 }
-                fs::write(&target, &change.new_content)?;
-                #[cfg(unix)]
-                if change.executable || should_be_executable(&change.rel_path) {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mut perms = fs::metadata(&target)?.permissions();
-                    perms.set_mode(perms.mode() | 0o111);
-                    fs::set_permissions(&target, perms)?;
+                tmp.persist(target)?;
+            } else {
+                tmp.persist_noclobber(target)?;
+            }
+        }
+    } else {
+        // 通常の変更を適用
+        for change in &active_changes {
+            let target = canonical_root.join(&change.rel_path);
+            match change.operation {
+                FileOperation::Delete => {
+                    if target.exists() {
+                        fs::remove_file(&target)?;
+                    }
+                }
+                FileOperation::Create | FileOperation::Update => {
+                    if let Some(parent) = target.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&target, &change.new_content)?;
+                    #[cfg(unix)]
+                    if change.executable || should_be_executable(&change.rel_path) {
+                        use std::os::unix::fs::PermissionsExt;
+                        let mut perms = fs::metadata(&target)?.permissions();
+                        perms.set_mode(perms.mode() | 0o111);
+                        fs::set_permissions(&target, perms)?;
+                    }
                 }
             }
         }
@@ -440,6 +524,9 @@ pub fn list_snapshots(repo_root: &Path) -> Result<Vec<SnapshotMeta>> {
 /// 指定スナップショットの状態へ 1 クリック復元する。
 pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<String>> {
     let canonical_root = repo_root.canonicalize()?;
+    if snapshot_id.is_empty() || !snapshot_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Invalid snapshot ID");
+    }
     let snap_dir = snapshot_root_dir(&canonical_root).join(snapshot_id);
     let meta_path = snap_dir.join("meta.json");
     if !meta_path.is_file() {
@@ -457,7 +544,9 @@ pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<Stri
             .as_str()
             .ok_or_else(|| anyhow!("rel_path が欠損しています"))?;
         let existed = entry["existed"].as_bool().unwrap_or(false);
-        if !is_allowed_path(rel) {
+        if is_mcp_path(rel) {
+            check_mcp_path(&canonical_root, rel)?;
+        } else if !is_allowed_path(rel) {
             bail!("安全境界エラー: 復元対象 '{rel}' は許可されていません");
         }
         ensure_no_symlink_escape(&canonical_root, rel)?;

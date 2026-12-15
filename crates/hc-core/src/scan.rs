@@ -172,7 +172,7 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
 
         // .mcp.json
         if rel == ".mcp.json" {
-            if let Ok(raw) = fs::read_to_string(&full) {
+            if let Ok(Some(raw)) = crate::mcp::read_file(&canonical, crate::mcp::Client::Claude) {
                 mcps.extend(parse_mcp_json(rel, &raw));
             }
             continue;
@@ -816,6 +816,7 @@ fn parse_mcp_json(rel_path: &str, raw: &str) -> Vec<McpServer> {
         return out;
     };
     for (name, cfg) in servers {
+        let portable = crate::mcp::portable_claude_entry(name, cfg);
         let (transport, command_or_url) = if let Some(url) = cfg.get("url").and_then(|v| v.as_str()) {
             ("http/sse".to_string(), url.to_string())
         } else {
@@ -848,8 +849,8 @@ fn parse_mcp_json(rel_path: &str, raw: &str) -> Vec<McpServer> {
             name: name.clone(),
             source_path: rel_path.to_string(),
             transport,
-            command_or_url,
-            args,
+            command_or_url: if portable { command_or_url } else { "[…]".into() },
+            args: if portable { args } else { vec![] },
             env_keys,
             estimated_token_overhead: 450,
         });

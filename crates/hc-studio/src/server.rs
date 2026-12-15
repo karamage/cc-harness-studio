@@ -12,6 +12,7 @@ use hc_core::compiler::{CompileOptions, compile_loop_graph};
 use hc_core::i18n::{Locale, tr_loc, with_locale};
 use hc_core::ir::{LoopGraph, TransactionPlan};
 use hc_core::lint::generate_quick_fix;
+use hc_core::mcp::{self, Client, Selection};
 use hc_core::rules::compile_soft_rule_to_guardrail;
 use hc_core::sandbox::{apply_transaction, build_single_file_plan, list_snapshots, rollback_snapshot};
 use hc_core::scan::scan_repository;
@@ -28,7 +29,6 @@ use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tower_http::cors::CorsLayer;
 
 #[derive(Embed)]
 #[folder = "../../ui/dist"]
@@ -55,6 +55,8 @@ pub(crate) fn extract_locale(headers: &HeaderMap) -> Locale {
 pub fn build_router(state: Arc<StudioState>) -> Router {
     Router::new()
         .route("/api/graph", get(api_get_graph))
+        .route("/api/mcp/inspect", post(api_mcp_inspect))
+        .route("/api/mcp/preview", post(api_mcp_preview))
         .route("/api/projects", get(api_get_projects))
         .route("/api/projects/open", post(api_open_project))
         .route("/api/simulate/context", post(api_simulate_context))
@@ -81,8 +83,50 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::prose_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
-        .layer(CorsLayer::permissive())
+        .layer(axum::middleware::from_fn(local_requests))
         .with_state(state)
+}
+
+// 開発時の Vite プロキシを含め、ローカルの同一オリジンだけを受け付ける。
+async fn local_requests(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let headers = req.headers();
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+    let local = host.parse::<axum::http::uri::Authority>()
+        .is_ok_and(|a| matches!(a.host(), "localhost" | "127.0.0.1" | "[::1]"));
+    let foreign = headers.get(header::ORIGIN)
+        .is_some_and(|origin| origin.as_bytes() != format!("http://{host}").as_bytes());
+    if !local || foreign {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(req).await
+}
+
+async fn api_mcp_inspect(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+    Json(clients): Json<Vec<Client>>,
+) -> ApiResult<mcp::Report> {
+    let locale = extract_locale(&headers);
+    let repo = st.repo_root.read().await.clone();
+    tokio::task::spawn_blocking(move || with_locale(locale, || mcp::inspect(&repo, &clients)))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+async fn api_mcp_preview(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+    Json(selection): Json<Selection>,
+) -> ApiResult<TransactionPlan> {
+    let locale = extract_locale(&headers);
+    let repo = st.repo_root.read().await.clone();
+    tokio::task::spawn_blocking(move || with_locale(locale, || mcp::preview(&repo, &selection)))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
 async fn api_get_graph(
@@ -473,6 +517,7 @@ async fn api_quickfix(
 
 #[derive(Deserialize)]
 struct ApplyTransactionReq {
+    mcp: Option<Selection>,
     plan: TransactionPlan,
     selected_paths: Option<Vec<String>>,
 }
@@ -492,7 +537,11 @@ async fn api_apply_transaction(
     let repo = st.repo_root.read().await.clone();
     let (snapshot, graph) = tokio::task::spawn_blocking(move || {
         with_locale(locale, || {
-            let snap = apply_transaction(&repo, &req.plan, req.selected_paths.as_deref())?;
+            let paths = req.selected_paths.as_deref();
+            let snap = match req.mcp {
+                Some(selection) => mcp::apply(&repo, &selection, &req.plan.id, paths)?,
+                None => apply_transaction(&repo, &req.plan, paths)?,
+            };
             let g = scan_repository(&repo)?;
             Ok::<_, anyhow::Error>((snap, g))
         })

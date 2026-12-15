@@ -7,6 +7,7 @@ import {
   Globe,
   Layers,
   Network,
+  PlugZap,
   ScrollText,
   RefreshCw,
   Search,
@@ -26,6 +27,7 @@ import type {
   TraceEvent,
   TransactionPlan,
 } from './types';
+import { McpView } from './views/McpView';
 import { TopologyView } from './views/TopologyView';
 import { LoopsView } from './views/LoopsView';
 import { ContextWorkbenchView } from './views/ContextWorkbenchView';
@@ -47,6 +49,7 @@ const NAV_ITEMS: Array<{
   { id: 'topology', labelKey: 'nav.topology.label', shortKey: 'nav.topology.short', icon: Network },
   { id: 'loops', labelKey: 'nav.loops.label', shortKey: 'nav.loops.short', icon: Workflow },
   { id: 'context', labelKey: 'nav.context.label', shortKey: 'nav.context.short', icon: Layers },
+  { id: 'mcp', labelKey: 'nav.mcp.label', shortKey: 'nav.mcp.short', icon: PlugZap },
   { id: 'guardrails', labelKey: 'nav.guardrails.label', shortKey: 'nav.guardrails.short', icon: Shield },
   { id: 'lab', labelKey: 'nav.lab.label', shortKey: 'nav.lab.short', icon: Activity },
   { id: 'spec', labelKey: 'nav.spec.label', shortKey: 'nav.spec.short', icon: ScrollText },
@@ -65,7 +68,7 @@ export default function App() {
 
   const [view, setView] = useState<StudioView>(() => {
     const p = new URLSearchParams(window.location.search).get('view');
-    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab' || p === 'spec' || p === 'prose') {
+    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab' || p === 'spec' || p === 'prose' || p === 'mcp') {
       return p;
     }
     return 'topology';
@@ -399,8 +402,8 @@ export default function App() {
 
       {/* 2. メイン空間: 左スリムアクティビティレール ＋ 中央キャンバス/ワークベンチ ＋ 右インスペクタ */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* 左端アクティビティレール（5スタジオモード） */}
-        <aside className="w-16 border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
+        {/* 左端アクティビティレール */}
+        <aside className="w-16 overflow-y-auto border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -436,6 +439,9 @@ export default function App() {
                 </div>
               ) : (
                 <>
+                  {view === 'mcp' && (
+                    <McpView key={graph.repo_root} graph={graph} onPreview={stagePlan} />
+                  )}
                   {view === 'topology' && (
                     <TopologyView
                       graph={graph}

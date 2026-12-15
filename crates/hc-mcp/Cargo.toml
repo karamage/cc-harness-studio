@@ -1,0 +1,15 @@
+[package]
+name = "hc-mcp"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+description = "Compare and align project MCP servers for Claude Code, Codex and Gemini CLI"
+
+[dependencies]
+hc-core = { path = "../hc-core" }
+clap.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

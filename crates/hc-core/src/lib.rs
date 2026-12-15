@@ -10,6 +10,7 @@ pub mod frontmatter;
 pub mod i18n;
 pub mod ir;
 pub mod lint;
+pub mod mcp;
 pub mod rules;
 pub mod sandbox;
 pub mod scan;

@@ -1,4 +1,4 @@
-export type StudioView = 'topology' | 'loops' | 'context' | 'guardrails' | 'lab' | 'spec' | 'prose';
+export type StudioView = 'topology' | 'loops' | 'context' | 'guardrails' | 'lab' | 'spec' | 'prose' | 'mcp';
 
 export type DiagnosticSeverity = 'blocker' | 'warning' | 'optimization';
 
@@ -333,7 +333,27 @@ export interface PlannedFileChange {
   validation_warnings: string[];
 }
 
+export type McpClient = 'claude' | 'codex' | 'gemini';
+export interface McpRow {
+  name: string;
+  present: McpClient[];
+  status: 'aligned' | 'missing' | 'conflict' | 'review';
+  transport: 'stdio' | 'http' | null;
+  issue: 'private' | 'invalid' | 'custom' | 'name' | 'command' | 'arguments' | 'endpoint' | 'transport' | null;
+}
+export interface McpReport {
+  revision: string;
+  clients: McpClient[];
+  rows: McpRow[];
+}
+export interface McpSelection {
+  revision: string;
+  clients: McpClient[];
+  additions: { client: McpClient; name: string }[];
+}
+
 export interface TransactionPlan {
+  mcp?: McpSelection;
   id: string;
   title: string;
   description: string;

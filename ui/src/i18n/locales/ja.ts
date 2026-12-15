@@ -14,6 +14,8 @@ export const ja = {
   'nav.spec.short': 'Spec',
   'nav.prose.label': 'Prose Studio（Markdown 仕様書の論理検査 · rubicon）',
   'nav.prose.short': 'Prose',
+  'nav.mcp.label': 'MCP Sync',
+  'nav.mcp.short': 'MCP',
 
   // ヘッダー・共通
   'header.openRepo': 'リポジトリを開く',

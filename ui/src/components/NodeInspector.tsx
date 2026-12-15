@@ -216,6 +216,10 @@ export function NodeInspector({
             <div className="font-mono text-[11px] p-2 rounded bg-[#090d15] border border-[#1f293e] text-cyan-300 break-all">
               {mcp.command_or_url} {mcp.args.join(' ')}
             </div>
+            <button onClick={() => onJumpToView('mcp')}
+              className="w-full py-1.5 rounded-md bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 flex items-center justify-center gap-1">
+              <ExternalLink className="size-3" />{t('nav.mcp.label')}
+            </button>
             {mcp.env_keys.length > 0 && (
               <div className="text-[10.5px] text-slate-400">
                 {t('inspector.mcpEnvKeys', { keys: mcp.env_keys.join(', ') })}

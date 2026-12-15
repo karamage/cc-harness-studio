@@ -1,0 +1,5 @@
+{
+  "search": "--- a/.mcp.json\n+++ b/.mcp.json\n@@ -1,0 +1,10 @@\n+{\n+  \"mcpServers\": {\n+    \"search\": {\n+      \"command\": \"example-search\",\n+      \"args\": [\n+        \"./docs\"\n+      ]\n+    }\n+  }\n+}\n",
+  "api-docs": "--- a/.codex/config.toml\n+++ b/.codex/config.toml\n@@ -1,0 +1,2 @@\n+[mcp_servers.api-docs]\n+url = \"https://docs.example.com/mcp\"\n",
+  "tickets": "--- a/.gemini/settings.json\n+++ b/.gemini/settings.json\n@@ -1,0 +1,7 @@\n+{\n+  \"mcpServers\": {\n+    \"tickets\": {\n+      \"httpUrl\": \"https://tickets.example.com/mcp\"\n+    }\n+  }\n+}\n"
+}

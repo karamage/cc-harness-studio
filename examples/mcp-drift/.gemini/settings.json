@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "api-docs": { "httpUrl": "https://docs.example.com/mcp" },
+    "design": { "httpUrl": "https://design.example.com/mcp" },
+    "issues": { "httpUrl": "https://issues.example.com/mcp" },
+    "search": { "command": "example-search", "args": ["./docs"] }
+  }
+}

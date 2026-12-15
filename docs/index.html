@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CC Harness Studio — Sharpen Your Harness Design.</title>
-<meta name="description" content="Sharpen Your Harness Design. Tired of hand-editing scattered AGENTS.md, skills, and fragile hooks? CC Harness Studio parses your repository into a Unified Harness Graph IR so you can wire agents, simulate context budgets, compile autonomous loops, and test deterministic guardrails with zero lock-in.">
+<meta name="description" content="Compare MCP servers across Claude Code, Codex and Gemini CLI. Visualize AGENTS.md, test hooks and check your context budget locally.">
 <meta name="theme-color" content="#070a12">
 <link rel="canonical" href="https://karamage.github.io/cc-harness-studio/">
 <link rel="alternate" hreflang="en" href="https://karamage.github.io/cc-harness-studio/">
 <link rel="alternate" hreflang="ja" href="https://karamage.github.io/cc-harness-studio/ja/">
 <link rel="alternate" hreflang="x-default" href="https://karamage.github.io/cc-harness-studio/">
 <meta property="og:title" content="CC Harness Studio — Sharpen Your Harness Design.">
-<meta property="og:description" content="Design, wire, simulate, and verify autonomous AI harnesses. Visual topology wiring, bounded autonomous loop compiler, context stack token simulator, and deterministic hook testbench — 100% Git-native.">
+<meta property="og:description" content="Compare MCP servers across Claude Code, Codex and Gemini CLI. Visualize AGENTS.md, test hooks and check your context budget locally.">
 <meta property="og:image" content="https://karamage.github.io/cc-harness-studio/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -24,17 +24,18 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..600&family=Newsreader:opsz,wght@6..72,200..500&family=Schibsted+Grotesk:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
-<script src="site.js?v=1" defer></script>
+<link rel="stylesheet" href="style.css?v=5">
+<script src="site.js?v=2" defer></script>
 <script src="stars.js?v=2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
-  <a class="logo" href="./"><img src="icon.png" alt="" width="30" height="30"><span>CC Harness Studio</span></a>
+  <a class="logo" aria-label="CC Harness Studio" href="./"><img src="icon.png" alt="" width="30" height="30"><span>CC Harness Studio</span></a>
   <nav aria-label="Main">
-    <a class="opt" href="#studio">5 Views</a>
+    <a class="opt" href="#studio">Studio</a>
+    <a class="opt" href="#mcp">MCP</a>
     <a class="opt" href="#flow">How it works</a>
     <a class="opt" href="#playground">Simulator</a>
     <a class="opt" href="#boundary">Security</a>
@@ -85,6 +86,7 @@
           <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio/releases/download/v0.2.1/CC-Harness-Studio-0.2.1-macos-arm64.dmg" download>Download for macOS<small>v0.2.1 · Apple Silicon · ~7 MB .dmg</small></a>
           <a class="btn btn-ghost" href="#playground">Try Simulator in Browser<small>No install required</small></a>
         </div>
+        <p class="meta"><a href="#mcp">Try MCP Sync in your browser</a> · Available from source on main</p>
         <p class="meta">Intel Mac? <a href="https://github.com/karamage/cc-harness-studio/releases/download/v0.2.1/CC-Harness-Studio-0.2.1-macos-x86_64.dmg" download>Download the Intel (x86_64) .dmg</a> · ~8 MB</p>
         <p class="meta">Free and open source (MIT). Works 100% locally with Claude Code, AGENTS.md, and SKILL.md.</p>
       </div>
@@ -92,7 +94,7 @@
   </section>
 
   <!-- 5-View Interactive Studio Theatre -->
-  <section class="sec theatre-sec" id="studio" aria-label="Five Studio Workspaces">
+  <section class="sec theatre-sec" id="studio" aria-label="Studio workspaces">
     <figure class="theatre">
       <div class="screen">
         <img class="screen-glow" data-screen-glow src="images/topology.png" alt="" aria-hidden="true">
@@ -105,6 +107,7 @@
           <button type="button" aria-pressed="false" data-view-tab data-src="images/context.png" data-caption="3. Context &amp; Bundle Workbench — simulate exact Token Budget Waterfalls, consolidate AGENTS.md/CLAUDE.md, and edit SKILL.md + scripts/ together." data-alt="Context Stack Simulator">3. Context</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — edit 6 Claude Code lifecycle stages, dry-run hooks against simulated JSON payloads, and compile Soft Rules into shell hooks." data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker/Warning/Optimization findings with 1-click Quick Fix diffs and read-only isolated claude -p stream tracing." data-alt="Execution Lab and Diagnostics">5. Lab</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/mcp.png" data-caption="6. MCP Sync — compare Claude Code, Codex and Gemini CLI project files and preview missing definitions." data-alt="MCP Sync">6. MCP Sync</button>
         </div>
         <figcaption data-screen-caption>1. System Topology Canvas — inspect all 5 harness gears, drag to wire @imports / Skills / MCPs, and spot broken references at a glance.</figcaption>
       </div>
@@ -201,7 +204,35 @@
     </div>
   </section>
 
-  <!-- Interactive Browser Simulator Playground -->
+  <section class="sec" id="mcp" data-demo="mcp-demo.json">
+    <header class="sec-head">
+      <h2>Which MCP server is missing?</h2>
+      <p class="intro">Choose a missing entry in the sample project to see the exact preview from the Rust CLI. This demo only reads sample data.</p>
+    </header>
+    <div class="pg-grid">
+      <div class="pg-card">
+        <div>
+          <span class="pg-label">examples/mcp-drift</span>
+          <div class="presets" role="group" aria-label="Target client">
+            <button type="button" data-server="api-docs" data-client="codex" aria-pressed="true">api-docs → Codex</button>
+            <button type="button" data-server="search" data-client="claude" aria-pressed="false">search → Claude Code</button>
+            <button type="button" data-server="tickets" data-client="gemini" aria-pressed="false">tickets → Gemini CLI</button>
+          </div>
+        </div>
+        <p>Two other servers need a human decision. The arguments for <code>metrics</code> disagree, and <code>warehouse</code> uses an environment variable. Both stay untouched.</p>
+        <div>
+          <span class="pg-label">Reproduce from the main branch</span>
+          <pre data-mcp-command></pre>
+        </div>
+        <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.md#mcp-sync">Install the CLI or build Studio →</a>
+      </div>
+      <div class="pg-card">
+        <span class="pg-label">Preview · additions only</span>
+        <pre aria-live="polite" data-mcp-diff>Loading sample…</pre>
+      </div>
+    </div>
+  </section>
+
   <section class="sec playground" id="playground">
     <header class="sec-head">
       <h2>Try the Context &amp; Guardrail Simulator.</h2>
@@ -249,7 +280,7 @@
   <!-- Security Boundary -->
   <section class="sec" id="boundary">
     <header class="sec-head">
-      <h2>A studio that can never touch your application code or secrets.</h2>
+      <h2>Which files can Studio change?</h2>
       <p class="intro">Every write goes through the Rust Scoped Harness Sandbox, and optional AI tasks run inside strict read-only isolation.</p>
     </header>
     <div class="bound">
@@ -259,6 +290,7 @@
           <li class="y"><span class="s">+</span><span class="v">write</span><span class="d"><code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code>, <code>.claude/rules/**</code></span></li>
           <li class="y"><span class="s">+</span><span class="v">write</span><span class="d"><code>SKILL.md</code> + bundled <code>scripts/</code>, <code>references/</code>, <code>examples/</code></span></li>
           <li class="y"><span class="s">+</span><span class="v">write</span><span class="d"><code>.claude/{agents,commands}/**</code>, <code>.harness/**</code>, <code>.mcp.json</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">MCP</span><span class="d"><code>.codex/config.toml</code> · <code>.gemini/settings.json</code> (MCP additions and snapshot restore only)</span></li>
           <li class="y"><span class="s">+</span><span class="v">merge</span><span class="d"><code>.claude/settings.json</code> (only <code>hooks</code> &amp; <code>permissions</code>, keeping unknown keys)</span></li>
         </ul>
       </div>

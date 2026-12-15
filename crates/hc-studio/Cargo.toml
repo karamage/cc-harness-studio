@@ -4,6 +4,7 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+hc-mcp = { path = "../hc-mcp" }
 hc-core = { path = "../hc-core" }
 hc-runtime = { path = "../hc-runtime" }
 hc-spec = { path = "../hc-spec" }
@@ -14,7 +15,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 axum.workspace = true
-tower-http.workspace = true
 notify.workspace = true
 rust-embed.workspace = true
 mime_guess.workspace = true

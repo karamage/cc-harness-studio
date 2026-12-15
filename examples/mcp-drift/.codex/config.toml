@@ -1,0 +1,17 @@
+# Example project settings
+[mcp_servers.design]
+url = "https://design.example.com/mcp"
+
+[mcp_servers.issues]
+url = "https://issues.example.com/mcp"
+
+[mcp_servers.metrics]
+command = "example-metrics"
+args = ["--local"]
+
+[mcp_servers.search]
+command = "example-search"
+args = ["./docs"]
+
+[mcp_servers.tickets]
+url = "https://tickets.example.com/mcp"

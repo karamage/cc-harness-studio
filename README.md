@@ -3,23 +3,14 @@
 
   <h1>CC Harness Studio</h1>
 
-  <h3>Sharpen Your Harness Design.</h3>
+  <h3>See what your coding agents load. Review what changes.</h3>
+  <p>Trace instructions and skills, test Claude Code hooks, and compare MCP servers across Claude Code, Codex and Gemini CLI. Review changes locally and keep the files in Git.</p>
 
   <p>
-    <strong>Tired of hand-editing scattered <code>AGENTS.md</code>, skills, and fragile hooks?</strong>
-  </p>
-  <p>
-    I built an integrated design, wiring, simulation, and verification studio for autonomous AI harnesses.
-  </p>
-  <p>
-    It parses your repository's Markdown, JSON, and scripts into a single <strong>Unified Harness Graph IR</strong> so you can visually wire agents, simulate context token budgets, compile autonomous loops, and test deterministic guardrails — with zero lock-in.
-  </p>
-
-  <p>
-    <a href="#-features"><img src="https://img.shields.io/badge/Features-✨-blue?style=for-the-badge" alt="Features"></a>
-    <a href="#-installation"><img src="https://img.shields.io/badge/Install-🚀-green?style=for-the-badge" alt="Install"></a>
-    <a href="#-usage"><img src="https://img.shields.io/badge/Usage-📖-purple?style=for-the-badge" alt="Usage"></a>
-    <a href="#-development"><img src="https://img.shields.io/badge/Develop-🛠-orange?style=for-the-badge" alt="Develop"></a>
+    <a href="https://karamage.github.io/cc-harness-studio/#mcp"><strong>Try the MCP demo</strong></a> ·
+    <a href="#mcp-sync">Run the CLI</a> ·
+    <a href="https://github.com/karamage/cc-harness-studio/releases/latest">Download for macOS</a> ·
+    <a href="README.ja.md">日本語</a>
   </p>
   <p>
     <a href="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml"><img src="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -31,25 +22,43 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   </p>
 
-  <p><a href="https://karamage.github.io/cc-harness-studio/"><strong>Website</strong></a> · <a href="https://karamage.github.io/cc-harness-studio/#playground"><strong>Try Simulator in Browser</strong></a> · <a href="README.ja.md">日本語の README はこちら</a> · <a href="PLAN.md">Architecture Plan (JA)</a></p>
+  <p><a href="https://karamage.github.io/cc-harness-studio/#playground">Try the context simulator</a> · <a href="PLAN.md">Architecture plan (Japanese)</a></p>
 
   <p>⭐ <strong>If it helps you build more reliable AI harnesses, a star helps other engineers find it.</strong><br>
   Follow <a href="https://x.com/kara_mage">@kara_mage</a> on X for early access to our products.</p>
 </div>
 
-<p align="center">
-  <a href="https://karamage.github.io/cc-harness-studio/">
-    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. Visual topology, bounded loops, context budgets & deterministic hooks." width="960">
-  </a>
-</p>
+## MCP Sync
 
-> [!TIP]
-> CC Harness Studio stores no proprietary database and no Claude credentials. Every design compiles cleanly back to standard Git-native files (`AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.mcp.json`, `.harness/**`). Static diagnostics, context simulation, hook testbench, and workflow compilation work 100% locally offline — `claude` CLI is only needed when you run optional AI audit/co-design tasks.
+**Why does Claude Code have access to the docs server while Codex does not?** Open **MCP** to see which definitions are missing, which disagree and which need review. Select a destination, inspect the proposed additions, then apply with a snapshot. No account, API key or running MCP server is required.
+
+[![MCP Sync · Claude Code, Codex, Gemini CLI](docs/images/mcp.png)](https://karamage.github.io/cc-harness-studio/#mcp)
+
+Try the [sample project](examples/mcp-drift) with stable Rust. The last command previews the missing Codex entry. The sample stays unchanged.
+
+```sh
+git clone https://github.com/karamage/cc-harness-studio.git
+cd cc-harness-studio
+cargo run --locked -p hc-mcp -- examples/mcp-drift
+cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
+```
+
+For CI, install just the CLI with `cargo install --locked --path crates/hc-mcp`. Run the following in your project. Exit code `2` flags missing, conflicting or unverified entries. Omit `--clients` to include Gemini CLI.
+
+```sh
+hc-mcp --clients claude,codex --check --json
+```
+
+For the local web UI on macOS, build from this checkout with `(cd ui && npm ci && npm run build)`, then run `cargo run --locked -p cc-harness-studio -- studio examples/mcp-drift --open` and choose **MCP**. MCP Sync is on **main** and isn't included in the v0.2.1 downloads.
+
+[Supported formats, CLI flags and safeguards](examples/mcp-drift/README.md) · [Design notes and CC Switch research (Japanese)](docs/mcp-design.ja.md)
 
 > [!NOTE]
 > This is an independent project, not affiliated with, endorsed by, or sponsored by Anthropic. Claude is a trademark of Anthropic, PBC.
 
 ## 🌟 Overview
+
+![CC Harness Studio](docs/images/eyecatch.png)
 
 Building an autonomous AI coding system is not about writing one big Markdown file. It is about meshing five gears together — **Context Hierarchy**, **Capability Bundles (Skills + Scripts + MCP)**, **Role-Isolated Subagents**, **Bounded Autonomous Loops**, and **Deterministic Guardrails (Hooks & Permissions)** — so the agent finishes the task without drifting or breaking invariants.
 
@@ -69,6 +78,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 
 ## 📋 Table of Contents
 
+- [MCP Sync](#mcp-sync)
 - [🌟 Overview](#-overview)
 - [🆚 How it differs](#-how-it-differs)
 - [✨ Features](#-features)
@@ -310,6 +320,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 | Skill Bundles | `**/SKILL.md` + bundled `scripts/**`, `references/**`, `examples/**` |
 | Subagents & Commands | `.claude/agents/**/*.md`, `.claude/commands/**/*.md` |
 | Guardrails & MCP | `.claude/settings.json` (`hooks`, `permissions`), `.harness/hooks/**`, `.mcp.json` |
+| MCP Sync | `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json` |
 | Autonomous Loops | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
 | Specifications (meta-lang) | `**/*.meta` (e.g. `gate.meta`, `specs/**/*.meta`) — `.gitignore`-aware, symlinks skipped |
 | Specifications (Markdown) | `spec.md`, `*.spec.md`, `*.feature.md`, `*.feature`, `specs/**/*.md`; other `.md` with `spec:` front matter (read-only) |
@@ -357,7 +368,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 ## 🔒 Security
 
 1. **Local loopback only**: the studio server binds strictly to `127.0.0.1` (random ephemeral port in desktop mode).
-2. **Scoped Harness Sandbox**: all writes pass through `hc_core::sandbox::is_allowed_path`. Application source code (`src/**`, `packages/*/src/**`), `.git/**`, `.env*`, `CLAUDE.local.md`, private keys (`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`), and symlink escapes outside the repository are unconditionally rejected. Outside the harness files, the only writable paths are specifications: `*.meta` and rubicon-style Markdown specs (`spec.md`, `*.spec.md`, `*.feature(.md)`, `specs/**/*.md`). No code file is ever writable.
+2. **Scoped Harness Sandbox**: general edits use `hc_core::sandbox::is_allowed_path`. MCP Sync also permits reviewed additions to project `.codex/config.toml` and `.gemini/settings.json` and restoration from local snapshots. Snapshots contain the complete previous files, so keep them private. Application source code (`src/**`, `packages/*/src/**`), `.git/**`, `.env*`, `CLAUDE.local.md`, private keys (`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`), and symlink escapes outside the repository are unconditionally rejected. Outside the harness files, the only writable paths are specifications: `*.meta` and rubicon-style Markdown specs (`spec.md`, `*.spec.md`, `*.feature(.md)`, `specs/**/*.md`). No code file is ever writable.
 3. **Pre-write syntax & schema validation**: `.json` files are parsed and schema-checked (`.claude/settings.json` merges only `hooks` and `permissions`, preserving unknown keys); `.sh` scripts are validated with `sh -n` before any byte is written.
 4. **Strict Read-Only AI isolation**: when invoking `claude -p`, `hc-runtime` runs in an empty temporary working directory with `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` and `LOCKDOWN_SETTINGS` denying `.env*`, `.ssh`, `.aws`, keys, and `CLAUDE.local.md`. `Write`, `Edit`, and `Bash` are never granted.
 5. **No telemetry**: zero analytics or background network calls. Everything stays on your machine (and only talks to Anthropic via your local `claude` CLI when you explicitly start an AI lab run).
@@ -375,6 +386,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 ```
 cc-harness-studio/
 ├── crates/
+│   ├── hc-mcp/                # MCP Sync CLI
 │   ├── hc-core/               # Unified Harness IR, scanner, simulator, Soft-to-Hard rules, compiler, lint, sandbox
 │   ├── hc-runtime/            # Hook Testbench, Loop Runner, Read-Only claude -p stream-json runner
 │   ├── hc-spec/               # meta-lang Spec Studio engine (analysis, proof views, gate, exports, templates)

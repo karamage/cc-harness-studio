@@ -483,13 +483,16 @@ paths:
         }
         "mcp" => {
             let mcp_path = ".mcp.json";
-            let existing = fs::read_to_string(repo_root.join(mcp_path)).ok();
-            let mut root = existing
-                .as_deref()
-                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-                .unwrap_or_else(|| serde_json::json!({ "mcpServers": {} }));
+            let existing = crate::mcp::claude_config(repo_root)?;
+            let mut root = match existing {
+                Some(text) => serde_json::from_str::<serde_json::Value>(&text)?,
+                None => serde_json::json!({}),
+            };
             if root.get("mcpServers").is_none() {
                 root["mcpServers"] = serde_json::json!({});
+            }
+            if root["mcpServers"].get(&slug).is_some() {
+                bail!("{}", tr("同名の MCP サーバーが既に存在します", "An MCP server with this name already exists"));
             }
             let cmd = req
                 .command

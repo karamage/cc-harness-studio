@@ -141,7 +141,7 @@ export const api = {
   applyTransaction: (plan: TransactionPlan, selected_paths?: string[]) =>
     request<{ snapshot: SnapshotMeta; graph: HarnessGraph }>('/api/transactions/apply', {
       method: 'POST',
-      body: JSON.stringify({ plan, selected_paths }),
+      body: JSON.stringify({ plan, selected_paths, mcp: plan.mcp }),
     }),
 
   getSnapshots: () => request<SnapshotMeta[]>('/api/snapshots'),

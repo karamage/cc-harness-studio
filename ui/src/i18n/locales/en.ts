@@ -16,6 +16,8 @@ export const en: Messages = {
   'nav.spec.short': 'Spec',
   'nav.prose.label': 'Prose Studio (Markdown spec logic checker · rubicon)',
   'nav.prose.short': 'Prose',
+  'nav.mcp.label': 'MCP Sync',
+  'nav.mcp.short': 'MCP',
 
   // Header & Common
   'header.openRepo': 'Open repository',

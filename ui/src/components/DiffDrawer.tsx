@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Check,
@@ -49,6 +49,11 @@ export function DiffDrawer({
   const { t } = useI18n();
   const [deselected, setDeselected] = useState<Record<string, boolean>>({});
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
+
+  useEffect(() => {
+    setDeselected({});
+    setSelectedFileIdx(0);
+  }, [pendingPlan]);
 
   const selectedPaths = useMemo(() => {
     if (!pendingPlan) return [];

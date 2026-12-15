@@ -3,23 +3,14 @@
 
   <h1>CC Harness Studio</h1>
 
-  <h3>Sharpen Your Harness Design.</h3>
+  <h3>コーディングエージェントが何を読み込むか、変更前に確認。</h3>
+  <p>指示ファイルとスキルの依存関係をたどり、Claude Code のフックをテスト。Claude Code・Codex・Gemini CLI の MCP 設定を比較し、必要な変更だけを Git で管理できます。</p>
 
   <p>
-    <strong>散らばった <code>AGENTS.md</code> やスキル、壊れやすいフックの手書きに疲れていませんか？</strong>
-  </p>
-  <p>
-    AIを自律的に動かすための統合ハーネス設計・配線・シミュレーション・検証スタジオを作りました。
-  </p>
-  <p>
-    リポジトリ内の Markdown・JSON・スクリプト群を単一の <strong>Unified Harness Graph IR</strong> として読み解き、全体配線・コンテキスト予算シミュレーション・自律ループのコンパイル・決定論的フックのテスト実行を 1 画面で完結させます。
-  </p>
-
-  <p>
-    <a href="#-機能"><img src="https://img.shields.io/badge/Features-✨-blue?style=for-the-badge" alt="機能"></a>
-    <a href="#-インストール"><img src="https://img.shields.io/badge/Install-🚀-green?style=for-the-badge" alt="インストール"></a>
-    <a href="#-使い方"><img src="https://img.shields.io/badge/Usage-📖-purple?style=for-the-badge" alt="使い方"></a>
-    <a href="#-開発"><img src="https://img.shields.io/badge/Develop-🛠-orange?style=for-the-badge" alt="開発"></a>
+    <a href="https://karamage.github.io/cc-harness-studio/ja/#mcp"><strong>MCP デモを試す</strong></a> ·
+    <a href="#mcp-sync">CLI を使う</a> ·
+    <a href="https://github.com/karamage/cc-harness-studio/releases/latest">macOS 版をダウンロード</a> ·
+    <a href="README.md">English</a>
   </p>
   <p>
     <a href="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml"><img src="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -31,25 +22,43 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   </p>
 
-  <p><a href="https://karamage.github.io/cc-harness-studio/ja/"><strong>公式サイト</strong></a> · <a href="https://karamage.github.io/cc-harness-studio/ja/#playground"><strong>ブラウザでシミュレータを試す</strong></a> · <a href="README.md">English README</a> · <a href="PLAN.md">ゼロベース設計仕様書</a></p>
+  <p><a href="https://karamage.github.io/cc-harness-studio/ja/#playground">コンテキストシミュレータ</a> · <a href="PLAN.md">設計仕様書</a></p>
 
   <p>⭐ <strong>自律AIハーネス構築の手間が減ったら、スターを付けてもらえると他の開発者にも届きやすくなります。</strong><br>
   プロダクトのアーリーアクセスは X の <a href="https://x.com/kara_mage">@kara_mage</a> で案内しています。</p>
 </div>
 
-<p align="center">
-  <a href="https://karamage.github.io/cc-harness-studio/ja/">
-    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. 全体配線・自律ループ・コンテキスト予算・決定論的フックを1画面で設計。" width="960">
-  </a>
-</p>
+## MCP Sync
 
-> [!TIP]
-> CC Harness Studio は専用データベースや Claude の認証情報を保存しません。すべての設計結果は標準の Git 管理ファイル（`AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.mcp.json`, `.harness/**`）へクリーンに書き戻されます。静的診断・コンテキストシミュレーション・フックテストベンチ・ワークフローコンパイルは 100% ローカルで完結し、`claude` CLI は AI 監査／共同設計ラボを実行するときだけ使います。
+**Claude Code で使えるドキュメント検索が、Codex には見当たらない。** そんなときは **MCP** を開くと、設定の不足、定義の食い違い、手動での確認が必要な項目を一覧で確認できます。追加先を選び、差分を確認してからスナップショット付きで適用します。アカウントや API キーは不要で、MCP サーバーも起動しません。
+
+[![MCP Sync · Claude Code, Codex, Gemini CLI](docs/images/mcp.png)](https://karamage.github.io/cc-harness-studio/ja/#mcp)
+
+Rust 安定版があれば、[サンプル](examples/mcp-drift)で試せます。最後のコマンドは Codex に不足している定義だけを表示します。サンプルの設定は変更しません。
+
+```sh
+git clone https://github.com/karamage/cc-harness-studio.git
+cd cc-harness-studio
+cargo run --locked -p hc-mcp -- examples/mcp-drift
+cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
+```
+
+CI では `cargo install --locked --path crates/hc-mcp` で CLI だけをインストールし、検査対象のリポジトリで次を実行します。不足・競合・要確認がある場合は終了コード `2` を返します。`--clients` を省くと Gemini CLI も比較します。
+
+```sh
+hc-mcp --clients claude,codex --check --json
+```
+
+macOS で画面を試すには、同じディレクトリで `(cd ui && npm ci && npm run build)` の後に `cargo run --locked -p cc-harness-studio -- studio examples/mcp-drift --open` を実行し、左の **MCP** を選びます。MCP Sync は **main のソース版**で利用できます。配布中の v0.2.1 には含まれません。
+
+[対応形式・CLI オプション・注意点（英語）](examples/mcp-drift/README.md) · [設計判断と CC Switch の調査結果](docs/mcp-design.ja.md)
 
 > [!NOTE]
 > このプロジェクトは個人開発者による独立したプロジェクトで、Anthropic とは関係がなく、Anthropic の承認や支援も受けていません。Claude は Anthropic, PBC の商標です。
 
 ## 🌟 概要
+
+![CC Harness Studio](docs/images/eyecatch.png)
 
 自律的に動く AI 開発システムを構築するとは、長大な 1 枚の Markdown を書くことではありません。**「文脈（Context Hierarchy）」「能力バンドル（Skill + Script + MCP）」「役割分離されたサブエージェント（Subagents）」「反復上限と終了条件を持つ自律ループ（Loop Graphs）」「決定論的ガードレール（Hooks & Permissions）」**という 5 つの歯車を噛み合わせ、暴走せずゴールまで自走する制御系（Harness）を組むことです。
 
@@ -69,6 +78,7 @@
 
 ## 📋 目次
 
+- [MCP Sync](#mcp-sync)
 - [🌟 概要](#-概要)
 - [🆚 ほかの方法との違い](#-ほかの方法との違い)
 - [✨ 機能](#-機能)
@@ -308,6 +318,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 | スキルバンドル | `**/SKILL.md` ＋ 同梱 `scripts/**`, `references/**`, `examples/**` |
 | サブエージェント＆コマンド | `.claude/agents/**/*.md`, `.claude/commands/**/*.md` |
 | ガードレール＆MCP | `.claude/settings.json`（`hooks`, `permissions`）, `.harness/hooks/**`, `.mcp.json` |
+| MCP Sync | `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json` |
 | 自律ループ＆台帳 | `.harness/workflows/*.md`, `.harness/scripts/*-gate.sh`, `.harness/progress/*.md` |
 | 仕様（meta-lang） | `**/*.meta`（`gate.meta`、`specs/**/*.meta` など）。`.gitignore` を尊重し、シンボリックリンクは読まない |
 | 仕様（Markdown） | `spec.md`、`*.spec.md`、`*.feature.md`、`*.feature`、`specs/**/*.md`。front matter に `spec:` を持つその他の `.md` は読み取り専用 |
@@ -355,7 +366,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 ## 🔒 セキュリティ
 
 1. **ローカルループバック限定**: サーバは `127.0.0.1` にのみバインドします（デスクトップモードでは起動ごとに空きポートを自動割当）。
-2. **Scoped Harness Sandbox**: すべての書き込みは `hc_core::sandbox::is_allowed_path` を経由し、アプリ本体コード（`src/**` 等）、`.git/**`、`.env*`、`CLAUDE.local.md`、秘密鍵（`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`）、およびシンボリックリンクによるリポジトリ外脱出を完全に遮断します。ハーネス関連ファイル以外で書き込めるのは仕様書（`*.meta` と rubicon 規約の Markdown 仕様書 `spec.md` / `*.spec.md` / `*.feature(.md)` / `specs/**/*.md`）だけで、コードのファイルには書き込みません。
+2. **Scoped Harness Sandbox**: 通常の編集は `hc_core::sandbox::is_allowed_path` を経由します。MCP Sync はプロジェクトの `.codex/config.toml` と `.gemini/settings.json` への不足分の追加と復元も許可します。ローカルのスナップショットは変更前のファイル全体を保存するため、共有しないでください。アプリ本体コード（`src/**` 等）、`.git/**`、`.env*`、`CLAUDE.local.md`、秘密鍵（`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`）、およびシンボリックリンクによるリポジトリ外脱出を完全に遮断します。ハーネス関連ファイル以外で書き込めるのは仕様書（`*.meta` と rubicon 規約の Markdown 仕様書 `spec.md` / `*.spec.md` / `*.feature(.md)` / `specs/**/*.md`）だけで、コードのファイルには書き込みません。
 3. **書き込み前バリデーション**: `.json` は構文・スキーマ検証（`.claude/settings.json` は `hooks` と `permissions` のみ構造化マージして未知キーを保持）、`.sh` は `sh -n` 構文検査を通過したもののみ書き込みます。
 4. **AI サブプロセスの厳格な読み取り専用隔離**: `claude -p` は空の一時ディレクトリ上で `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` と `LOCKDOWN_SETTINGS`（`.env*`, `.ssh`, `.aws`, 鍵ファイル, `CLAUDE.local.md` 遮断）を付けて実行し、`Write` / `Edit` / `Bash` は一切許可しません。
 5. **テレメトリなし**: 利用状況の送信やバックグラウンド通信は一切行いません（AI 実行ボタンを押したときのみ、手元の `claude` CLI 経由で通信します）。
@@ -373,6 +384,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 ```
 cc-harness-studio/
 ├── crates/
+│   ├── hc-mcp/                # MCP Sync CLI
 │   ├── hc-core/               # Unified Harness IR・スキャナ・シミュレータ・Soft-to-Hard・コンパイラ・Lint・Sandbox
 │   ├── hc-runtime/            # フックテストベンチ・ループ検証ランナー・読み取り専用 claude -p ストリーム実行器
 │   ├── hc-spec/               # meta-lang Spec Studio エンジン（解析・証明ビュー・ゲート・エクスポート・テンプレート）

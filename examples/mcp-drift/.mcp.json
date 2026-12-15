@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "api-docs": { "type": "http", "url": "https://docs.example.com/mcp" },
+    "design": { "type": "http", "url": "https://design.example.com/mcp" },
+    "issues": { "type": "http", "url": "https://issues.example.com/mcp" },
+    "metrics": { "command": "example-metrics", "args": ["--read-only"] },
+    "warehouse": { "command": "example-warehouse", "env": { "WAREHOUSE_KEY": "${WAREHOUSE_KEY}" } }
+  }
+}

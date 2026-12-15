@@ -214,3 +214,29 @@
     renderSim();
   }
 })();
+
+// 実際の CLI の差分を表示。Rust のテストでサンプルとの一致を確認する。
+(async () => {
+  const demo = document.querySelector("#mcp[data-demo]");
+  if (!demo) return;
+  const output = demo.querySelector("[data-mcp-diff]");
+  const command = demo.querySelector("[data-mcp-command]");
+  const buttons = [...demo.querySelectorAll("[data-server]")];
+  try {
+    const response = await fetch(demo.dataset.demo);
+    if (!response.ok) throw new Error(String(response.status));
+    const previews = await response.json();
+    const select = (button) => {
+      const { server, client } = button.dataset;
+      buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+      command.textContent = `cargo run --locked -p hc-mcp -- examples/mcp-drift --to ${client} --server ${server}`;
+      output.textContent = previews[server];
+    };
+    buttons.forEach(b => b.addEventListener("click", () => select(b)));
+    select(buttons[0]);
+  } catch {
+    output.textContent = document.documentElement.lang === "ja"
+      ? "サンプルを読み込めません。ページを再読み込みしてください。"
+      : "Cannot load the sample. Reload the page to retry.";
+  }
+})();

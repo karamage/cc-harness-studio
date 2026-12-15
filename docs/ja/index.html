@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CC Harness Studio — Sharpen Your Harness Design. | AI を自律的に動かすためのハーネス設計スタジオ</title>
-<meta name="description" content="Sharpen Your Harness Design. 散らばった AGENTS.md やスキル、壊れやすいフックの手書きに疲れていませんか？ CC Harness Studio はリポジトリを Unified Harness Graph IR として読み解き、全体配線・コンテキスト予算試算・自律ループのコンパイル・決定論的フック検証を 1 画面で完結させます。">
+<meta name="description" content="Claude Code・Codex・Gemini CLI の MCP 設定を比較。AGENTS.md の依存関係、コンテキスト予算、フックの挙動をローカルで確認できます。">
 <meta name="theme-color" content="#070a12">
 <link rel="canonical" href="https://karamage.github.io/cc-harness-studio/ja/">
 <link rel="alternate" hreflang="en" href="https://karamage.github.io/cc-harness-studio/">
 <link rel="alternate" hreflang="ja" href="https://karamage.github.io/cc-harness-studio/ja/">
 <link rel="alternate" hreflang="x-default" href="https://karamage.github.io/cc-harness-studio/">
 <meta property="og:title" content="CC Harness Studio — Sharpen Your Harness Design.">
-<meta property="og:description" content="自律して走り、壊す前に止まるハーネスを設計する。5スイムレーン全体配線・自律ループコンパイラ・コンテキスト積層シミュレータ・フックテストベンチを統合した Git-Native ハーネススタジオ。">
+<meta property="og:description" content="Claude Code・Codex・Gemini CLI の MCP 設定を比較。AGENTS.md の依存関係、コンテキスト予算、フックの挙動をローカルで確認できます。">
 <meta property="og:image" content="https://karamage.github.io/cc-harness-studio/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -24,17 +24,18 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..600&family=Shippori+Mincho:wght@500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="../style.css?v=4">
-<script src="../site.js?v=1" defer></script>
+<link rel="stylesheet" href="../style.css?v=5">
+<script src="../site.js?v=2" defer></script>
 <script src="../stars.js?v=2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">本文へ移動</a>
 
 <header class="top">
-  <a class="logo" href="./"><img src="../icon.png" alt="" width="30" height="30"><span>CC Harness Studio</span></a>
+  <a class="logo" aria-label="CC Harness Studio" href="./"><img src="../icon.png" alt="" width="30" height="30"><span>CC Harness Studio</span></a>
   <nav aria-label="メイン">
-    <a class="opt" href="#studio">5つの画面</a>
+    <a class="opt" href="#studio">画面一覧</a>
+    <a class="opt" href="#mcp">MCP</a>
     <a class="opt" href="#flow">仕組み</a>
     <a class="opt" href="#playground">シミュレータ</a>
     <a class="opt" href="#boundary">安全性</a>
@@ -85,6 +86,7 @@
           <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio/releases/download/v0.2.1/CC-Harness-Studio-0.2.1-macos-arm64.dmg" download>macOS 版をダウンロード<small>v0.2.1 · Apple Silicon · 約 7 MB .dmg</small></a>
           <a class="btn btn-ghost" href="#playground">ブラウザでシミュレータを試す<small>インストール不要</small></a>
         </div>
+        <p class="meta"><a href="#mcp">MCP Sync をブラウザで試す</a> · main のソース版で利用可能</p>
         <p class="meta">Intel Mac の方は <a href="https://github.com/karamage/cc-harness-studio/releases/download/v0.2.1/CC-Harness-Studio-0.2.1-macos-x86_64.dmg" download>Intel（x86_64）版 .dmg</a> をダウンロード（約 8 MB）</p>
         <p class="meta">無料のオープンソース（MIT）。Claude Code / AGENTS.md / SKILL.md に完全ローカル対応。</p>
       </div>
@@ -92,7 +94,7 @@
   </section>
 
   <!-- 5 ビュー・スクリーンショットシアター -->
-  <section class="sec theatre-sec" id="studio" aria-label="5つのスタジオワークスペース">
+  <section class="sec theatre-sec" id="studio" aria-label="スタジオ画面">
     <figure class="theatre">
       <div class="screen">
         <img class="screen-glow" data-screen-glow src="../images/topology.png" alt="" aria-hidden="true">
@@ -105,6 +107,7 @@
           <button type="button" aria-pressed="false" data-view-tab data-src="../images/context.png" data-caption="3. Context &amp; Bundle Workbench — 対象パスごとの Token Budget Waterfall 試算、AGENTS.md / CLAUDE.md 重複統合、SKILL.md ＋ scripts/ 一体編集。" data-alt="Context Stack Simulator">3. Context</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="../images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — 6 段階ライフサイクルフックの GUI 編集、模擬 JSON によるテストベンチ、自然言語ルールのフック自動生成。" data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="../images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker / Warning / Optimization 別の構造診断と 1 クリック Quick Fix、読み取り専用隔離 AI 監査のライブ観測。" data-alt="Execution Lab and Diagnostics">5. Lab</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="../images/mcp.png" data-caption="6. MCP Sync — Claude Code・Codex・Gemini CLI の設定を比較し、追加する定義だけを差分で確認。" data-alt="MCP Sync">6. MCP Sync</button>
         </div>
         <figcaption data-screen-caption>1. System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多を即座に診断。</figcaption>
       </div>
@@ -202,6 +205,35 @@
   </section>
 
   <!-- インタラクティブ・ブラウザシミュレータ -->
+  <section class="sec" id="mcp" data-demo="../mcp-demo.json">
+    <header class="sec-head">
+      <h2>どのツールに MCP 設定が足りない？</h2>
+      <p class="intro">サンプルの不足箇所を選ぶと、Rust CLI が生成した追加内容を確認できます。デモで扱うのはサンプルデータだけです。</p>
+    </header>
+    <div class="pg-grid">
+      <div class="pg-card">
+        <div>
+          <span class="pg-label">examples/mcp-drift</span>
+          <div class="presets" role="group" aria-label="追加先">
+            <button type="button" data-server="api-docs" data-client="codex" aria-pressed="true">api-docs → Codex</button>
+            <button type="button" data-server="search" data-client="claude" aria-pressed="false">search → Claude Code</button>
+            <button type="button" data-server="tickets" data-client="gemini" aria-pressed="false">tickets → Gemini CLI</button>
+          </div>
+        </div>
+        <p>引数が異なる <code>metrics</code> と環境変数を使う <code>warehouse</code> は、人の判断が必要なため自動追加の対象外です。</p>
+        <div>
+          <span class="pg-label">main ブランチで再現</span>
+          <pre data-mcp-command></pre>
+        </div>
+        <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.ja.md#mcp-sync">CLI のインストール・Studio のビルド →</a>
+      </div>
+      <div class="pg-card">
+        <span class="pg-label">プレビュー · 追加分のみ</span>
+        <pre aria-live="polite" data-mcp-diff>サンプルを読み込み中…</pre>
+      </div>
+    </div>
+  </section>
+
   <section class="sec playground" id="playground">
     <header class="sec-head">
       <h2>コンテキスト積層と<wbr>フック判定をブラウザで試す。</h2>
@@ -249,7 +281,7 @@
   <!-- セキュリティ境界 -->
   <section class="sec" id="boundary">
     <header class="sec-head">
-      <h2>アプリ本体コードと秘密情報には、<wbr>一切触れられない境界。</h2>
+      <h2>Studio が変更できるファイルの範囲。</h2>
       <p class="intro">書き込みは Rust コアの Scoped Harness Sandbox が厳格に制御し、AI 監査も読み取り専用の隔離環境で実行します。</p>
     </header>
     <div class="bound">
@@ -259,6 +291,7 @@
           <li class="y"><span class="s">+</span><span class="v">書込</span><span class="d"><code>AGENTS.md</code>、<code>CLAUDE.md</code>、<code>GEMINI.md</code>、<code>.claude/rules/**</code></span></li>
           <li class="y"><span class="s">+</span><span class="v">書込</span><span class="d"><code>SKILL.md</code> と同梱の <code>scripts/</code>・<code>references/</code>・<code>examples/</code></span></li>
           <li class="y"><span class="s">+</span><span class="v">書込</span><span class="d"><code>.claude/{agents,commands}/**</code>、<code>.harness/**</code>、<code>.mcp.json</code></span></li>
+          <li class="y"><span class="s">+</span><span class="v">MCP</span><span class="d"><code>.codex/config.toml</code> · <code>.gemini/settings.json</code> （MCP の追加・スナップショット復元のみ）</span></li>
           <li class="y"><span class="s">+</span><span class="v">統合</span><span class="d"><code>.claude/settings.json</code>（<code>hooks</code> と <code>permissions</code> のみ構造化マージ）</span></li>
         </ul>
       </div>

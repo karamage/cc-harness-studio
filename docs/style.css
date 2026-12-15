@@ -473,8 +473,10 @@ figcaption { font-size: 0.84rem; line-height: 1.5; color: var(--dim); max-width:
 .foot p + p { margin-top: 6px; }
 
 /* --- Responsive --- */
-@media (max-width: 1024px) {
+@media (max-width: 1160px) {
   .top nav .opt { display: none; }
+}
+@media (max-width: 1024px) {
   .flow-grid, .pg-grid, .bound, #faq { grid-template-columns: minmax(0, 1fr); }
   .stage, #faq h2 { position: static; }
   .step { min-height: auto; }
@@ -486,4 +488,34 @@ figcaption { font-size: 0.84rem; line-height: 1.5; color: var(--dim); max-width:
 @media (max-width: 640px) {
   .top nav .star-label { display: none; }
   .note { border-radius: 16px; }
+}
+
+#mcp pre {
+  background: var(--ink);
+  color: var(--emerald);
+  border-radius: 10px;
+  padding: 16px;
+  font: 400 0.8rem/1.7 var(--code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#mcp [data-mcp-command] { color: var(--sky); }
+#mcp .pg-card { font-size: 0.95rem; color: var(--mist); }
+
+@media (max-width: 1024px) {
+  #mcp .pg-card:first-child { display: contents; }
+  #mcp .pg-card:last-child { grid-row: 2; padding: 16px; gap: 6px; }
+  #mcp .pg-grid { gap: 16px; }
+}
+@media (max-width: 540px) {
+  .top { gap: 8px; }
+  .top nav { gap: 10px; font-size: 0.83rem; }
+  .top nav .get { display: none; }
+  .top nav .star { padding: 6px 9px; }
+  .top .logo { font-size: 0.92rem; gap: 6px; }
+  #mcp .presets button { font-size: 0.74rem; padding-inline: 10px; }
+  #mcp pre { padding: 12px; font-size: 0.75rem; }
+}
+@media (max-width: 375px) {
+  .top .logo span { display: none; }
 }

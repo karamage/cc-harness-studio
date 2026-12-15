@@ -40,6 +40,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(about = "Compare and sync project MCP servers across Claude Code, Codex and Gemini CLI")]
+    Mcp(hc_mcp::Options),
     /// ネイティブデスクトップウィンドウを起動（デフォルト）
     Desktop {
         path: Option<PathBuf>,
@@ -87,6 +89,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Commands::Mcp(opts)) => hc_mcp::run(opts, cli.repo),
         None => run_desktop(resolve_initial_repo(cli.repo, true)),
         Some(Commands::Desktop { path }) => run_desktop(resolve_initial_repo(path.or(cli.repo), true)),
         Some(Commands::Studio { path, port, open }) => {
@@ -127,7 +130,8 @@ fn resolve_initial_repo(explicit: Option<PathBuf>, restore_last: bool) -> PathBu
         }
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if cwd.join("AGENTS.md").exists() || cwd.join(".claude").exists() || cwd.join(".harness").exists() {
+    if hc_core::mcp::Client::ALL.iter().any(|c| cwd.join(c.path()).is_file())
+        || cwd.join("AGENTS.md").exists() || cwd.join(".claude").exists() || cwd.join(".harness").exists() {
         return cwd;
     }
     if restore_last {

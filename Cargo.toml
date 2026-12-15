@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/hc-core", "crates/hc-runtime", "crates/hc-spec", "crates/hc-prose", "crates/hc-studio"]
+members = ["crates/hc-core", "crates/hc-runtime", "crates/hc-spec", "crates/hc-prose", "crates/hc-studio", "crates/hc-mcp"]
 
 [workspace.package]
 edition = "2024"
@@ -22,7 +22,6 @@ sha2 = "0.10"
 dirs = "5"
 tempfile = "3"
 axum = { version = "0.8", features = ["ws"] }
-tower-http = { version = "0.6", features = ["cors", "fs"] }
 notify = "8"
 rust-embed = "8"
 mime_guess = "2"
