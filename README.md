@@ -3,12 +3,11 @@
 
   <h1>CC Harness Studio</h1>
 
-  <h3>See what your coding agents load. Review what changes.</h3>
-  <p>Trace instructions and skills, test Claude Code hooks, and compare MCP servers across Claude Code, Codex and Gemini CLI. Review changes locally and keep the files in Git.</p>
+  <h3>Design and test the harness behind your coding agents.</h3>
+  <p>See how <code>AGENTS.md</code>, <code>CLAUDE.md</code>, skills and hooks fit together. Trace the context a task will load, wire up bounded workflows and test guardrails before you run an agent.</p>
 
   <p>
-    <a href="https://karamage.github.io/cc-harness-studio/#mcp"><strong>Try the MCP demo</strong></a> ·
-    <a href="#mcp-sync">Run the CLI</a> ·
+    <a href="https://karamage.github.io/cc-harness-studio/#playground"><strong>Try the simulator</strong></a> ·
     <a href="https://github.com/karamage/cc-harness-studio/releases/latest">Download for macOS</a> ·
     <a href="README.ja.md">日本語</a>
   </p>
@@ -22,43 +21,22 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   </p>
 
-  <p><a href="https://karamage.github.io/cc-harness-studio/#playground">Try the context simulator</a> · <a href="PLAN.md">Architecture plan (Japanese)</a></p>
+  <p><a href="https://karamage.github.io/cc-harness-studio/">Website</a> · <a href="PLAN.md">Architecture plan (Japanese)</a></p>
 
   <p>⭐ <strong>If it helps you build more reliable AI harnesses, a star helps other engineers find it.</strong><br>
   Follow <a href="https://x.com/kara_mage">@kara_mage</a> on X for early access to our products.</p>
 </div>
 
-## MCP Sync
-
-**Why does Claude Code have access to the docs server while Codex does not?** Open **MCP** to see which definitions are missing, which disagree and which need review. Select a destination, inspect the proposed additions, then apply with a snapshot. No account, API key or running MCP server is required.
-
-[![MCP Sync · Claude Code, Codex, Gemini CLI](docs/images/mcp.png)](https://karamage.github.io/cc-harness-studio/#mcp)
-
-Try the [sample project](examples/mcp-drift) with stable Rust. The last command previews the missing Codex entry. The sample stays unchanged.
-
-```sh
-git clone https://github.com/karamage/cc-harness-studio.git
-cd cc-harness-studio
-cargo run --locked -p hc-mcp -- examples/mcp-drift
-cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
-```
-
-For CI, install just the CLI with `cargo install --locked --path crates/hc-mcp`. Run the following in your project. Exit code `2` flags missing, conflicting or unverified entries. Omit `--clients` to include Gemini CLI.
-
-```sh
-hc-mcp --clients claude,codex --check --json
-```
-
-For the local web UI on macOS, build from this checkout with `(cd ui && npm ci && npm run build)`, then run `cargo run --locked -p cc-harness-studio -- studio examples/mcp-drift --open` and choose **MCP**. MCP Sync is on **main** and isn't included in the v0.2.1 downloads.
-
-[Supported formats, CLI flags and safeguards](examples/mcp-drift/README.md) · [Design notes and CC Switch research (Japanese)](docs/mcp-design.ja.md)
+<p align="center">
+  <a href="https://karamage.github.io/cc-harness-studio/">
+    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. Visual topology, bounded loops, context budgets & deterministic hooks." width="960">
+  </a>
+</p>
 
 > [!NOTE]
 > This is an independent project, not affiliated with, endorsed by, or sponsored by Anthropic. Claude is a trademark of Anthropic, PBC.
 
 ## 🌟 Overview
-
-![CC Harness Studio](docs/images/eyecatch.png)
 
 Building an autonomous AI coding system is not about writing one big Markdown file. It is about meshing five gears together — **Context Hierarchy**, **Capability Bundles (Skills + Scripts + MCP)**, **Role-Isolated Subagents**, **Bounded Autonomous Loops**, and **Deterministic Guardrails (Hooks & Permissions)** — so the agent finishes the task without drifting or breaking invariants.
 
@@ -78,7 +56,6 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 
 ## 📋 Table of Contents
 
-- [MCP Sync](#mcp-sync)
 - [🌟 Overview](#-overview)
 - [🆚 How it differs](#-how-it-differs)
 - [✨ Features](#-features)
@@ -90,6 +67,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   - [6. Multi-File Diff, Snapshots & Hybrid Runtime](#6-multi-file-diff-snapshots--hybrid-runtime)
   - [7. Spec Studio — a live editor for meta-lang specifications](#7-spec-studio--a-live-editor-for-meta-lang-specifications)
   - [8. Prose Studio — a logic checker for the Markdown specs you already write](#8-prose-studio--a-logic-checker-for-the-markdown-specs-you-already-write)
+  - [9. MCP Sync](#9-mcp-sync)
 - [🚀 Installation](#-installation)
 - [📖 Usage](#-usage)
   - [Studio workflow](#studio-workflow)
@@ -228,6 +206,23 @@ Analysis takes a few milliseconds for a typical spec. Saving uses the same `Tran
 
 > [!TIP]
 > Open any repository, choose **Prose**, and pick the *Broken spec* template. It is a realistic billing spec with twelve logic errors hidden in ordinary prose.
+
+### 9. MCP Sync
+
+Compare the project settings for Claude Code, Codex and Gemini CLI. Select missing definitions in the **MCP** view, review the additions and save a snapshot when applying. Conflicts and client-specific settings stay untouched.
+
+[![MCP Sync comparison matrix](docs/images/mcp.png)](https://karamage.github.io/cc-harness-studio/#mcp)
+
+From the repository root, use stable Rust to compare the sample files and preview the missing Codex entry.
+
+```sh
+cargo run --locked -p hc-mcp -- examples/mcp-drift
+cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
+```
+
+For CI, install the CLI with `cargo install --locked --path crates/hc-mcp`. Run `hc-mcp --check --json` in the target project. It exits with code `2` for missing, conflicting or unverified entries. This feature is available from source on `main` and is not included in the v0.2.1 downloads.
+
+[Try the demo](https://karamage.github.io/cc-harness-studio/#mcp) · [CLI guide and safeguards](examples/mcp-drift/README.md) · [Design notes (Japanese)](docs/mcp-design.ja.md)
 
 ## 🚀 Installation
 

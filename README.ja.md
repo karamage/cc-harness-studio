@@ -3,12 +3,11 @@
 
   <h1>CC Harness Studio</h1>
 
-  <h3>コーディングエージェントが何を読み込むか、変更前に確認。</h3>
-  <p>指示ファイルとスキルの依存関係をたどり、Claude Code のフックをテスト。Claude Code・Codex・Gemini CLI の MCP 設定を比較し、必要な変更だけを Git で管理できます。</p>
+  <h3>AI エージェントの動作を支えるハーネスを、設計から検証まで。</h3>
+  <p><code>AGENTS.md</code>、<code>CLAUDE.md</code>、スキル、フックのつながりを一枚の図で把握。タスクごとのコンテキスト量を見積もり、反復上限のあるワークフローを組み、エージェントを動かす前にフックをテストできます。</p>
 
   <p>
-    <a href="https://karamage.github.io/cc-harness-studio/ja/#mcp"><strong>MCP デモを試す</strong></a> ·
-    <a href="#mcp-sync">CLI を使う</a> ·
+    <a href="https://karamage.github.io/cc-harness-studio/ja/#playground"><strong>ブラウザで試す</strong></a> ·
     <a href="https://github.com/karamage/cc-harness-studio/releases/latest">macOS 版をダウンロード</a> ·
     <a href="README.md">English</a>
   </p>
@@ -22,43 +21,22 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
   </p>
 
-  <p><a href="https://karamage.github.io/cc-harness-studio/ja/#playground">コンテキストシミュレータ</a> · <a href="PLAN.md">設計仕様書</a></p>
+  <p><a href="https://karamage.github.io/cc-harness-studio/ja/">公式サイト</a> · <a href="PLAN.md">設計仕様書</a></p>
 
   <p>⭐ <strong>自律AIハーネス構築の手間が減ったら、スターを付けてもらえると他の開発者にも届きやすくなります。</strong><br>
   プロダクトのアーリーアクセスは X の <a href="https://x.com/kara_mage">@kara_mage</a> で案内しています。</p>
 </div>
 
-## MCP Sync
-
-**Claude Code で使えるドキュメント検索が、Codex には見当たらない。** そんなときは **MCP** を開くと、設定の不足、定義の食い違い、手動での確認が必要な項目を一覧で確認できます。追加先を選び、差分を確認してからスナップショット付きで適用します。アカウントや API キーは不要で、MCP サーバーも起動しません。
-
-[![MCP Sync · Claude Code, Codex, Gemini CLI](docs/images/mcp.png)](https://karamage.github.io/cc-harness-studio/ja/#mcp)
-
-Rust 安定版があれば、[サンプル](examples/mcp-drift)で試せます。最後のコマンドは Codex に不足している定義だけを表示します。サンプルの設定は変更しません。
-
-```sh
-git clone https://github.com/karamage/cc-harness-studio.git
-cd cc-harness-studio
-cargo run --locked -p hc-mcp -- examples/mcp-drift
-cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
-```
-
-CI では `cargo install --locked --path crates/hc-mcp` で CLI だけをインストールし、検査対象のリポジトリで次を実行します。不足・競合・要確認がある場合は終了コード `2` を返します。`--clients` を省くと Gemini CLI も比較します。
-
-```sh
-hc-mcp --clients claude,codex --check --json
-```
-
-macOS で画面を試すには、同じディレクトリで `(cd ui && npm ci && npm run build)` の後に `cargo run --locked -p cc-harness-studio -- studio examples/mcp-drift --open` を実行し、左の **MCP** を選びます。MCP Sync は **main のソース版**で利用できます。配布中の v0.2.1 には含まれません。
-
-[対応形式・CLI オプション・注意点（英語）](examples/mcp-drift/README.md) · [設計判断と CC Switch の調査結果](docs/mcp-design.ja.md)
+<p align="center">
+  <a href="https://karamage.github.io/cc-harness-studio/ja/">
+    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. 全体配線・自律ループ・コンテキスト予算・決定論的フックを1画面で設計。" width="960">
+  </a>
+</p>
 
 > [!NOTE]
 > このプロジェクトは個人開発者による独立したプロジェクトで、Anthropic とは関係がなく、Anthropic の承認や支援も受けていません。Claude は Anthropic, PBC の商標です。
 
 ## 🌟 概要
-
-![CC Harness Studio](docs/images/eyecatch.png)
 
 自律的に動く AI 開発システムを構築するとは、長大な 1 枚の Markdown を書くことではありません。**「文脈（Context Hierarchy）」「能力バンドル（Skill + Script + MCP）」「役割分離されたサブエージェント（Subagents）」「反復上限と終了条件を持つ自律ループ（Loop Graphs）」「決定論的ガードレール（Hooks & Permissions）」**という 5 つの歯車を噛み合わせ、暴走せずゴールまで自走する制御系（Harness）を組むことです。
 
@@ -78,7 +56,6 @@ macOS で画面を試すには、同じディレクトリで `(cd ui && npm ci &
 
 ## 📋 目次
 
-- [MCP Sync](#mcp-sync)
 - [🌟 概要](#-概要)
 - [🆚 ほかの方法との違い](#-ほかの方法との違い)
 - [✨ 機能](#-機能)
@@ -90,6 +67,7 @@ macOS で画面を試すには、同じディレクトリで `(cd ui && npm ci &
   - [6. 横断 Diff レビュー・スナップショット・3 つの実行形態](#6-横断-diff-レビュースナップショット3-つの実行形態)
   - [7. Spec Studio（meta-lang 仕様エディタ）](#7-spec-studiometa-lang-仕様エディタ)
   - [8. Prose Studio（Markdown 仕様書の論理検査）](#8-prose-studiomarkdown-仕様書の論理検査)
+  - [9. MCP Sync](#9-mcp-sync)
 - [🚀 インストール](#-インストール)
 - [📖 使い方](#-使い方)
   - [スタジオでの作業フロー](#スタジオでの作業フロー)
@@ -228,6 +206,23 @@ macOS で画面を試すには、同じディレクトリで `(cd ui && npm ci &
 
 > [!TIP]
 > 任意のリポジトリを開いて **Prose** を選び、「壊れた仕様（日本語デモ）」テンプレートを開いてください。普通の文章に 12 個の論理エラーが紛れ込んだ、課金仕様書の例です。
+
+### 9. MCP Sync
+
+Claude Code・Codex・Gemini CLI のプロジェクト設定を比較します。**MCP** 画面で不足している定義を選び、差分を確認してスナップショット付きで適用できます。競合する定義や各ツール固有の設定はそのまま残します。
+
+[![MCP Sync の設定比較画面](docs/images/mcp.png)](https://karamage.github.io/cc-harness-studio/ja/#mcp)
+
+リポジトリのルートで次のコマンドを実行すると、サンプルの設定を比較し、Codex に追加する内容をプレビューできます。必要なのは Rust 安定版だけです。
+
+```sh
+cargo run --locked -p hc-mcp -- examples/mcp-drift
+cargo run --locked -p hc-mcp -- examples/mcp-drift --to codex --server api-docs
+```
+
+CI では `cargo install --locked --path crates/hc-mcp` で CLI をインストールし、対象プロジェクトで `hc-mcp --check --json` を実行します。不足・競合・要確認がある場合は終了コード `2` を返します。この機能は `main` のソース版で利用できます。配布中の v0.2.1 には含まれません。
+
+[ブラウザで試す](https://karamage.github.io/cc-harness-studio/ja/#mcp) · [CLI の使い方と注意点（英語）](examples/mcp-drift/README.md) · [設計判断と CC Switch の調査結果](docs/mcp-design.ja.md)
 
 ## 🚀 インストール
 
