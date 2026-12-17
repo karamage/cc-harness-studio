@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "cc-harness-studio"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "hc-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1585,7 +1585,7 @@ dependencies = [
 
 [[package]]
 name = "hc-doctor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1599,7 +1599,7 @@ dependencies = [
 
 [[package]]
 name = "hc-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1610,7 +1610,7 @@ dependencies = [
 
 [[package]]
 name = "hc-prose"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "hc-core",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "hc-runtime"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1638,7 +1638,7 @@ dependencies = [
 
 [[package]]
 name = "hc-spec"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "ignore",
