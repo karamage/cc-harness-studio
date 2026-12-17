@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 **CC Harness Studio** — AIを自律的に動かすための統合ハーネス設計・配線・検証スタジオ。
-Rust Native Engine (`hc-core` / `hc-runtime` / `hc-spec` / `hc-prose` / `cc-harness-studio`) + WKWebView ネイティブデスクトップ (`tao` / `wry`) + ローカル Web スタジオ (`axum` + WebSocket) + React 19 / `@xyflow/react` / CodeMirror 6 で構築されている。
+Rust Native Engine (`hc-core` / `hc-runtime` / `hc-spec` / `hc-prose` / `hc-doctor` / `cc-harness-studio`) + WKWebView ネイティブデスクトップ (`tao` / `wry`) + ローカル Web スタジオ (`axum` + WebSocket) + React 19 / `@xyflow/react` / CodeMirror 6 で構築されている。
 
 ## コマンド
 
@@ -11,6 +11,7 @@ cargo test --workspace                       # Rust コア・ランタイムの�
 cd ui && npm run build                       # React Studio UI の型検査＋本番ビルド
 cargo run -p cc-harness-studio -- studio     # ローカル Web スタジオ起動 (http://127.0.0.1:4173)
 cargo run -p cc-harness-studio -- check      # ヘッドレス静的ハーネス診断 CLI
+cargo run -p cc-harness-studio -- doctor     # harness-doctor 7領域43ルール静的環境診断 CLI
 cargo run -p cc-harness-studio -- compile    # ループグラフのハーネスコンパイル CLI
 scripts/bundle.sh                            # ui/dist + Release バイナリ + target/CC Harness Studio.app 生成
 ```
@@ -22,8 +23,9 @@ scripts/bundle.sh                            # ui/dist + Release バイナリ + 
 - `crates/hc-runtime` — 非同期実行エンジン。模擬 JSON ペイロードによるフックテストベンチ (`hook_test.rs`)、自律ループ検証ランナー (`loop_runner.rs`)、`claude -p --output-format stream-json` の読み取り専用隔離ストリーム実行器 (`ai_runner.rs`)。
 - `crates/hc-spec` — meta-lang（GitHub `karamage/meta-lang` の git タグ `v0.1.2` に依存）統合。ライブ解析＆証明ビュー (`analyze.rs`)、バイト→UTF-16 オフセット変換 (`offsets.rs`)、アウトライン＆決定表抽出 (`outline.rs`)、exec 系チェックを除いた静的ゲート＆エクスポート (`gate.rs`)、仕様ファイル列挙＆テンプレート＆フック配線 (`workspace.rs`)。
 - `crates/hc-prose` — rubicon（GitHub `karamage/rubicon` の git タグ `v0.1.1` に依存、内部で meta-lang `v0.2.1` を使う）統合。自然言語 Markdown 仕様書のライブ解析＆診断の UTF-16 変換 (`analyze.rs` / `offsets.rs`)、判定表の抜け・重なりの厳密列挙と状態機械の到達性分析 (`insight.rs`)、Gherkin・SARIF などの出力 (`scenes.rs`)、破壊的変更の検出 (`compat.rs`)、exec 系チェックを除いた静的ゲート (`gate.rs`)、仕様書の列挙＆テンプレート＆Stop フック配線 (`workspace.rs`)。
-- `crates/hc-studio` — ハイブリッドホスト。Axum REST + WebSocket API (`server.rs`、Spec Studio 用 `/api/spec/*` は `spec_api.rs`、Prose Studio 用 `/api/prose/*` は `prose_api.rs`)、`notify` ファイルシステム監視 (`state.rs`)、macOS ネイティブ WKWebView ウィンドウ (`desktop.rs`)、ヘッドレス CLI (`main.rs`)。
-- `ui/` — React 19 + TypeScript + Tailwind CSS v4 + `@xyflow/react` + CodeMirror 6 による8モード統合スタジオUI（Topology / Loops / Context & Bundles / MCP Sync / Guardrails / Execution Lab / Spec Studio / Prose Studio + 下部ライブトレース＆Hunk Diff ドロワー）。Spec Studio の言語定義・パネル群は `ui/src/spec/`、Prose Studio は `ui/src/prose/`。
+- `crates/hc-doctor` — harness-doctor（GitHub `karamage/harness-doctor` の git タグ `v0.2.0` に依存）統合。7 領域 43 ルールの静的・読み取り専用ハーネス環境診断 (`lib.rs`)、日英ルールカタログ＆オフライン解説 (`catalog.rs`)、秘密ファイル・シンボリックリンク遮断＆構造化フィールド行解決付き証拠インスペクタ (`inspector.rs`)、安全境界内の個別／一括 Quick Fix＆ベースライン保存 (`quickfix.rs`)、`cc-harness-studio doctor` CLI (`cli.rs`)。
+- `crates/hc-studio` — ハイブリッドホスト。Axum REST + WebSocket API (`server.rs`、Spec Studio 用 `/api/spec/*` は `spec_api.rs`、Prose Studio 用 `/api/prose/*` は `prose_api.rs`、Harness Doctor 用 `/api/doctor/*` は `doctor_api.rs`)、`notify` ファイルシステム監視 (`state.rs`)、macOS ネイティブ WKWebView ウィンドウ (`desktop.rs`)、ヘッドレス CLI (`main.rs`)。
+- `ui/` — React 19 + TypeScript + Tailwind CSS v4 + `@xyflow/react` + CodeMirror 6 による9モード統合スタジオUI（Topology / Doctor / Loops / Context & Bundles / MCP Sync / Guardrails / Execution Lab / Spec Studio / Prose Studio + 下部ライブトレース＆Hunk Diff ドロワー）。Spec Studio の言語定義・パネル群は `ui/src/spec/`、Prose Studio は `ui/src/prose/`、Harness Doctor は `ui/src/doctor/`。
 
 ## セキュリティ＆開発規則
 

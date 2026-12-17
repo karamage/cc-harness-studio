@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Shield,
+  Stethoscope,
   Workflow,
 } from 'lucide-react';
 import { api } from './api';
@@ -28,7 +29,10 @@ import type {
   TransactionPlan,
 } from './types';
 import { McpView } from './views/McpView';
+import { DoctorView } from './views/DoctorView';
 import { TopologyView } from './views/TopologyView';
+import { doctorApi } from './doctor/api';
+import type { DoctorReport } from './doctor/types';
 import { LoopsView } from './views/LoopsView';
 import { ContextWorkbenchView } from './views/ContextWorkbenchView';
 import { GuardrailsView } from './views/GuardrailsView';
@@ -47,6 +51,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'topology', labelKey: 'nav.topology.label', shortKey: 'nav.topology.short', icon: Network },
+  { id: 'doctor', labelKey: 'nav.doctor.label', shortKey: 'nav.doctor.short', icon: Stethoscope },
   { id: 'loops', labelKey: 'nav.loops.label', shortKey: 'nav.loops.short', icon: Workflow },
   { id: 'context', labelKey: 'nav.context.label', shortKey: 'nav.context.short', icon: Layers },
   { id: 'mcp', labelKey: 'nav.mcp.label', shortKey: 'nav.mcp.short', icon: PlugZap },
@@ -63,12 +68,23 @@ export default function App() {
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
   const [runs, setRuns] = useState<ExecutionRun[]>([]);
   const [aiPreflight, setAiPreflight] = useState<AiPreflightStatus | null>(null);
+  const [doctorReport, setDoctorReport] = useState<DoctorReport | null>(null);
   const [sampleRepo, setSampleRepo] = useState<string | null>(null);
   const [recentRepos, setRecentRepos] = useState<string[]>([]);
 
   const [view, setView] = useState<StudioView>(() => {
     const p = new URLSearchParams(window.location.search).get('view');
-    if (p === 'topology' || p === 'loops' || p === 'context' || p === 'guardrails' || p === 'lab' || p === 'spec' || p === 'prose' || p === 'mcp') {
+    if (
+      p === 'topology' ||
+      p === 'doctor' ||
+      p === 'loops' ||
+      p === 'context' ||
+      p === 'guardrails' ||
+      p === 'lab' ||
+      p === 'spec' ||
+      p === 'prose' ||
+      p === 'mcp'
+    ) {
       return p;
     }
     return 'topology';
@@ -127,6 +143,21 @@ export default function App() {
     void api.getWorkflowTemplates().then(setTemplates).catch(() => {});
     void api.getAiPreflight().then(setAiPreflight).catch(() => {});
   }, [refreshAll, locale]);
+
+  // ヘッダーの Harness Doctor スコアバッジを常に最新に保つ（Doctor 画面外でもリアルタイム更新）
+  useEffect(() => {
+    if (!graph || view === 'doctor') return;
+    let alive = true;
+    void doctorApi
+      .diagnose({ use_baseline: true })
+      .then((rep) => {
+        if (alive) setDoctorReport(rep);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [graph, view]);
 
   // ネイティブメニュー等でリポジトリが切り替わったときに全体を再取得する（WS ハンドラから最新の関数を呼ぶため ref 経由）
   const onRepoChangedRef = useRef<() => void>(() => {});
@@ -351,6 +382,41 @@ export default function App() {
           </button>
 
           <button
+            onClick={() => setView('doctor')}
+            title={t('header.doctorScoreTitle')}
+            className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 transition ${
+              doctorReport && doctorReport.summary.critical_failures > 0
+                ? 'bg-rose-500/15 border-rose-500/45 text-rose-200 hover:bg-rose-500/20'
+                : doctorReport && (doctorReport.summary.score ?? 0) >= 85
+                ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-200 hover:bg-emerald-500/20'
+                : 'bg-[#121826] border-[#232e46] text-slate-200 hover:bg-[#1a2235]'
+            }`}
+          >
+            <Stethoscope
+              className={`w-3.5 h-3.5 ${
+                doctorReport && doctorReport.summary.critical_failures > 0
+                  ? 'text-rose-400'
+                  : doctorReport && (doctorReport.summary.score ?? 0) >= 85
+                  ? 'text-emerald-400'
+                  : 'text-sky-400'
+              }`}
+            />
+            <span className="font-mono text-[11px]">
+              Doctor{' '}
+              {doctorReport
+                ? doctorReport.summary.score === null
+                  ? 'N/A'
+                  : `${doctorReport.summary.score}%`
+                : '…'}
+            </span>
+            {doctorReport && doctorReport.summary.critical_failures > 0 && (
+              <span className="px-1 rounded bg-rose-500/30 text-[10px] font-mono text-rose-100">
+                {doctorReport.summary.critical_failures}
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={() => setView('lab')}
             className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
               blockerCount > 0
@@ -420,6 +486,9 @@ export default function App() {
               >
                 <Icon className="w-4 h-4" />
                 <span className="text-[9.5px] font-medium leading-none">{t(item.shortKey)}</span>
+                {item.id === 'doctor' && doctorReport && doctorReport.summary.critical_failures > 0 && (
+                  <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
+                )}
                 {item.id === 'lab' && blockerCount > 0 && (
                   <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
                 )}
@@ -439,6 +508,15 @@ export default function App() {
                 </div>
               ) : (
                 <>
+                  {view === 'doctor' && (
+                    <DoctorView
+                      graph={graph}
+                      onStagePlan={stagePlan}
+                      onJumpToView={setView}
+                      onReportUpdated={setDoctorReport}
+                      notify={notify}
+                    />
+                  )}
                   {view === 'mcp' && (
                     <McpView key={graph.repo_root} graph={graph} onPreview={stagePlan} />
                   )}

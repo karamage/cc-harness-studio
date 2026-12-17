@@ -68,6 +68,7 @@
   - [7. Spec Studio（meta-lang 仕様エディタ）](#7-spec-studiometa-lang-仕様エディタ)
   - [8. Prose Studio（Markdown 仕様書の論理検査）](#8-prose-studiomarkdown-仕様書の論理検査)
   - [9. MCP Sync](#9-mcp-sync)
+  - [10. Harness Doctor IDE（7領域43ルールのハーネス環境診断）](#10-harness-doctor-ide7領域43ルールのハーネス環境診断)
 - [🚀 インストール](#-インストール)
 - [📖 使い方](#-使い方)
   - [スタジオでの作業フロー](#スタジオでの作業フロー)
@@ -224,6 +225,22 @@ CI では `cargo install --locked --path crates/hc-mcp` で CLI をインスト�
 
 [ブラウザで試す](https://karamage.github.io/cc-harness-studio/ja/#mcp) · [CLI の使い方と注意点（英語）](examples/mcp-drift/README.md) · [設計判断と CC Switch の調査結果](docs/mcp-design.ja.md)
 
+### 10. Harness Doctor IDE（7領域43ルールのハーネス環境診断）
+
+AI エージェントに開発を任せる前に、リポジトリのハーネス環境が十分に整っているかを IDE 上で一括診断・修正できます。**[harness-doctor](https://github.com/karamage/harness-doctor)**（`v0.2.0`）をプロセス内へ直接統合し、**7 領域（指示とSkills / 開発環境 / 検証可能な仕様 / テストとCI / 設定と変更管理 / 反復の上限と引き継ぎ / 後から確認できる記録）・43 ルール**を静的・読み取り専用・通信ゼロで検査します。
+
+- **ライブ充足率スコア＆7領域スコアカード**: ヘッダー常駐の健全性バッジ（`Doctor 71%`）と 7 枚のインタラクティブカードで、ファイル編集や Quick Fix 適用に伴う充足率・判定率の変化をリアルタイムに追跡します。
+- **該当行ジャンプ付き CodeMirror 6 根拠インスペクタ**: 診断根拠（`AGENTS.md:22` や `.mcp.json` の `mcpServers.postgres.args[1]` などの構造化フィールド）をクリックすると、下部の CodeMirror 6 エディタで該当行へ即座にスクロール＆ハイライト。ハーネス安全境界内のファイルはその場で編集して `Cmd+S` で Diff プレビューでき、境界外のファイル（CI ワークフローや `package.json` 等）は安全に読み取り専用で閲覧できます。
+- **1 クリック安全 Quick Fix＆一括修正（Fix All）**: 安全境界内で自動修正可能なルール（`CTX-001/003/005/006/010`, `SPC-001/002/004`, `GRD-003/005`, `LOP-001/002/003`, `OBS-001`）を個別または横断一括の `TransactionPlan` として生成。Diff 確認＆自動スナップショット付きで適用でき、失敗しても 1 クリックで元に戻せます。
+- **ベースライン差分比較（新規 / 既知 / 解消）**: 現状を `.harness/doctor-baseline.json` へ保存して既存指摘を受け入れつつ、新規発生した回帰（`NEW`）や修正で解消したルール（`Resolved`）、スコア増減（`+14%` 等）を可視化します。
+- **AI 修正プロンプト・SARIF・CI 出力**: 全件または単一ルールの **AI 修正プロンプト** を 1 クリックでコピーして Claude Code / Codex にそのまま渡せるほか、決定論的 `harness-doctor/v1` JSON・**SARIF 2.1.0**・Markdown・GitHub 注釈・選択中スコープを反映した GitHub Actions YAML を出力できます。
+
+<p align="center">
+  <img src="docs/images/doctor.png" alt="CC Harness Studio の Harness Doctor IDE: 7領域スコアカード・43静的ルール・一括Quick Fix・該当行ジャンプ付き CodeMirror 6 エディタ" width="880">
+  <br>
+  <sub>Harness Doctor IDE — <code>examples/pocket-ledger</code> の 7 領域 43 ルールを静的診断し、<code>AGENTS.md</code> 22 行目の参照切れへ直接ジャンプしてインライン修正や 1 クリック Quick Fix を適用できる</sub>
+</p>
+
 ## 🚀 インストール
 
 ### ダウンロード（macOS / Apple Silicon・Intel）
@@ -296,6 +313,12 @@ cc-harness-studio studio [リポジトリパス] --port 4173 --open
 cc-harness-studio check examples/pocket-ledger
 cc-harness-studio check examples/pocket-ledger --json
 
+# 7領域43ルールの Harness Doctor 環境診断（human / json / sarif / markdown / github / prompt）
+cc-harness-studio doctor examples/pocket-ledger
+cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critical
+cc-harness-studio doctor examples/pocket-ledger --format prompt --scope context,guardrails
+cc-harness-studio doctor --explain VER-004
+
 # ワークフローを /run-<name> コマンド＆ゲートスクリプトへコンパイル
 cc-harness-studio compile examples/pocket-ledger --workflow feature-loop          # ドライラン
 cc-harness-studio compile examples/pocket-ledger --workflow feature-loop --write  # スナップショット付き適用
@@ -346,6 +369,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 │   └── REST API ＋ ライブ実行トレースのストリーム配信
 ├── hc-spec（meta-lang 統合: ライブ解析・UTF-16 オフセット変換・アウトライン・静的ゲート・エクスポート）
 ├── hc-prose（rubicon 統合: Markdown 仕様書の解析・判定表の抜けの厳密列挙・互換性・ゲート・出力）
+├── hc-doctor（harness-doctor 統合: 7領域43ルール静的診断・ベースライン差分・証拠インスペクタ・安全 Quick Fix・SARIF/Fix Prompt 出力）
 ├── hc-core（純 Rust コアエンジン）
 │   ├── Unified Harness Graph IR ＆ .gitignore 準拠高速スキャナ
 │   ├── Context Stack Simulator ＆ AGENTS/CLAUDE 重複統合
@@ -384,11 +408,13 @@ cc-harness-studio/
 │   ├── hc-runtime/            # フックテストベンチ・ループ検証ランナー・読み取り専用 claude -p ストリーム実行器
 │   ├── hc-spec/               # meta-lang Spec Studio エンジン（解析・証明ビュー・ゲート・エクスポート・テンプレート）
 │   ├── hc-prose/              # rubicon Prose Studio エンジン（Markdown 解析・判定表／状態機械の分析・互換性・ゲート・出力）
+│   ├── hc-doctor/             # harness-doctor IDE エンジン（43ルール診断・ベースライン差分・証拠インスペクタ・Quick Fix・CLI）
 │   └── hc-studio/             # ハイブリッド CLI・Axum REST/WS サーバ・ファイル監視・tao/wry ネイティブウィンドウ
 ├── ui/
 │   ├── public/                # アプリアイコン・ファビコン
 │   └── src/
-│       ├── views/             # TopologyView / LoopsView / ContextWorkbenchView / GuardrailsView / ExecutionLabView / SpecStudioView / ProseStudioView
+│       ├── views/             # TopologyView / DoctorView / LoopsView / ContextWorkbenchView / McpView / GuardrailsView / ExecutionLabView / SpecStudioView / ProseStudioView
+│       ├── doctor/            # Harness Doctor API・行ハイライト付き CodeMirror 6 エディタ・SARIF/Prompt/CI 出力モーダル
 │       ├── spec/              # meta-lang の CodeMirror 言語定義・決定表モデル・証明／状態機械／決定表／ゲート／出力パネル
 │       ├── prose/             # Markdown 仕様書向け CodeMirror 拡張・Quick Fix・診断／要件／モデル／ゲート／互換性パネル
 │       └── components/        # CodeEditor (CM6) / DiffDrawer / NodeInspector / CommandPalette
@@ -438,6 +464,7 @@ MIT License です。詳しくは [LICENSE](LICENSE) を見てください。
 - AI 実行基盤である Anthropic の [Claude Code](https://claude.com/claude-code)
 - Spec Studio の仕様言語と検証器である [meta-lang](https://github.com/karamage/meta-lang)
 - Prose Studio の Markdown 仕様書リンターである [rubicon](https://github.com/karamage/rubicon)
+- Harness Doctor IDE の 7 領域 43 ルール静的診断エンジンである [harness-doctor](https://github.com/karamage/harness-doctor)
 - グラフキャンバスとエディタを支える [React Flow / XYFlow](https://reactflow.dev) と [CodeMirror 6](https://codemirror.net)
 - 軽量ネイティブアプリと高速バックエンドを支える [wry](https://github.com/tauri-apps/wry)・[tao](https://github.com/tauri-apps/tao)・[Axum](https://github.com/tokio-rs/axum)
 - README の構成の参考にした [cc-auto-review](https://github.com/karamage/cc-auto-review) と [opcode](https://github.com/winfunc/opcode)

@@ -65,12 +65,14 @@ export function CommandPalette({
     if (!graph) return [];
     const list: Array<{ id: string; label: string; sub: string; badge: string; view: StudioView }> = [
       { id: '__v_topology', label: t('palette.view.topology'), sub: 'View 1', badge: 'View', view: 'topology' },
-      { id: '__v_loops', label: t('palette.view.loops'), sub: 'View 2', badge: 'View', view: 'loops' },
-      { id: '__v_context', label: t('palette.view.context'), sub: 'View 3', badge: 'View', view: 'context' },
-      { id: '__v_guardrails', label: t('palette.view.guardrails'), sub: 'View 4', badge: 'View', view: 'guardrails' },
-      { id: '__v_lab', label: t('palette.view.lab'), sub: 'View 5', badge: 'View', view: 'lab' },
-      { id: '__v_spec', label: t('palette.view.spec'), sub: 'View 6 · meta-lang', badge: 'View', view: 'spec' },
-      { id: '__v_prose', label: t('palette.view.prose'), sub: 'View 7 · rubicon', badge: 'View', view: 'prose' },
+      { id: '__v_doctor', label: t('palette.view.doctor'), sub: 'View 2 · harness-doctor', badge: 'View', view: 'doctor' },
+      { id: '__v_loops', label: t('palette.view.loops'), sub: 'View 3', badge: 'View', view: 'loops' },
+      { id: '__v_context', label: t('palette.view.context'), sub: 'View 4', badge: 'View', view: 'context' },
+      { id: '__v_mcp', label: t('nav.mcp.label'), sub: 'View 5 · MCP Sync', badge: 'View', view: 'mcp' },
+      { id: '__v_guardrails', label: t('palette.view.guardrails'), sub: 'View 6', badge: 'View', view: 'guardrails' },
+      { id: '__v_lab', label: t('palette.view.lab'), sub: 'View 7', badge: 'View', view: 'lab' },
+      { id: '__v_spec', label: t('palette.view.spec'), sub: 'View 8 · meta-lang', badge: 'View', view: 'spec' },
+      { id: '__v_prose', label: t('palette.view.prose'), sub: 'View 9 · rubicon', badge: 'View', view: 'prose' },
     ];
     for (const node of graph.topology_nodes) {
       const view: StudioView =

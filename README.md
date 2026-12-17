@@ -68,6 +68,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   - [7. Spec Studio — a live editor for meta-lang specifications](#7-spec-studio--a-live-editor-for-meta-lang-specifications)
   - [8. Prose Studio — a logic checker for the Markdown specs you already write](#8-prose-studio--a-logic-checker-for-the-markdown-specs-you-already-write)
   - [9. MCP Sync](#9-mcp-sync)
+  - [10. Harness Doctor IDE — 7-area, 43-rule static readiness check](#10-harness-doctor-ide--7-area-43-rule-static-readiness-check)
 - [🚀 Installation](#-installation)
 - [📖 Usage](#-usage)
   - [Studio workflow](#studio-workflow)
@@ -224,6 +225,22 @@ For CI, install the CLI with `cargo install --locked --path crates/hc-mcp`. Run 
 
 [Try the demo](https://karamage.github.io/cc-harness-studio/#mcp) · [CLI guide and safeguards](examples/mcp-drift/README.md) · [Design notes (Japanese)](docs/mcp-design.ja.md)
 
+### 10. Harness Doctor IDE — 7-area, 43-rule static readiness check
+
+Audit how ready your repository is for autonomous coding agents before handing over the keyboard. Built directly on **[harness-doctor](https://github.com/karamage/harness-doctor)** (`v0.2.0`), the **Doctor** view runs **43 deterministic, read-only rules across 7 areas** (`Context & Skills`, `Environment`, `Specifications`, `Tests & CI`, `Guardrails`, `Loop Bounds`, and `Observability`) with zero network calls and zero subprocess execution — and turns every finding into an interactive IDE workflow:
+
+- **Live Readiness Score & 7-Area Scorecard**: A persistent header health badge (`Doctor 71%`) and 7 clickable category cards track pass/fail/unknown/coverage live as you edit files or switch repositories.
+- **Line-Jump CodeMirror 6 Evidence Inspector**: Click any evidence location (including structured JSON/YAML fields like `mcpServers.postgres.args[1]` or `permissions.allow[0]`) to jump directly to the exact line in an embedded CodeMirror 6 editor. Files inside the Harness Sandbox (`AGENTS.md`, `CLAUDE.md`, `.claude/settings.json`, `.mcp.json`, `SKILL.md`, `.harness/**`, `specs/**`) are editable inline with `Cmd+S` Diff Preview; non-harness files open in safe Read-Only Inspector mode.
+- **1-Click Sandboxed Quick Fixes & Batch "Fix All"**: Automatically generate unified multi-file `TransactionPlan` diffs for fixable harness rules (`CTX-001/003/005/006/010`, `SPC-001/002/004`, `GRD-003/005`, `LOP-001/002/003`, `OBS-001`) — review every hunk, apply with automatic snapshot, and watch your score rise in real time.
+- **Baseline Diffing (New / Known / Resolved)**: Save `.harness/doctor-baseline.json` via Diff Preview to accept legacy findings, surface regressions with `NEW` badges, and track `Resolved` rules and score delta (`+14% vs baseline`).
+- **AI Fix Prompts, SARIF & CI Export**: Copy a copy-paste **AI Fix Prompt** (full report or single rule) straight into Claude Code or Codex, or export deterministic `harness-doctor/v1` JSON, **SARIF 2.1.0**, Markdown, GitHub Annotations, and ready-to-paste GitHub Actions YAML matching your active `--scope` and `--skip` settings.
+
+<p align="center">
+  <img src="docs/images/doctor.png" alt="CC Harness Studio Harness Doctor IDE: 7-area readiness scorecard, 43 static rules, Fix All quick fixes, and line-jump CodeMirror 6 evidence editor" width="880">
+  <br>
+  <sub>Harness Doctor IDE — inspect 7 areas / 43 static rules on <code>examples/pocket-ledger</code>, jump directly to highlighted line 22 of <code>AGENTS.md</code>, or apply sandboxed 1-click Quick Fixes with snapshot rollback.</sub>
+</p>
+
 ## 🚀 Installation
 
 ### Download (macOS, Apple Silicon / Intel)
@@ -298,6 +315,12 @@ cc-harness-studio studio [repo-path] --port 4173 --open
 cc-harness-studio check examples/pocket-ledger
 cc-harness-studio check examples/pocket-ledger --json
 
+# Run 7-area / 43-rule Harness Doctor readiness checks (human / json / sarif / markdown / github / prompt)
+cc-harness-studio doctor examples/pocket-ledger
+cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critical
+cc-harness-studio doctor examples/pocket-ledger --format prompt --scope context,guardrails
+cc-harness-studio doctor --explain VER-004
+
 # Compile loop graphs into /run-<name> commands & gate scripts
 cc-harness-studio compile examples/pocket-ledger --workflow feature-loop          # dry-run
 cc-harness-studio compile examples/pocket-ledger --workflow feature-loop --write  # apply with snapshot
@@ -348,6 +371,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 │   └── REST API + real-time TraceEvent stream over /ws
 ├── hc-spec (meta-lang integration: live analysis, UTF-16 offsets, outline, static gate, exports)
 ├── hc-prose (rubicon integration: Markdown spec analysis, exact decision-table gaps, compat, gate, scenes)
+├── hc-doctor (harness-doctor integration: 7-area/43-rule static readiness check, baseline diff, evidence inspector, sandboxed Quick Fixes, SARIF/Prompt exports)
 ├── hc-core (pure Rust domain engine)
 │   ├── Unified Harness Graph IR & .gitignore-aware scanner
 │   ├── Context Stack Simulator & AGENTS/CLAUDE deduplicator
@@ -386,11 +410,13 @@ cc-harness-studio/
 │   ├── hc-runtime/            # Hook Testbench, Loop Runner, Read-Only claude -p stream-json runner
 │   ├── hc-spec/               # meta-lang Spec Studio engine (analysis, proof views, gate, exports, templates)
 │   ├── hc-prose/              # rubicon Prose Studio engine (Markdown analysis, table/machine insight, compat, gate, scenes)
+│   ├── hc-doctor/             # harness-doctor IDE engine (43-rule audit, baseline diff, evidence inspector, Quick Fixes, CLI)
 │   └── hc-studio/             # Hybrid CLI, Axum REST/WS server, file watcher, tao/wry native desktop host
 ├── ui/
 │   ├── public/                # App icon & favicon
 │   └── src/
-│       ├── views/             # TopologyView, LoopsView, ContextWorkbenchView, GuardrailsView, ExecutionLabView, SpecStudioView, ProseStudioView
+│       ├── views/             # TopologyView, DoctorView, LoopsView, ContextWorkbenchView, McpView, GuardrailsView, ExecutionLabView, SpecStudioView, ProseStudioView
+│       ├── doctor/            # Harness Doctor API client, line-highlighting CodeMirror 6 editor, SARIF/Prompt/CI export modal
 │       ├── spec/              # meta-lang CodeMirror language, table model, proof/machine/table/gate/export panels
 │       ├── prose/             # Markdown spec language extensions, quick fixes, health/requirements/models/gate/compat panels
 │       └── components/        # CodeEditor (CM6), DiffDrawer, NodeInspector, CommandPalette
@@ -440,6 +466,7 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for detai
 - [Claude Code](https://claude.com/claude-code) by Anthropic
 - [meta-lang](https://github.com/karamage/meta-lang) — the specification language and verifier behind Spec Studio
 - [rubicon](https://github.com/karamage/rubicon) — the Markdown specification linter behind Prose Studio
+- [harness-doctor](https://github.com/karamage/harness-doctor) — the 7-area, 43-rule static readiness linter behind Harness Doctor IDE
 - [React Flow / XYFlow](https://reactflow.dev) and [CodeMirror 6](https://codemirror.net) for world-class graph & code editing
 - [wry](https://github.com/tauri-apps/wry), [tao](https://github.com/tauri-apps/tao), and [Axum](https://github.com/tokio-rs/axum) for the lightweight Rust native desktop & server stack
 - [cc-auto-review](https://github.com/karamage/cc-auto-review) and [opcode](https://github.com/winfunc/opcode) for README structure inspiration

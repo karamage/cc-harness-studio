@@ -1,0 +1,17 @@
+[package]
+name = "hc-doctor"
+edition.workspace = true
+version.workspace = true
+description = "harness-doctor によるハーネス環境診断エンジン（7領域43ルール・ベースライン差分・証拠インスペクタ・安全 Quick Fix・SARIF/Fix Prompt 出力）"
+
+[dependencies]
+harness-doctor = { git = "https://github.com/karamage/harness-doctor", tag = "v0.2.0" }
+hc-core = { path = "../hc-core" }
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

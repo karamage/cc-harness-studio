@@ -7,6 +7,7 @@
 //! 5. `run`: ヘッドレス・ワークフロー検証ランナー CLI
 
 mod desktop;
+mod doctor_api;
 mod server;
 mod prose_api;
 mod spec_api;
@@ -40,6 +41,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(about = "Run static 7-area / 43-rule harness readiness checks via harness-doctor")]
+    Doctor(hc_doctor::cli::DoctorArgs),
     #[command(about = "Compare and sync project MCP servers across Claude Code, Codex and Gemini CLI")]
     Mcp(hc_mcp::Options),
     /// ネイティブデスクトップウィンドウを起動（デフォルト）
@@ -89,6 +92,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Some(Commands::Doctor(opts)) => hc_doctor::cli::run(opts, cli.repo),
         Some(Commands::Mcp(opts)) => hc_mcp::run(opts, cli.repo),
         None => run_desktop(resolve_initial_repo(cli.repo, true)),
         Some(Commands::Desktop { path }) => run_desktop(resolve_initial_repo(path.or(cli.repo), true)),

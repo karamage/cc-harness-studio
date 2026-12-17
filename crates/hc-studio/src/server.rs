@@ -81,6 +81,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .route("/api/runs", get(api_list_runs))
         .merge(crate::spec_api::routes())
         .merge(crate::prose_api::routes())
+        .merge(crate::doctor_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
         .layer(axum::middleware::from_fn(local_requests))
