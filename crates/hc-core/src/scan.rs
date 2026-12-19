@@ -405,7 +405,10 @@ fn extract_imports(repo_root: &Path, from_rel: &str, raw: &str) -> Vec<ImportRef
     let mut seen = HashSet::new();
     let parent_dir = Path::new(from_rel).parent().unwrap_or_else(|| Path::new(""));
 
-    for cap in at_import_re().captures_iter(raw) {
+    let references = raw.lines().enumerate().flat_map(|(i, line)| {
+        at_import_re().captures_iter(line).map(move |cap| (i + 1, cap))
+    });
+    for (line, cap) in references {
         let raw_path = cap[1].trim();
         let raw_ref = format!("@{raw_path}");
         if !seen.insert(raw_ref.clone()) {
@@ -432,6 +435,7 @@ fn extract_imports(repo_root: &Path, from_rel: &str, raw: &str) -> Vec<ImportRef
             (raw_path.to_string(), false, 0)
         };
         out.push(ImportRef {
+            line,
             raw_ref,
             resolved_path,
             exists,

@@ -20,6 +20,7 @@ import { CodeEditor } from './CodeEditor';
 interface NodeInspectorProps {
   graph: HarnessGraph;
   nodeId: string | null;
+  focusLine?: number | null;
   onClose: () => void;
   onPreviewFileEdit: (relPath: string, content: string, title?: string) => Promise<void>;
   onJumpToView: (view: StudioView, focusId?: string) => void;
@@ -28,6 +29,7 @@ interface NodeInspectorProps {
 export function NodeInspector({
   graph,
   nodeId,
+  focusLine,
   onClose,
   onPreviewFileEdit,
   onJumpToView,
@@ -249,6 +251,7 @@ export function NodeInspector({
           </div>
           <div className="flex-1 min-h-0 p-2">
             <CodeEditor
+              focusLine={focusLine}
               value={editorVal}
               language={activeLang}
               onChange={setEditorVal}

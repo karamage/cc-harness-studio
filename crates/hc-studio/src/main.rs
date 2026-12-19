@@ -9,6 +9,7 @@
 
 mod desktop;
 mod doctor_api;
+mod improvements;
 mod prose_api;
 mod review_server;
 mod server;

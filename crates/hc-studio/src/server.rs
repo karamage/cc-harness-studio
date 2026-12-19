@@ -59,6 +59,7 @@ pub(crate) fn extract_locale(headers: &HeaderMap) -> Locale {
 pub fn build_router(state: Arc<StudioState>) -> Router {
     Router::new()
         .route("/api/graph", get(api_get_graph))
+        .route("/api/overview", get(api_overview))
         .route("/api/mcp/inspect", post(api_mcp_inspect))
         .route("/api/mcp/preview", post(api_mcp_preview))
         .route("/api/projects", get(api_get_projects))
@@ -138,6 +139,21 @@ async fn api_mcp_preview(
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .map(Json)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+async fn api_overview(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<crate::improvements::Overview> {
+    let locale = extract_locale(&headers);
+    let repo = st.repo_root.read().await.clone();
+    let overview = tokio::task::spawn_blocking(move || {
+        with_locale(locale, || crate::improvements::scan(&repo, find_sample_repo().as_deref()))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(overview))
 }
 
 async fn api_get_graph(

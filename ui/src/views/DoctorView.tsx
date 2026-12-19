@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
-import type { HarnessGraph, StudioView, TransactionPlan } from '../types';
+import type { HarnessGraph, Improvement, StudioView, TransactionPlan } from '../types';
 import { doctorApi } from '../doctor/api';
 import { DoctorCodeEditor, type DoctorLineMarker } from '../doctor/DoctorCodeEditor';
 import { DoctorExportModal } from '../doctor/DoctorExportModal';
@@ -51,6 +51,7 @@ import type {
 } from '../doctor/types';
 
 interface DoctorViewProps {
+  initialFocus?: Improvement | null;
   graph: HarnessGraph;
   onStagePlan: (plan: TransactionPlan) => void;
   onJumpToView: (view: StudioView) => void;
@@ -136,6 +137,7 @@ const STUDIO_VIEW_LABELS: Record<string, { en: string; ja: string }> = {
 };
 
 export function DoctorView({
+  initialFocus,
   graph,
   onStagePlan,
   onJumpToView,
@@ -162,7 +164,7 @@ export function DoctorView({
   const [query, setQuery] = useState('');
 
   // 選択中のルールと詳細解説
-  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
+  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(initialFocus?.rule_id ?? null);
   const [explainOpen, setExplainOpen] = useState(false);
   const [explanation, setExplanation] = useState<DoctorRuleExplanation | null>(null);
   const [explainLoading, setExplainLoading] = useState(false);
@@ -208,17 +210,20 @@ export function DoctorView({
     }
   }, [graph.repo_root]);
 
+  const diagnosisGeneration = useRef(0);
   const runDiagnosis = useCallback(async () => {
+    const generation = ++diagnosisGeneration.current;
     setLoading(true);
     try {
       const next = await doctorApi.diagnose(diagnoseReq);
+      if (generation !== diagnosisGeneration.current) return;
       setReport(next);
       setError('');
       onReportUpdated?.(next);
     } catch (e) {
-      setError(String(e));
+      if (generation === diagnosisGeneration.current) setError(String(e));
     } finally {
-      setLoading(false);
+      if (generation === diagnosisGeneration.current) setLoading(false);
     }
   }, [diagnoseReq, onReportUpdated]);
 
@@ -285,8 +290,11 @@ export function DoctorView({
       return;
     }
     const firstEv = selectedRule.evidence.find((e) => e.path.length > 0) ?? null;
-    setActiveEvidence(firstEv);
-  }, [selectedRule?.id, selectedRule?.evidence.length]);
+    const focused = initialFocus?.rule_id === selectedRule.id
+      ? selectedRule.evidence.find((ev) => ev.path === initialFocus.path && ev.line === initialFocus.line && ev.field === initialFocus.field)
+      : null;
+    setActiveEvidence(focused ?? firstEv);
+  }, [selectedRule?.id, selectedRule?.evidence.length, initialFocus?.line]);
 
   // 証拠ファイル読み込み（ディスク更新後も未編集なら最新を再読込・field から該当行も自動解決）
   const dirty = fileView !== null && fileDraft !== fileView.content;

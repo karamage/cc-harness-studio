@@ -27,6 +27,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
             if !imp.exists {
                 diags.push(Diagnostic {
                     id: next_id(),
+                    broken_import: Some(imp.clone()),
                     code: "BROKEN_IMPORT".into(),
                     severity: DiagnosticSeverity::Blocker,
                     category: "Context".into(),
@@ -60,6 +61,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if hook.command.contains("$CLAUDE_FILE_PATHS") || hook.command.contains("${CLAUDE_FILE_PATHS}") {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "BROKEN_HOOK_ENV_VAR".into(),
                 severity: DiagnosticSeverity::Blocker,
                 category: "Guardrails".into(),
@@ -91,6 +93,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if hook.script_exists == Some(false) {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "MISSING_HOOK_SCRIPT".into(),
                 severity: DiagnosticSeverity::Blocker,
                 category: "Guardrails".into(),
@@ -125,6 +128,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if hook.script_exists == Some(true) && hook.script_executable == Some(false) {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "SCRIPT_NOT_EXECUTABLE".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Guardrails".into(),
@@ -162,6 +166,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if agent.permission_matrix.unrestricted {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "UNRESTRICTED_AGENT".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Agents".into(),
@@ -200,6 +205,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if !rule.enforced && rule.kind != crate::ir::SoftRuleKind::Convention {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "UNENFORCED_SOFT_RULE".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Guardrails".into(),
@@ -242,6 +248,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if !dup.already_imports_agents && dup.overlap_ratio >= 0.45 {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "DUPLICATE_ROOT_CONTEXT".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Context".into(),
@@ -285,6 +292,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if has_feedback && wf.loop_frames.is_empty() {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "UNBOUNDED_LOOP".into(),
                 severity: DiagnosticSeverity::Blocker,
                 category: "Loops".into(),
@@ -307,6 +315,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if !has_gate {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "WORKFLOW_WITHOUT_GATE".into(),
                 severity: DiagnosticSeverity::Warning,
                 category: "Loops".into(),
@@ -329,6 +338,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if wf.compiled_command_path.is_none() {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "UNCOMPILED_WORKFLOW".into(),
                 severity: DiagnosticSeverity::Optimization,
                 category: "Loops".into(),
@@ -367,6 +377,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         if skill.referenced_by.is_empty() {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "ORPHAN_SKILL".into(),
                 severity: DiagnosticSeverity::Optimization,
                 category: "Bundles".into(),
@@ -398,6 +409,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
         {
             diags.push(Diagnostic {
                 id: next_id(),
+                broken_import: None,
                 code: "WEAK_SKILL_TRIGGER".into(),
                 severity: DiagnosticSeverity::Optimization,
                 category: "Bundles".into(),
@@ -421,6 +433,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
             if !script.executable && (script.rel_path.ends_with(".sh") || script.rel_path.ends_with(".py")) {
                 diags.push(Diagnostic {
                     id: next_id(),
+                    broken_import: None,
                     code: "SKILL_SCRIPT_NOT_EXECUTABLE".into(),
                     severity: DiagnosticSeverity::Warning,
                     category: "Bundles".into(),
@@ -449,6 +462,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
     if graph.always_on_tokens > graph.token_budget {
         diags.push(Diagnostic {
             id: next_id(),
+            broken_import: None,
             code: "CONTEXT_BUDGET_EXCEEDED".into(),
             severity: DiagnosticSeverity::Warning,
             category: "Context".into(),
@@ -479,6 +493,7 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
     if !graph.hooks.iter().any(|h| h.stage == HookStage::Stop) && !graph.detected_scripts.is_empty() {
         diags.push(Diagnostic {
             id: next_id(),
+            broken_import: None,
             code: "MISSING_STOP_HOOK".into(),
             severity: DiagnosticSeverity::Optimization,
             category: "Guardrails".into(),

@@ -66,6 +66,8 @@ pub enum ContextScope {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportRef {
     pub raw_ref: String,
+    #[serde(default)]
+    pub line: usize,
     pub resolved_path: String,
     pub exists: bool,
     pub tokens: usize,
@@ -398,6 +400,8 @@ pub struct Diagnostic {
     pub detail: String,
     pub target_node_id: Option<String>,
     pub file_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken_import: Option<ImportRef>,
     pub quick_fix_id: Option<String>,
     pub quick_fix_label: Option<String>,
 }

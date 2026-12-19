@@ -1,26 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  FileCheck2,
   AlertOctagon,
   GitBranch,
   Globe,
-  Layers,
-  Network,
-  PlugZap,
-  ScrollText,
   RefreshCw,
   Search,
-  Shield,
   Stethoscope,
-  Workflow,
 } from 'lucide-react';
 import { api } from './api';
-import { SUPPORTED_LOCALES, useI18n, type MessageKey } from './i18n';
+import { SUPPORTED_LOCALES, useI18n } from './i18n';
 import type {
   AiPreflightStatus,
   ExecutionRun,
-  HarnessGraph,
+  Overview,
   HookStage,
   LoopGraph,
   SnapshotMeta,
@@ -32,7 +24,8 @@ import { McpView } from './views/McpView';
 import { DoctorView } from './views/DoctorView';
 import { TopologyView } from './views/TopologyView';
 import { doctorApi } from './doctor/api';
-import type { DoctorReport } from './doctor/types';
+import { currentView, NAV_ITEMS } from './navigation';
+import { ConsoleView } from './views/ConsoleView';
 import { LoopsView } from './views/LoopsView';
 import { ContextWorkbenchView } from './views/ContextWorkbenchView';
 import { GuardrailsView } from './views/GuardrailsView';
@@ -44,51 +37,41 @@ import { DiffDrawer } from './components/DiffDrawer';
 import { CommandPalette } from './components/CommandPalette';
 import { RepoSwitcher, isDesktopHost } from './components/RepoSwitcher';
 
-const NAV_ITEMS: Array<{
-  id: StudioView;
-  labelKey: MessageKey;
-  shortKey: MessageKey;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: 'topology', labelKey: 'nav.topology.label', shortKey: 'nav.topology.short', icon: Network },
-  { id: 'doctor', labelKey: 'nav.doctor.label', shortKey: 'nav.doctor.short', icon: Stethoscope },
-  { id: 'loops', labelKey: 'nav.loops.label', shortKey: 'nav.loops.short', icon: Workflow },
-  { id: 'context', labelKey: 'nav.context.label', shortKey: 'nav.context.short', icon: Layers },
-  { id: 'mcp', labelKey: 'nav.mcp.label', shortKey: 'nav.mcp.short', icon: PlugZap },
-  { id: 'guardrails', labelKey: 'nav.guardrails.label', shortKey: 'nav.guardrails.short', icon: Shield },
-  { id: 'lab', labelKey: 'nav.lab.label', shortKey: 'nav.lab.short', icon: Activity },
-  { id: 'spec', labelKey: 'nav.spec.label', shortKey: 'nav.spec.short', icon: ScrollText },
-  { id: 'prose', labelKey: 'nav.prose.label', shortKey: 'nav.prose.short', icon: FileCheck2 },
-];
-
 export default function App() {
   const { locale, setLocale, t } = useI18n();
-  const [graph, setGraph] = useState<HarnessGraph | null>(null);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const graph = overview?.graph ?? null;
+  const doctorReport = overview?.doctor;
+  const [loading, setLoading] = useState(true);
+  const [scanError, setScanError] = useState('');
+  const generation = useRef(0);
+  const repoRoot = useRef<string | null>(null);
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const [templates, setTemplates] = useState<LoopGraph[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
   const [runs, setRuns] = useState<ExecutionRun[]>([]);
   const [aiPreflight, setAiPreflight] = useState<AiPreflightStatus | null>(null);
-  const [doctorReport, setDoctorReport] = useState<DoctorReport | null>(null);
+  const focusedItem = overview?.items.find((item) => item.key === focusKey);
   const [sampleRepo, setSampleRepo] = useState<string | null>(null);
   const [recentRepos, setRecentRepos] = useState<string[]>([]);
 
-  const [view, setView] = useState<StudioView>(() => {
-    const p = new URLSearchParams(window.location.search).get('view');
-    if (
-      p === 'topology' ||
-      p === 'doctor' ||
-      p === 'loops' ||
-      p === 'context' ||
-      p === 'guardrails' ||
-      p === 'lab' ||
-      p === 'spec' ||
-      p === 'prose' ||
-      p === 'mcp'
-    ) {
-      return p;
-    }
-    return 'topology';
-  });
+  const [view, changeView] = useState<StudioView>(currentView);
+  const setView = useCallback((next: StudioView) => {
+    if (next === view) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', next);
+    window.history.pushState(null, '', url);
+    changeView(next);
+    setFocusKey(null);
+  }, [view]);
+  useEffect(() => {
+    const back = () => {
+      setFocusKey(null);
+      changeView(currentView());
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   // Spec Studio は一度開いたら非表示時もマウントを保ち、未保存の編集を保持する
   const [specMounted, setSpecMounted] = useState(view === 'spec');
@@ -120,21 +103,33 @@ export default function App() {
     }, 4500);
   }, []);
 
+  // リポジトリや表示言語の切替後に古い応答で上書きしない。
   const refreshAll = useCallback(async () => {
+    const current = ++generation.current;
+    setLoading(true);
+    setScanError('');
     try {
-      const [g, snaps, r, proj] = await Promise.all([
-        api.getGraph(),
-        api.getSnapshots(),
-        api.getRuns(),
-        api.getProjects(),
-      ]);
-      setGraph(g);
-      setSnapshots(snaps);
-      setRuns(r);
-      setSampleRepo(proj.sample_repo);
-      setRecentRepos(proj.recent);
+      const result = await api.getOverview();
+      if (current !== generation.current) return;
+      repoRoot.current = result.graph.repo_root;
+      setOverview(result);
+      void api.getSnapshots().then((snaps) => {
+        if (current === generation.current) setSnapshots(snaps);
+      }).catch((e) => notify('err', String(e)));
+      void api.getRuns().then((r) => {
+        if (current === generation.current) setRuns(r);
+      }).catch((e) => notify('err', String(e)));
+      void api.getProjects().then((projects) => {
+        if (current !== generation.current) return;
+        setSampleRepo(projects.sample_repo);
+        setRecentRepos(projects.recent);
+      }).catch((e) => notify('err', String(e)));
     } catch (e) {
+      if (current !== generation.current) return;
+      setScanError(String(e));
       notify('err', String(e));
+    } finally {
+      if (current === generation.current) setLoading(false);
     }
   }, [notify]);
 
@@ -144,36 +139,29 @@ export default function App() {
     void api.getAiPreflight().then(setAiPreflight).catch(() => {});
   }, [refreshAll, locale]);
 
-  // ヘッダーの Harness Doctor スコアバッジを常に最新に保つ（Doctor 画面外でもリアルタイム更新）
-  useEffect(() => {
-    if (!graph || view === 'doctor') return;
-    let alive = true;
-    void doctorApi
-      .diagnose({ use_baseline: true })
-      .then((rep) => {
-        if (alive) setDoctorReport(rep);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [graph, view]);
-
-  // ネイティブメニュー等でリポジトリが切り替わったときに全体を再取得する（WS ハンドラから最新の関数を呼ぶため ref 経由）
-  const onRepoChangedRef = useRef<() => void>(() => {});
-  onRepoChangedRef.current = () => {
+  // ネイティブメニュー等でリポジトリが切り替わったときに全体を再取得する
+  const onRepoChanged = useCallback((root: string) => {
+    // 同じ切替の API 応答と WebSocket 通知が届いても初期化は一度だけ行う。
+    if (root === repoRoot.current) return;
+    repoRoot.current = root;
+    setOverview(null);
+    setSnapshots([]);
+    setRuns([]);
+    setDrawerOpen(false);
+    setFocusKey(null);
     setSelectedNodeId(null);
     setFocusWorkflow(null);
     setFocusContextId(null);
     setPendingPlan(null);
     void refreshAll();
-  };
+  }, [refreshAll]);
 
   // WebSocket ライブ接続（ファイル監視同期＆リアルタイム実行トレース）
   useEffect(() => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
     let ws: WebSocket | null = null;
+    let refreshTimer: number | undefined;
     let alive = true;
     const connect = () => {
       if (!alive) return;
@@ -182,7 +170,7 @@ export default function App() {
         try {
           const parsed = JSON.parse(msg.data);
           if (parsed.type === 'repo_changed') {
-            onRepoChangedRef.current();
+            onRepoChanged(parsed.payload.repo_root);
           } else if (parsed.type === 'spec_changed') {
             // Spec Studio へ .meta ファイルの変更を通知する
             window.dispatchEvent(new CustomEvent('hc:spec-changed', { detail: parsed.payload }));
@@ -190,7 +178,8 @@ export default function App() {
             // Prose Studio へ Markdown 仕様書の変更を通知する
             window.dispatchEvent(new CustomEvent('hc:prose-changed', { detail: parsed.payload }));
           } else if (parsed.type === 'graph_changed') {
-            void api.getGraph().then(setGraph).catch(() => {});
+            window.clearTimeout(refreshTimer);
+            refreshTimer = window.setTimeout(() => void refreshAll(), 180);
           } else if (parsed.type === 'trace') {
             setTraceEvents((prev) => [parsed.payload as TraceEvent, ...prev].slice(0, 200));
           } else if (parsed.type === 'run_finished') {
@@ -207,9 +196,10 @@ export default function App() {
     connect();
     return () => {
       alive = false;
+      window.clearTimeout(refreshTimer);
       ws?.close();
     };
-  }, []);
+  }, [onRepoChanged, refreshAll]);
 
   // グローバルキーボードショートカット (Cmd+K)
   useEffect(() => {
@@ -234,10 +224,8 @@ export default function App() {
     setApplying(true);
     try {
       const res = await api.applyTransaction(plan, selectedPaths);
-      setGraph(res.graph);
+      void refreshAll();
       setPendingPlan(null);
-      const snaps = await api.getSnapshots();
-      setSnapshots(snaps);
       notify('ok', t('toast.applySuccess', { id: res.snapshot.id }));
     } catch (e) {
       notify('err', String(e));
@@ -249,7 +237,7 @@ export default function App() {
   const handleRollback = async (snapshotId: string) => {
     try {
       const res = await api.rollbackSnapshot(snapshotId);
-      setGraph(res.graph);
+      void refreshAll();
       notify('ok', t('toast.rollbackSuccess', { id: snapshotId, count: res.restored_files.length }));
     } catch (e) {
       notify('err', String(e));
@@ -259,7 +247,7 @@ export default function App() {
   const handleOpenRepoDialog = async () => {
     try {
       const g = await api.openProject({ pick_dialog: true });
-      setGraph(g);
+      onRepoChanged(g.repo_root);
       notify('ok', t('toast.repoOpened', { name: g.repo_name }));
     } catch (e) {
       const msg = String(e);
@@ -272,7 +260,7 @@ export default function App() {
   const handleOpenPath = async (path: string) => {
     try {
       const g = await api.openProject({ path });
-      setGraph(g);
+      onRepoChanged(g.repo_root);
       notify(
         'ok',
         path === sampleRepo
@@ -302,7 +290,8 @@ export default function App() {
   const budgetPct = graph
     ? Math.min(100, Math.round((graph.always_on_tokens / Math.max(1, graph.token_budget)) * 100))
     : 0;
-  const blockerCount = graph?.diagnostics.filter((d) => d.severity === 'blocker').length ?? 0;
+  const currentItems = overview?.items.filter((item) => !item.sample) ?? [];
+  const blockerCount = currentItems.filter((item) => item.priority === 'critical').length;
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#090b10] text-[#e6eaf2] overflow-hidden">
@@ -315,7 +304,7 @@ export default function App() {
               alt="CC Harness Studio"
               className="w-6 h-6 rounded-md shadow-sm"
             />
-            <span className="text-xs font-bold tracking-tight text-slate-100">
+            <span className="hidden lg:block text-xs font-bold tracking-tight text-slate-100">
               CC Harness Studio
             </span>
           </div>
@@ -330,7 +319,7 @@ export default function App() {
           />
 
           {graph?.git_branch && (
-            <span className="px-2 py-0.5 rounded bg-[#141b2a] border border-[#212b40] text-[11px] font-mono text-slate-300 flex items-center gap-1 shrink-0">
+            <span className="px-2 py-0.5 rounded bg-[#141b2a] border border-[#212b40] text-[11px] font-mono text-slate-300 hidden lg:flex items-center gap-1 shrink-0">
               <GitBranch className="w-3 h-3 text-indigo-400" />
               {graph.git_branch}
             </span>
@@ -342,7 +331,7 @@ export default function App() {
         {graph && (
           <button
             onClick={() => setView('context')}
-            className="hidden md:flex items-center gap-2.5 px-3 py-1 rounded-lg bg-[#111624] hover:bg-[#161e30] border border-[#1f293e] transition"
+            className="hidden xl:flex items-center gap-2.5 px-3 py-1 rounded-lg bg-[#111624] hover:bg-[#161e30] border border-[#1f293e] transition"
             title={t('header.alwaysOnContextTitle')}
           >
             <span className="text-[10.5px] text-slate-400">{t('header.alwaysOnContext')}</span>
@@ -409,7 +398,7 @@ export default function App() {
                   : `${doctorReport.summary.score}%`
                 : '…'}
             </span>
-            {doctorReport && doctorReport.summary.critical_failures > 0 && (
+            {view !== 'console' && doctorReport && doctorReport.summary.critical_failures > 0 && (
               <span className="px-1 rounded bg-rose-500/30 text-[10px] font-mono text-rose-100">
                 {doctorReport.summary.critical_failures}
               </span>
@@ -417,7 +406,8 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setView('lab')}
+            title={t('nav.console.label')}
+            onClick={() => setView('console')}
             className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 ${
               blockerCount > 0
                 ? 'bg-rose-500/15 border-rose-500/50 text-rose-200'
@@ -430,7 +420,7 @@ export default function App() {
             <span>
               {blockerCount > 0
                 ? t('header.blockerCount', { count: blockerCount })
-                : t('header.diagnosticsCount', { count: graph?.diagnostics.length ?? 0 })}
+                : t('header.diagnosticsCount', { count: overview ? currentItems.length : '…' })}
             </span>
           </button>
 
@@ -456,20 +446,20 @@ export default function App() {
             ))}
           </div>
 
-          <button
+          {view !== 'console' && <button
             onClick={() => void refreshAll()}
             className="p-1.5 rounded-md hover:bg-[#1a2235] text-slate-400 hover:text-slate-100"
             title={t('header.rescanRepo')}
           >
             <RefreshCw className="w-3.5 h-3.5" />
-          </button>
+          </button>}
         </div>
       </header>
 
       {/* 2. メイン空間: 左スリムアクティビティレール ＋ 中央キャンバス/ワークベンチ ＋ 右インスペクタ */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* 左端アクティビティレール */}
-        <aside className="w-16 overflow-y-auto border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
+        {view !== 'console' && <aside className="w-16 overflow-y-auto border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -489,31 +479,63 @@ export default function App() {
                 {item.id === 'doctor' && doctorReport && doctorReport.summary.critical_failures > 0 && (
                   <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
                 )}
-                {item.id === 'lab' && blockerCount > 0 && (
+                {item.id === 'console' && blockerCount > 0 && (
                   <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
                 )}
               </button>
             );
           })}
-        </aside>
+        </aside>}
 
         {/* 中央＋右インスペクタ＋下部ドロワー */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
           <div className="flex-1 min-h-0 flex overflow-hidden">
             {/* 中央メインワークスペース */}
             <main className="flex-1 min-w-0 overflow-hidden">
-              {!graph ? (
-                <div className="h-full flex items-center justify-center text-slate-400 text-xs">
-                  {t('app.analyzingGraph')}
+              {!overview || !graph ? (
+                <div className="h-full flex flex-col items-center justify-center gap-3 text-slate-400 text-xs">
+                  {scanError ? <>
+                    <div role="alert">{t('home.failed')} {scanError}</div>
+                    <button onClick={() => void refreshAll()} className="text-indigo-300">{t('home.recheck')}</button>
+                  </> : t('app.analyzingGraph')}
                 </div>
               ) : (
                 <>
+                  <div className={view === 'console' ? 'h-full' : 'hidden'}>
+                    <ConsoleView
+                      key={graph.repo_root}
+                      overview={overview}
+                      error={scanError}
+                      loading={loading}
+                      onRefresh={refreshAll}
+                      onNavigate={(next, focus) => {
+                        const d = graph.diagnostics.find((d) => d.id === focus?.diagnostic_id);
+                        setView(next);
+                        setFocusKey(focus?.key ?? null);
+                        if (next === 'topology') setSelectedNodeId(d?.target_node_id ?? null);
+                        if (next === 'context') setFocusContextId(d?.target_node_id ?? null);
+                        if (next === 'loops') setFocusWorkflow(d?.target_node_id?.replace(/^wf:/, '') ?? null);
+                      }}
+                      onPreview={async (item, fixId) => {
+                        const current = generation.current;
+                        try {
+                          let plan: TransactionPlan;
+                          if (fixId) plan = await api.quickFix(fixId);
+                          else if (item.rule_id) plan = await doctorApi.quickFix(item.rule_id);
+                          else return;
+                          if (current === generation.current) stagePlan(plan);
+                        } catch (e) {
+                          notify('err', String(e));
+                        }
+                      }}
+                    />
+                  </div>
                   {view === 'doctor' && (
                     <DoctorView
                       graph={graph}
+                      initialFocus={focusedItem}
                       onStagePlan={stagePlan}
                       onJumpToView={setView}
-                      onReportUpdated={setDoctorReport}
                       notify={notify}
                     />
                   )}
@@ -727,6 +749,8 @@ export default function App() {
               <NodeInspector
                 graph={graph}
                 nodeId={selectedNodeId}
+                focusLine={focusedItem?.path && graph.contexts.some((c) => c.id === selectedNodeId && c.rel_path === focusedItem.path)
+                  ? focusedItem.line : null}
                 onClose={() => setSelectedNodeId(null)}
                 onPreviewFileEdit={async (relPath, content, title) => {
                   try {

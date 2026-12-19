@@ -293,12 +293,12 @@ open "target/CC Harness Studio.app"
 ### Studio workflow
 
 ```
-Open repo → Inspect Topology Canvas → Wire nodes / Design Loop → Simulate Context → Test Hooks → Review Diff & Apply
+Open a repository → Review the top finding → Inspect evidence or preview a fix → Apply → Rescan
 ```
 
-1. **Try the built-in sample first**: run `cargo run -p cc-harness-studio` (or open `examples/pocket-ledger`) to explore a realistic monorepo harness containing hierarchical `AGENTS.md`, glob-scoped `.claude/rules/`, bundled skill scripts, a working `PreToolUse` Drizzle blocker hook, and intentional harness issues ready for 1-click Quick Fixes.
-2. **Design & wire**: switch across the 5 left-rail modes (`Topology`, `Loops`, `Context`, `Guardrails`, `Lab`) or press **`Cmd+K`** to search nodes or scaffold new harness assets.
-3. **Verify before applying**: inspect all generated files in the bottom **Diff Review** drawer, toggle individual files if desired, and click **Apply with Snapshot**.
+1. **Start with one finding.** Run `cargo run -p cc-harness-studio -- desktop examples/pocket-ledger`. The main console combines Studio and Doctor results. Open the first finding to inspect the missing reference on line 22 of `AGENTS.md`.
+2. **Choose what to do next.** Use **Defer** to set an item aside for this session, or **View all** to filter by priority, source, impact or action. **All tools** and **Cmd+K** open the nine workspaces. Existing links such as `?view=topology` still work.
+3. **Review changes.** Previewing a fix leaves the files untouched. Check the proposed changes in **Diff Review** before choosing **Apply with Snapshot**. The console refreshes after application.
 
 ### Headless CLI (CI & scripting)
 

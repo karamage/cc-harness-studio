@@ -292,13 +292,17 @@ open "target/CC Harness Studio.app"
 
 ### スタジオでの作業フロー
 
+<p align="center">
+  <img src="docs/images/console.png" width="880" alt="メインコンソールで参照切れを最優先に表示し、AGENTS.md の22行目へ案内する例">
+</p>
+
 ```
-リポジトリを開く → Topology で全体俯瞰＆配線 → Loops で自律ループ設計 → Context 積層試算 → Hook テストベンチ → Diff 確認＆適用
+リポジトリを開く → 最優先の1件を確認 → 根拠を調べる・修正差分を見る → 適用 → 再診断
 ```
 
-1. **同梱サンプルで試す**: `cargo run -p cc-harness-studio`（または `examples/pocket-ledger` を開く）と、階層 `AGENTS.md`・Glob ルール・スキル同梱スクリプト・実動する Drizzle 編集ブロックフック・1 クリック Quick Fix 可能な意図的課題を含む実践サンプルをすぐ体験できます。
-2. **設計・配線・作成**: 左レールの 5 モード（`Topology` / `Loops` / `Context` / `Guardrails` / `Lab`）を切り替えながら操作し、**`Cmd+K`** でノード検索や新規アセット生成を行えます。
-3. **安全に適用**: すべての変更は下部の **変更 Diff レビュー** ドロワーに積まれます。差分と対象ファイルを確認し、「スナップショット保存して適用」を押して反映します。
+1. **最初の1件を確認する。** `cargo run -p cc-harness-studio -- desktop examples/pocket-ledger` で同梱サンプルを開きます。メインコンソールは通常診断とDoctorの結果をまとめて表示します。先頭のボタンを押すと、参照切れがある `AGENTS.md` の22行目を確認できます。
+2. **次の作業を選ぶ。** 「今回は保留」で項目を一時的に外せます。「すべて見る」では優先度・診断元・影響範囲・対応方法で絞り込めます。「すべての機能」と **Cmd+K** から既存の9画面を開けます。`?view=topology` などの直接リンクも使えます。
+3. **差分を確認する。** 「修正差分を見る」ではファイルは変更されません。下部の「変更 Diff レビュー」で内容と対象ファイルを確認し、「スナップショット保存して適用」を押すと、コンソールの診断結果が更新されます。
 
 ### ヘッドレス CLI（CI・自動化向け）
 
@@ -413,7 +417,7 @@ cc-harness-studio/
 ├── ui/
 │   ├── public/                # アプリアイコン・ファビコン
 │   └── src/
-│       ├── views/             # TopologyView / DoctorView / LoopsView / ContextWorkbenchView / McpView / GuardrailsView / ExecutionLabView / SpecStudioView / ProseStudioView
+│       ├── views/             # ConsoleView / TopologyView / DoctorView / LoopsView / ContextWorkbenchView / McpView / GuardrailsView / ExecutionLabView / SpecStudioView / ProseStudioView
 │       ├── doctor/            # Harness Doctor API・行ハイライト付き CodeMirror 6 エディタ・SARIF/Prompt/CI 出力モーダル
 │       ├── spec/              # meta-lang の CodeMirror 言語定義・決定表モデル・証明／状態機械／決定表／ゲート／出力パネル
 │       ├── prose/             # Markdown 仕様書向け CodeMirror 拡張・Quick Fix・診断／要件／モデル／ゲート／互換性パネル

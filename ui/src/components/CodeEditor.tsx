@@ -17,6 +17,7 @@ interface CodeEditorProps {
   onSave?: () => void;
   readOnly?: boolean;
   className?: string;
+  focusLine?: number | null;
 }
 
 function getLangExtension(language?: string) {
@@ -45,6 +46,7 @@ export function CodeEditor({
   onSave,
   readOnly = false,
   className = '',
+  focusLine,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -111,6 +113,13 @@ export function CodeEditor({
       });
     }
   }, [value]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !focusLine || focusLine < 1 || focusLine > view.state.doc.lines) return;
+    const line = view.state.doc.line(focusLine);
+    view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
+  }, [focusLine, language, readOnly]);
 
   return (
     <div

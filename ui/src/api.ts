@@ -4,6 +4,7 @@ import type {
   ContextSimulationResult,
   ExecutionRun,
   HarnessGraph,
+  Overview,
   HookStage,
   HookTestResult,
   LoopGraph,
@@ -30,6 +31,8 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getOverview: () => request<Overview>('/api/overview'),
+
   getGraph: () => request<HarnessGraph>('/api/graph'),
 
   getProjects: () =>

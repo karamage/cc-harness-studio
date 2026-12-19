@@ -1,4 +1,4 @@
-export type StudioView = 'topology' | 'doctor' | 'loops' | 'context' | 'guardrails' | 'lab' | 'spec' | 'prose' | 'mcp';
+export type StudioView = 'console' | 'topology' | 'doctor' | 'loops' | 'context' | 'guardrails' | 'lab' | 'spec' | 'prose' | 'mcp';
 
 export type DiagnosticSeverity = 'blocker' | 'warning' | 'optimization';
 
@@ -22,6 +22,7 @@ export const HOOK_STAGES: HookStage[] = [
 ];
 
 export interface ImportRef {
+  line: number;
   raw_ref: string;
   resolved_path: string;
   exists: boolean;
@@ -245,7 +246,29 @@ export interface TopologyEdge {
   broken: boolean;
 }
 
+export interface Improvement {
+  key: string;
+  diagnostic_id: string | null;
+  preview: boolean;
+  rule_id: string | null;
+  path: string;
+  field: string | null;
+  line: number | null;
+  priority: 'critical' | 'warning' | 'improvement' | 'unknown';
+  reach: 'root' | 'multiple' | 'local';
+  is_new: boolean;
+  sample: boolean;
+}
+
+export interface Overview {
+  graph: HarnessGraph;
+  doctor: import('./doctor/types').DoctorReport | null;
+  doctor_error: string | null;
+  items: Improvement[];
+}
+
 export interface Diagnostic {
+  broken_import?: ImportRef;
   id: string;
   code: string;
   severity: DiagnosticSeverity;
