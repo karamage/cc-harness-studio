@@ -311,6 +311,97 @@ export interface AutoPreview {
   stop_conditions: AutoStopConditions;
 }
 
+export type AutoRunStatus = 'running' | 'completed' | 'stopped' | 'failed' | 'interrupted';
+
+export type AutoPhase = 'preparing' | 'applying' | 'verifying' | 'rolling_back' | 'finished';
+
+export type AutoStopReason =
+  | 'no_more_candidates'
+  | 'user_stopped'
+  | 'verification_failed_rolled_back'
+  | 'rollback_deferred'
+  | 'repeated_failure'
+  | 'conflict_or_changed'
+  | 'repo_switched'
+  | 'max_items_reached'
+  | 'max_duration_reached'
+  | 'diagnostic_unavailable'
+  | 'abnormal_termination';
+
+export type AutoItemStatus =
+  | 'resolved'
+  | 'needs_human'
+  | 'rolled_back'
+  | 'rollback_deferred'
+  | 'pending'
+  | 'unverified';
+
+export interface RollbackConflict {
+  rel_path: string;
+  reason: string;
+  unified_diff: string;
+}
+
+export interface ApprovedAutoCandidate {
+  item_key: string;
+  rule_id: string;
+  path: string;
+  before_sha256: string;
+  after_sha256: string;
+  title: string;
+  verification: string;
+}
+
+export interface AutoCurrentStep {
+  item_key: string;
+  rule_id: string;
+  path: string;
+  title: string;
+  phase: AutoPhase;
+  verification: string;
+  snapshot_id?: string | null;
+}
+
+export interface AutoStepRecord {
+  item_key: string;
+  rule_id: string;
+  path: string;
+  title: string;
+  status: AutoItemStatus;
+  before_sha256: string;
+  after_sha256: string;
+  snapshot_id?: string | null;
+  verification: string;
+  detail?: string | null;
+  rollback_conflicts?: RollbackConflict[];
+}
+
+export interface AutoRunRecord {
+  id: string;
+  repo_root: string;
+  status: AutoRunStatus;
+  phase: AutoPhase;
+  started_at: string;
+  finished_at?: string | null;
+  stop_reason?: AutoStopReason | null;
+  stop_detail?: string | null;
+  stop_requested: boolean;
+  limits: AutoStopConditions;
+  planned_count: number;
+  remaining_count: number;
+  current_item?: AutoCurrentStep | null;
+  items: AutoStepRecord[];
+  unverified_acknowledged: boolean;
+}
+
+export interface AutoStatusResponse {
+  repo_root: string;
+  active_run?: AutoRunRecord | null;
+  latest_run?: AutoRunRecord | null;
+  history: AutoRunRecord[];
+  unverified_record?: AutoRunRecord | null;
+}
+
 export interface Improvement {
   key: string;
   diagnostic_id: string | null;

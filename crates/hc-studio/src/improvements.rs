@@ -11,13 +11,13 @@ use hc_core::sandbox::sha256_hex;
 use hc_core::scan::scan_repository;
 use hc_doctor::quickfix::{Lop001AutoRejection, plan_lop001_auto_single_file};
 use hc_doctor::{BaselineMatch, DoctorReport};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const MAX_SPEC_SCAN_FILES: usize = 50;
-const AUTO_MAX_ITEMS: usize = 5;
-const AUTO_MAX_MINUTES: usize = 5;
+pub(crate) const AUTO_MAX_ITEMS: usize = 5;
+pub(crate) const AUTO_MAX_MINUTES: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -88,7 +88,7 @@ pub enum AutoExclusionReason {
     ConflictOrDirty,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutoStopConditions {
     pub max_items: usize,
     pub max_minutes: usize,
@@ -383,14 +383,14 @@ fn reach(path: &str, multiple: bool) -> Reach {
     }
 }
 
-fn sort_items(items: &mut [Improvement]) {
+pub(crate) fn sort_items(items: &mut [Improvement]) {
     items.sort_by(|a, b| {
         (a.sample, a.priority, a.reach, !a.is_new, &a.path, &a.key)
             .cmp(&(b.sample, b.priority, b.reach, !b.is_new, &b.path, &b.key))
     });
 }
 
-fn collect_core_and_doctor(
+pub(crate) fn collect_core_and_doctor(
     graph: &HarnessGraph,
     doctor: Option<&DoctorReport>,
     sample: Option<&Path>,
@@ -1006,7 +1006,7 @@ fn is_permission_or_guardrail_item(item: &Improvement, graph: &HarnessGraph) -> 
 }
 
 /// 適用を一切行わずに、各改善項目の Auto 適用可否と除外理由、および候補ごとの単一ファイル計画を試算する。
-fn evaluate_auto_preview(
+pub(crate) fn evaluate_auto_preview(
     repo: &Path,
     graph: &HarnessGraph,
     items: &mut [Improvement],

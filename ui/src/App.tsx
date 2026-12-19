@@ -4,15 +4,19 @@ import {
   ClipboardCheck,
   GitBranch,
   Globe,
+  Loader2,
   RefreshCw,
   Search,
   ShieldAlert,
+  Square,
   Stethoscope,
 } from 'lucide-react';
 import { api, ApiHttpError } from './api';
 import { SUPPORTED_LOCALES, useI18n } from './i18n';
 import type {
   AiPreflightStatus,
+  AutoCandidate,
+  AutoStatusResponse,
   ExecutionRun,
   Overview,
   HookStage,
@@ -66,6 +70,10 @@ export default function App() {
   const [templates, setTemplates] = useState<LoopGraph[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
   const [runs, setRuns] = useState<ExecutionRun[]>([]);
+  const [autoStatus, setAutoStatus] = useState<AutoStatusResponse | null>(null);
+  const [startingAuto, setStartingAuto] = useState(false);
+  const [stoppingAuto, setStoppingAuto] = useState(false);
+  const [acknowledgingAuto, setAcknowledgingAuto] = useState(false);
   const [aiPreflight, setAiPreflight] = useState<AiPreflightStatus | null>(null);
   const focusedItem = overview?.items.find((item) => item.key === focusKey);
   const [sampleRepo, setSampleRepo] = useState<string | null>(null);
@@ -207,6 +215,11 @@ export default function App() {
           setRuns(r);
         }
       }).catch((e) => notify('err', String(e)));
+      void api.getAutoStatus().then((status) => {
+        if (current === generation.current && repoRoot.current === status.repo_root) {
+          setAutoStatus(status);
+        }
+      }).catch((e) => notify('err', String(e)));
       void api.getProjects().then((projects) => {
         if (current !== generation.current) return;
         setSampleRepo(projects.sample_repo);
@@ -260,6 +273,7 @@ export default function App() {
     setOverview(null);
     setSnapshots([]);
     setRuns([]);
+    setAutoStatus(null);
     setDrawerOpen(false);
     setFocusKey(null);
     setSpecFocus(null);
@@ -298,6 +312,11 @@ export default function App() {
             refreshTimer = window.setTimeout(() => void refreshAll(), 180);
           } else if (parsed.type === 'trace') {
             setTraceEvents((prev) => [parsed.payload as TraceEvent, ...prev].slice(0, 200));
+          } else if (parsed.type === 'auto_updated') {
+            const payload = parsed.payload as AutoStatusResponse | undefined;
+            if (payload && payload.repo_root === repoRoot.current) {
+              setAutoStatus(payload);
+            }
           } else if (parsed.type === 'run_finished') {
             const genAtEvent = generation.current;
             void api.getRuns().then((r) => {
@@ -370,6 +389,63 @@ export default function App() {
       notify('err', String(e));
     } finally {
       setRollingBackId((cur) => (cur === snapshotId ? null : cur));
+    }
+  };
+
+  const handleStartAuto = async (candidates: AutoCandidate[]) => {
+    const currentRepo = repoRoot.current;
+    if (!currentRepo || candidates.length === 0) return;
+    setStartingAuto(true);
+    try {
+      await api.startAuto({
+        repo_root: currentRepo,
+        approved_candidates: candidates.map((c) => ({
+          item_key: c.item_key,
+          rule_id: c.rule_id,
+          path: c.path,
+          before_sha256: c.before_sha256,
+          after_sha256: c.after_sha256,
+          title: c.title,
+          verification: c.verification,
+        })),
+        busy_paths: pendingPlanPathsRef.current,
+      });
+      const status = await api.getAutoStatus();
+      if (repoRoot.current === status.repo_root) {
+        setAutoStatus(status);
+      }
+    } catch (e) {
+      notify('err', String(e));
+    } finally {
+      setStartingAuto(false);
+    }
+  };
+
+  const handleStopAuto = async () => {
+    setStoppingAuto(true);
+    try {
+      const status = await api.stopAuto();
+      if (repoRoot.current === status.repo_root) {
+        setAutoStatus(status);
+      }
+    } catch (e) {
+      notify('err', String(e));
+    } finally {
+      setStoppingAuto(false);
+    }
+  };
+
+  const handleAcknowledgeAuto = async (runId: string) => {
+    setAcknowledgingAuto(true);
+    try {
+      const status = await api.acknowledgeAuto(runId);
+      if (repoRoot.current === status.repo_root) {
+        setAutoStatus(status);
+      }
+    } catch (e) {
+      notify('err', String(e));
+    } finally {
+      setAcknowledgingAuto(false);
     }
   };
 
@@ -449,6 +525,11 @@ export default function App() {
     : 0;
   const currentItems = overview?.items.filter((item) => !item.sample) ?? [];
   const blockerCount = currentItems.filter((item) => item.priority === 'critical').length;
+  const repoAutoStatus =
+    autoStatus && graph && autoStatus.repo_root === graph.repo_root ? autoStatus : null;
+  const activeAutoRun = repoAutoStatus?.active_run ?? null;
+  const activeAutoResolvedCount =
+    activeAutoRun?.items.filter((it) => it.status === 'resolved').length ?? 0;
 
   return (
     <div className="studio-print-reset h-screen w-screen flex flex-col bg-[#090b10] text-[#e6eaf2] overflow-hidden">
@@ -633,6 +714,60 @@ export default function App() {
         </div>
       </header>
 
+      {/* Auto 実行中常設バー（画面移動後も現在の変更・検証項目・残件・停止操作を表示） */}
+      {activeAutoRun && (
+        <div
+          role="status"
+          className="no-print border-b border-emerald-500/35 bg-emerald-950/50 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0"
+        >
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0 flex-1">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 font-semibold text-emerald-200 shrink-0">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-300" />
+              {t('home.auto.runningBadge')}
+            </span>
+            <span className="rounded bg-[#111927] border border-emerald-500/25 px-2 py-0.5 font-medium text-emerald-100 shrink-0">
+              {t(`home.auto.phase.${activeAutoRun.current_item?.phase ?? activeAutoRun.phase}`)}
+            </span>
+            {activeAutoRun.current_item && (
+              <span className="font-mono text-slate-100 truncate">
+                {activeAutoRun.current_item.rule_id} · {activeAutoRun.current_item.path}
+              </span>
+            )}
+            {activeAutoRun.current_item?.verification && (
+              <span className="hidden md:inline text-slate-300 truncate">
+                ({activeAutoRun.current_item.verification})
+              </span>
+            )}
+            <span className="text-emerald-200/90 tabular-nums shrink-0">
+              {t('home.auto.runningProgress', {
+                resolved: activeAutoResolvedCount,
+                remaining: activeAutoRun.remaining_count,
+              })}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {view !== 'console' && (
+              <button
+                type="button"
+                onClick={() => setView('console')}
+                className="rounded-md border border-slate-600/70 bg-[#121a29] px-2.5 py-1 text-xs text-slate-200 hover:bg-[#1a2438]"
+              >
+                {t('home.auto.backToConsole')}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={stoppingAuto || activeAutoRun.stop_requested}
+              onClick={() => void handleStopAuto()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-rose-400/60 bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60 transition"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              {t(activeAutoRun.stop_requested || stoppingAuto ? 'home.auto.stopping' : 'home.auto.stop')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 2. メイン空間: 左スリムアクティビティレール ＋ 中央キャンバス/ワークベンチ ＋ 右インスペクタ */}
       <div className="studio-print-reset flex-1 min-h-0 flex overflow-hidden">
         {/* 左端アクティビティレール */}
@@ -709,6 +844,13 @@ export default function App() {
                       enriching={enriching}
                       snapshots={snapshots}
                       rollingBackId={rollingBackId}
+                      autoStatus={repoAutoStatus}
+                      startingAuto={startingAuto}
+                      stoppingAuto={stoppingAuto}
+                      acknowledgingAuto={acknowledgingAuto}
+                      onStartAuto={handleStartAuto}
+                      onStopAuto={handleStopAuto}
+                      onAcknowledgeAuto={handleAcknowledgeAuto}
                       reviewSummary={reviewSummary}
                       onOpenReview={openReview}
                       onRefresh={refreshAll}

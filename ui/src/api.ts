@@ -1,6 +1,9 @@
 import { getCurrentLocale } from './i18n';
 import type {
   AiPreflightStatus,
+  ApprovedAutoCandidate,
+  AutoRunRecord,
+  AutoStatusResponse,
   ContextSimulationResult,
   ExecutionRun,
   HarnessGraph,
@@ -48,6 +51,29 @@ export const api = {
     request<Overview>('/api/overview/enrich', {
       method: 'POST',
       body: JSON.stringify({ scan_generation, busy_paths }),
+    }),
+
+  getAutoStatus: () => request<AutoStatusResponse>('/api/auto/status'),
+
+  startAuto: (payload: {
+    repo_root: string;
+    approved_candidates: ApprovedAutoCandidate[];
+    busy_paths?: string[];
+  }) =>
+    request<AutoRunRecord>('/api/auto/start', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  stopAuto: () =>
+    request<AutoStatusResponse>('/api/auto/stop', {
+      method: 'POST',
+    }),
+
+  acknowledgeAuto: (run_id: string) =>
+    request<AutoStatusResponse>('/api/auto/acknowledge', {
+      method: 'POST',
+      body: JSON.stringify({ run_id }),
     }),
 
   previewMcp: (selection: McpSelection) =>

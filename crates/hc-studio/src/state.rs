@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::sync::{RwLock, broadcast};
+use tokio::sync::{Mutex, RwLock, broadcast};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
@@ -18,6 +18,8 @@ pub enum WsEvent {
     RepoChanged { repo_root: String },
     Trace(TraceEvent),
     RunFinished { run_id: String, status: String },
+    /// 完全Auto の実行状態・進捗・停止・完了通知
+    AutoUpdated(crate::auto::AutoStatusResponse),
     /// `.meta` 仕様ファイルがディスク上で変更された（Spec Studio の外部変更検知用）
     SpecChanged { paths: Vec<String> },
     /// Markdown 仕様書がディスク上で変更された（Prose Studio の外部変更検知用）
@@ -92,6 +94,8 @@ pub struct StudioState {
     pub recent_repos: RwLock<Vec<String>>,
     pub runs: RwLock<Vec<RecordedRun>>,
     pub base_scan: RwLock<Option<BaseScanCache>>,
+    pub auto: crate::auto::AutoManager,
+    pub write_lock: Mutex<()>,
     pub ws_tx: broadcast::Sender<WsEvent>,
     pub trace_tx: broadcast::Sender<TraceEvent>,
     persist_recent: bool,
@@ -102,15 +106,27 @@ pub struct StudioState {
 
 impl StudioState {
     pub fn new(initial_repo: PathBuf) -> Arc<Self> {
-        Self::new_inner(initial_repo, true)
+        Self::new_inner(initial_repo, true, None)
     }
 
     #[cfg(test)]
     pub fn new_for_test(initial_repo: PathBuf) -> Arc<Self> {
-        Self::new_inner(initial_repo, false)
+        let isolated_dir = std::env::temp_dir()
+            .join("hc-studio-test-auto")
+            .join(uuid::Uuid::new_v4().to_string());
+        Self::new_inner(initial_repo, false, Some(isolated_dir))
     }
 
-    fn new_inner(initial_repo: PathBuf, persist_recent: bool) -> Arc<Self> {
+    #[cfg(test)]
+    pub fn new_for_test_with_auto_dir(initial_repo: PathBuf, auto_dir: PathBuf) -> Arc<Self> {
+        Self::new_inner(initial_repo, false, Some(auto_dir))
+    }
+
+    fn new_inner(
+        initial_repo: PathBuf,
+        persist_recent: bool,
+        auto_state_dir: Option<PathBuf>,
+    ) -> Arc<Self> {
         let (ws_tx, _) = broadcast::channel(256);
         let (trace_tx, _) = broadcast::channel(256);
 
@@ -141,6 +157,8 @@ impl StudioState {
             recent_repos: RwLock::new(recent),
             runs: RwLock::new(Vec::new()),
             base_scan: RwLock::new(None),
+            auto: crate::auto::AutoManager::new(auto_state_dir),
+            write_lock: Mutex::new(()),
             ws_tx,
             trace_tx,
             persist_recent,
@@ -149,10 +167,11 @@ impl StudioState {
             watcher: RwLock::new(None),
         });
 
-        // 初期リポジトリの監視を開始
+        // 初期リポジトリの監視を開始し、異常終了した Auto の未検証記録があればリカバリする
         let st_clone = state.clone();
         tokio::spawn(async move {
             let _ = st_clone.attach_watcher(&initial_repo).await;
+            let _ = st_clone.auto.status_for_repo(&initial_repo).await;
         });
 
         state
@@ -206,6 +225,8 @@ impl StudioState {
 
     pub async fn set_repo(&self, new_repo: PathBuf) -> Result<PathBuf> {
         let canonical = new_repo.canonicalize()?;
+        // 実行中の Auto があればリポジトリ切替による停止を通知する（書き込み済みの1件は旧リポジトリで検証/復元まで完了）
+        self.auto.request_stop(true).await;
         self.repo_generation.fetch_add(1, Ordering::SeqCst);
         self.scan_generation.fetch_add(1, Ordering::SeqCst);
         {
@@ -293,6 +314,7 @@ impl StudioState {
 
     async fn attach_watcher(&self, repo_path: &Path) -> Result<()> {
         let ws_tx = self.ws_tx.clone();
+        let auto_running = self.auto.running_flag();
         let repo_str = repo_path.to_string_lossy().to_string();
         let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
             if let Ok(evt) = res {
@@ -303,7 +325,8 @@ impl StudioState {
                         && !s.contains("/target/")
                         && !s.contains("/.harness/.snapshots/")
                 });
-                if relevant {
+                // Auto 実行中の書き込み・復元による監視イベントの重複発火・再スキャン競合を防ぐ
+                if relevant && !auto_running.load(Ordering::SeqCst) {
                     let _ = ws_tx.send(WsEvent::GraphChanged {
                         repo_root: repo_str.clone(),
                     });

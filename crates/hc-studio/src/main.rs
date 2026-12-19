@@ -7,6 +7,7 @@
 //! 5. `compile`: ヘッドレス・ハーネスコンパイラ CLI
 //! 6. `run`: ヘッドレス・ワークフロー検証ランナー CLI
 
+mod auto;
 mod desktop;
 mod doctor_api;
 mod improvements;

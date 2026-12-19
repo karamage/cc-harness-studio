@@ -998,6 +998,31 @@ pub fn plan_lop001_auto_single_file(
     }))
 }
 
+/// 適用後の単一フレームワークフローが `max_iterations == expected` を持つか検証する。
+pub fn verify_lop001_single_frame_limit(
+    repo_root: &Path,
+    rel_path: &str,
+    expected: i64,
+) -> Result<bool> {
+    let raw = fs::read_to_string(repo_root.join(rel_path))
+        .with_context(|| format!("{rel_path} の読み込みに失敗"))?;
+    let Some((_, yaml_str, _)) = split_front_matter(&raw) else {
+        return Ok(false);
+    };
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(yaml_str) else {
+        return Ok(false);
+    };
+    let max_iter = doc
+        .as_mapping()
+        .and_then(|m| m.get(serde_yaml::Value::String("loop_frames".into())))
+        .and_then(|v| v.as_sequence())
+        .filter(|seq| seq.len() == 1)
+        .and_then(|seq| seq[0].as_mapping())
+        .and_then(|map| map.get(serde_yaml::Value::String("max_iterations".into())))
+        .and_then(|v| v.as_i64());
+    Ok(max_iter == Some(expected))
+}
+
 fn split_front_matter(raw: &str) -> Option<(&'static str, &str, &str)> {
     let (eol, rest) = if let Some(r) = raw.strip_prefix("---\r\n") {
         ("\r\n", r)

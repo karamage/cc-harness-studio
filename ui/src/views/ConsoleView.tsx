@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   ChevronRight,
@@ -10,10 +11,12 @@ import {
   History,
   ListOrdered,
   Loader2,
+  Play,
   RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
+  Square,
   Undo2,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
@@ -21,6 +24,8 @@ import { NAV_ITEMS } from '../navigation';
 import type { ConsoleReviewSummary } from '../review/model';
 import type {
   AutoCandidate,
+  AutoStatusResponse,
+  AutoStepRecord,
   Diagnostic,
   Improvement,
   Overview,
@@ -38,6 +43,13 @@ type Props = {
   error: string;
   snapshots: SnapshotMeta[];
   rollingBackId: string | null;
+  autoStatus: AutoStatusResponse | null;
+  startingAuto: boolean;
+  stoppingAuto: boolean;
+  acknowledgingAuto: boolean;
+  onStartAuto: (candidates: AutoCandidate[]) => Promise<void>;
+  onStopAuto: () => Promise<void>;
+  onAcknowledgeAuto: (runId: string) => Promise<void>;
   reviewSummary: ConsoleReviewSummary | null;
   onOpenReview: (targetFieldId?: string | null) => void;
   onRefresh: () => void;
@@ -78,6 +90,13 @@ export function ConsoleView({
   error,
   snapshots,
   rollingBackId,
+  autoStatus,
+  startingAuto,
+  stoppingAuto,
+  acknowledgingAuto,
+  onStartAuto,
+  onStopAuto,
+  onAcknowledgeAuto,
   reviewSummary,
   onOpenReview,
   onRefresh,
@@ -100,6 +119,7 @@ export function ConsoleView({
   const [action, setAction] = useState('');
   const [autoFilter, setAutoFilter] = useState('');
   const [showExclusionReasons, setShowExclusionReasons] = useState(false);
+  const [expandedConflictDiffs, setExpandedConflictDiffs] = useState<Record<string, boolean>>({});
   const [previewing, setPreviewing] = useState(false);
   const [delta, setDelta] = useState<{ resolved: number; restored: number }>({ resolved: 0, restored: 0 });
   const previous = useRef<Set<string> | null>(null);
@@ -422,6 +442,32 @@ export function ConsoleView({
   }
 
   const recentSnapshots = snapshots.slice(0, 3);
+  const activeAutoRun = autoStatus?.active_run ?? null;
+  const unverifiedAutoRun = autoStatus?.unverified_record ?? null;
+  const latestFinishedAutoRun =
+    autoStatus?.latest_run && autoStatus.latest_run.status !== 'running'
+      ? autoStatus.latest_run
+      : null;
+
+  const autoBuckets = useMemo(() => {
+    const empty = {
+      resolved: [] as AutoStepRecord[],
+      needsHuman: [] as AutoStepRecord[],
+      rolledBack: [] as AutoStepRecord[],
+      pending: [] as AutoStepRecord[],
+      unverified: [] as AutoStepRecord[],
+    };
+    if (!latestFinishedAutoRun) return empty;
+    for (const step of latestFinishedAutoRun.items) {
+      if (step.status === 'resolved') empty.resolved.push(step);
+      else if (step.status === 'needs_human') empty.needsHuman.push(step);
+      else if (step.status === 'rolled_back' || step.status === 'rollback_deferred') {
+        empty.rolledBack.push(step);
+      } else if (step.status === 'unverified') empty.unverified.push(step);
+      else empty.pending.push(step);
+    }
+    return empty;
+  }, [latestFinishedAutoRun]);
 
   return (
     <div
@@ -504,6 +550,72 @@ export function ConsoleView({
                 sources: pendingSources.join(' · ') || t('home.auto.title'),
               })}
             </span>
+          </div>
+        )}
+
+        {unverifiedAutoRun && (
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-rose-500/45 bg-rose-950/35 p-4 text-xs text-rose-100 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle size={16} className="text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-1 min-w-0">
+                  <div className="font-semibold text-rose-100">{t('home.auto.unverified.title')}</div>
+                  <p className="text-rose-200/90 leading-relaxed">{t('home.auto.unverified.body')}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenSnapshots}
+                  className="rounded-md border border-rose-400/40 bg-rose-500/15 px-2.5 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/25"
+                >
+                  {t('home.history.openAll')}
+                </button>
+                <button
+                  type="button"
+                  disabled={acknowledgingAuto}
+                  onClick={() => void onAcknowledgeAuto(unverifiedAutoRun.id)}
+                  className="rounded-md bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {t(acknowledgingAuto ? 'home.auto.unverified.acknowledging' : 'home.auto.unverified.acknowledge')}
+                </button>
+              </div>
+            </div>
+            {unverifiedAutoRun.items.length > 0 && (
+              <div className="rounded-lg border border-rose-500/25 bg-[#160c12] divide-y divide-rose-500/20">
+                {unverifiedAutoRun.items.map((item) => (
+                  <div key={`${item.item_key}-${item.path}`} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-rose-200">
+                        {item.rule_id} · {item.path}
+                      </span>
+                      {item.snapshot_id && (
+                        <span className="ml-2 font-mono text-[10.5px] text-rose-300/80">
+                          snapshot: {item.snapshot_id}
+                        </span>
+                      )}
+                      {item.detail && (
+                        <div className="text-[11px] text-rose-200/80 mt-0.5">{item.detail}</div>
+                      )}
+                    </div>
+                    {item.snapshot_id && (
+                      <button
+                        type="button"
+                        disabled={loading || !!rollingBackId || !!activeAutoRun}
+                        onClick={() => void onRollback(item.snapshot_id!)}
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-400/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30 disabled:opacity-50"
+                      >
+                        <RotateCcw size={12} />
+                        {t('home.history.rollback')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -765,7 +877,7 @@ export function ConsoleView({
             {section(t('home.deferred'), paused)}
             {section(t('home.sample'), samples)}
 
-            {/* Auto 試算（読み取り専用・ファイル変更なし） */}
+            {/* 完全Auto（開始前の対象・差分・停止条件提示 / 実行中 / 実行結果4分類） */}
             <section className="rounded-xl border border-[#202a3c] bg-[#0e1420] p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -774,56 +886,134 @@ export function ConsoleView({
                     {t('home.auto.title')}
                   </span>
                   <span className="text-slate-100 font-medium">
-                    {auto_preview.status === 'pending'
-                      ? t('home.auto.scanning')
-                      : t('home.auto.count', { count: auto_preview.candidates.length })}
+                    {activeAutoRun
+                      ? t('home.auto.runningProgress', {
+                          resolved: activeAutoRun.items.filter((i) => i.status === 'resolved').length,
+                          remaining: activeAutoRun.remaining_count,
+                        })
+                      : auto_preview.status === 'pending'
+                        ? t('home.auto.scanning')
+                        : t('home.auto.count', { count: auto_preview.candidates.length })}
                   </span>
                   <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10.5px] text-slate-400">
-                    {t('home.auto.dryRun')}
+                    {t('home.auto.stopRule', {
+                      items: auto_preview.stop_conditions.max_items,
+                      minutes: auto_preview.stop_conditions.max_minutes,
+                    })}
                   </span>
                 </div>
-                {auto_preview.status === 'ready' && (
-                  <button
-                    type="button"
-                    onClick={() => setShowExclusionReasons((v) => !v)}
-                    className="text-xs text-indigo-300 hover:text-indigo-100"
-                  >
-                    {t(showExclusionReasons ? 'home.auto.hideReasons' : 'home.auto.reasons')}
-                    {auto_preview.excluded.length > 0 && ` (${auto_preview.excluded.length})`}
-                  </button>
-                )}
-              </div>
-
-              {auto_preview.candidates.length > 0 && (
-                <div className="divide-y divide-slate-800 rounded-lg border border-emerald-500/25 bg-[#0b121c]">
-                  {auto_preview.candidates.map((cand) => (
-                    <div key={cand.item_key} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
-                            {cand.rule_id}
-                          </span>
-                          <span className="font-mono text-slate-200 break-all">{cand.path}</span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-slate-400">
-                          <span>{cand.verification}</span>
-                          <span className="font-mono text-slate-500">
-                            {cand.before_sha256.slice(0, 7)} → {cand.after_sha256.slice(0, 7)}
-                          </span>
-                        </div>
-                      </div>
+                <div className="flex items-center gap-3">
+                  {auto_preview.status === 'ready' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowExclusionReasons((v) => !v)}
+                      className="text-xs text-indigo-300 hover:text-indigo-100"
+                    >
+                      {t(showExclusionReasons ? 'home.auto.hideReasons' : 'home.auto.reasons')}
+                      {auto_preview.excluded.length > 0 && ` (${auto_preview.excluded.length})`}
+                    </button>
+                  )}
+                  {activeAutoRun ? (
+                    <button
+                      type="button"
+                      disabled={stoppingAuto || activeAutoRun.stop_requested}
+                      onClick={() => void onStopAuto()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                    >
+                      <Square size={12} className="fill-current" />
+                      {t(activeAutoRun.stop_requested || stoppingAuto ? 'home.auto.stopping' : 'home.auto.stop')}
+                    </button>
+                  ) : (
+                    auto_preview.status === 'ready' &&
+                    auto_preview.candidates.length > 0 && (
                       <button
                         type="button"
-                        disabled={unavailable}
-                        onClick={() => onStagePlan(cand.plan)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+                        disabled={
+                          unavailable ||
+                          enriching ||
+                          startingAuto ||
+                          !!unverifiedAutoRun ||
+                          sourceErrors.length > 0
+                        }
+                        onClick={() => void onStartAuto(auto_preview.candidates)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 transition"
                       >
-                        <FileDiff size={13} />
-                        {t('home.auto.previewCandidate')}
+                        {startingAuto ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Play size={12} className="fill-current" />
+                        )}
+                        {t(startingAuto ? 'home.auto.starting' : 'home.auto.start')}
                       </button>
-                    </div>
-                  ))}
+                    )
+                  )}
                 </div>
+              </div>
+
+              {activeAutoRun && (
+                <div className="rounded-lg border border-emerald-500/35 bg-emerald-950/25 px-3.5 py-3 text-xs space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Loader2 size={14} className="animate-spin text-emerald-400 shrink-0" />
+                    <span className="font-semibold text-emerald-200">
+                      {t(`home.auto.phase.${activeAutoRun.current_item?.phase ?? activeAutoRun.phase}`)}
+                    </span>
+                    {activeAutoRun.current_item && (
+                      <span className="font-mono text-slate-100 break-all">
+                        {activeAutoRun.current_item.rule_id} · {activeAutoRun.current_item.path}
+                      </span>
+                    )}
+                  </div>
+                  {activeAutoRun.current_item?.verification && (
+                    <div className="text-[11px] text-slate-300">
+                      {activeAutoRun.current_item.verification}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!activeAutoRun && auto_preview.status === 'ready' && auto_preview.candidates.length === 0 && (
+                <div className="text-xs text-slate-400">{t('home.auto.zeroHint')}</div>
+              )}
+
+              {!activeAutoRun && auto_preview.candidates.length > 0 && (
+                <>
+                  <div className="text-[11.5px] text-slate-300">
+                    {t('home.auto.startScope', {
+                      count: auto_preview.candidates.length,
+                      items: auto_preview.stop_conditions.max_items,
+                      minutes: auto_preview.stop_conditions.max_minutes,
+                    })}
+                  </div>
+                  <div className="divide-y divide-slate-800 rounded-lg border border-emerald-500/25 bg-[#0b121c]">
+                    {auto_preview.candidates.map((cand) => (
+                      <div key={cand.item_key} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
+                              {cand.rule_id}
+                            </span>
+                            <span className="font-mono text-slate-200 break-all">{cand.path}</span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-slate-400">
+                            <span>{cand.verification}</span>
+                            <span className="font-mono text-slate-500">
+                              {cand.before_sha256.slice(0, 7)} → {cand.after_sha256.slice(0, 7)}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={unavailable}
+                          onClick={() => onStagePlan(cand.plan)}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+                        >
+                          <FileDiff size={13} />
+                          {t('home.auto.previewCandidate')}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
 
               {showExclusionReasons && (
@@ -850,6 +1040,183 @@ export function ConsoleView({
                         </li>
                       ))}
                     </ul>
+                  )}
+                </div>
+              )}
+
+              {/* 完了・停止後の4分類サマリ（解消 / 人の判断待ち / 復元 / 未着手） */}
+              {!activeAutoRun && latestFinishedAutoRun && (
+                <div className="rounded-lg border border-slate-800 bg-[#0b1019] p-3.5 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-200">{t('home.auto.result.title')}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                          latestFinishedAutoRun.status === 'completed'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : latestFinishedAutoRun.status === 'stopped'
+                              ? 'bg-amber-500/15 text-amber-200'
+                              : 'bg-rose-500/15 text-rose-300'
+                        }`}
+                      >
+                        {t(`home.auto.status.${latestFinishedAutoRun.status}`)}
+                      </span>
+                      {latestFinishedAutoRun.finished_at && (
+                        <span className="text-[11px] text-slate-500">
+                          {new Date(latestFinishedAutoRun.finished_at).toLocaleTimeString(locale)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[11px] text-slate-400 tabular-nums">
+                      <span>{t('home.auto.result.resolved')} {autoBuckets.resolved.length}</span>
+                      <span>·</span>
+                      <span>{t('home.auto.result.needsHuman')} {autoBuckets.needsHuman.length}</span>
+                      <span>·</span>
+                      <span>{t('home.auto.result.rolledBack')} {autoBuckets.rolledBack.length}</span>
+                      <span>·</span>
+                      <span>{t('home.auto.result.pending')} {autoBuckets.pending.length}</span>
+                    </div>
+                  </div>
+
+                  {latestFinishedAutoRun.stop_reason && (
+                    <div className="text-[11.5px] text-slate-300">
+                      {t(`home.auto.stopReason.${latestFinishedAutoRun.stop_reason}`)}
+                      {latestFinishedAutoRun.stop_detail && (
+                        <span className="text-slate-400"> — {latestFinishedAutoRun.stop_detail}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {autoBuckets.resolved.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-emerald-300">
+                        {t('home.auto.result.resolved')} ({autoBuckets.resolved.length})
+                      </div>
+                      <div className="divide-y divide-slate-800/80 rounded border border-emerald-500/20 bg-[#0d1520]">
+                        {autoBuckets.resolved.map((step) => (
+                          <div key={`${step.item_key}-resolved`} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-mono text-slate-200 break-all">
+                                {step.rule_id} · {step.path}
+                              </div>
+                              {step.detail && <div className="text-[11px] text-slate-400 mt-0.5">{step.detail}</div>}
+                            </div>
+                            {step.snapshot_id && (
+                              <button
+                                type="button"
+                                disabled={loading || !!rollingBackId}
+                                onClick={() => void onRollback(step.snapshot_id!)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-[#151e30] px-2 py-1 text-[11px] text-slate-200 hover:bg-rose-600/80 hover:border-rose-500 hover:text-white disabled:opacity-50"
+                              >
+                                <RotateCcw size={12} />
+                                {t('home.history.rollback')}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {autoBuckets.rolledBack.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-rose-300">
+                        {t('home.auto.result.rolledBack')} ({autoBuckets.rolledBack.length})
+                      </div>
+                      <div className="divide-y divide-slate-800/80 rounded border border-rose-500/25 bg-[#150e16]">
+                        {autoBuckets.rolledBack.map((step) => {
+                          const diffKey = `${latestFinishedAutoRun.id}:${step.item_key}`;
+                          const diffOpen = !!expandedConflictDiffs[diffKey];
+                          const conflicts = step.rollback_conflicts ?? [];
+                          return (
+                            <div key={`${step.item_key}-rb`} className="px-3 py-2 space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="font-mono text-slate-200 break-all">
+                                    {step.rule_id} · {step.path}
+                                  </span>
+                                  {step.status === 'rollback_deferred' && (
+                                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-200">
+                                      {t('home.auto.result.rollbackDeferredTag')}
+                                    </span>
+                                  )}
+                                </div>
+                                {conflicts.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedConflictDiffs((prev) => ({
+                                        ...prev,
+                                        [diffKey]: !prev[diffKey],
+                                      }))
+                                    }
+                                    className="text-[11px] text-amber-200 hover:text-amber-100"
+                                  >
+                                    {t(diffOpen ? 'home.auto.result.hideDiff' : 'home.auto.result.showDiff')}
+                                  </button>
+                                )}
+                              </div>
+                              {step.detail && (
+                                <div className="text-[11px] text-rose-200/90 break-words">{step.detail}</div>
+                              )}
+                              {diffOpen &&
+                                conflicts.map((c) => (
+                                  <div
+                                    key={c.rel_path}
+                                    className="rounded border border-amber-500/30 bg-[#0b0e16] p-2 space-y-1"
+                                  >
+                                    <div className="text-[11px] text-amber-200">
+                                      {c.rel_path}: {c.reason}
+                                    </div>
+                                    <pre className="overflow-x-auto text-[11px] font-mono leading-relaxed text-slate-200 whitespace-pre-wrap">
+                                      {c.unified_diff}
+                                    </pre>
+                                  </div>
+                                ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {autoBuckets.needsHuman.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-amber-200">
+                        {t('home.auto.result.needsHuman')} ({autoBuckets.needsHuman.length})
+                      </div>
+                      <div className="divide-y divide-slate-800/80 rounded border border-amber-500/20 bg-[#14131a]">
+                        {autoBuckets.needsHuman.map((step) => (
+                          <div key={`${step.item_key}-human`} className="px-3 py-2">
+                            <div className="font-mono text-slate-200 break-all">
+                              {step.rule_id} · {step.path}
+                            </div>
+                            {step.detail && <div className="text-[11px] text-slate-400 mt-0.5">{step.detail}</div>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {autoBuckets.pending.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-400">
+                        {t('home.auto.result.pending')} ({autoBuckets.pending.length})
+                      </div>
+                      <div className="divide-y divide-slate-800/80 rounded border border-slate-800 bg-[#0d111a]">
+                        {autoBuckets.pending.map((step) => (
+                          <div key={`${step.item_key}-pending`} className="px-3 py-2 font-mono text-slate-300 break-all">
+                            {step.rule_id} · {step.path}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {first && (
+                    <div className="text-[11px] text-indigo-300/90 pt-0.5">
+                      {t('home.auto.result.backToTop')}
+                    </div>
                   )}
                 </div>
               )}
@@ -897,7 +1264,7 @@ export function ConsoleView({
                         </div>
                         <button
                           type="button"
-                          disabled={loading || !!rollingBackId}
+                          disabled={loading || !!rollingBackId || !!activeAutoRun}
                           onClick={() => void onRollback(snap.id)}
                           className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-[#151e30] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-rose-600/80 hover:border-rose-500 hover:text-white disabled:opacity-50 transition"
                         >

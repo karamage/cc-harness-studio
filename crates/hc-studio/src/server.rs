@@ -14,7 +14,10 @@ use hc_core::ir::{LoopGraph, TransactionPlan};
 use hc_core::lint::generate_quick_fix;
 use hc_core::mcp::{self, Client, Selection};
 use hc_core::rules::compile_soft_rule_to_guardrail;
-use hc_core::sandbox::{apply_transaction, build_single_file_plan, list_snapshots, rollback_snapshot};
+use hc_core::sandbox::{
+    RollbackResult, apply_transaction, build_single_file_plan, list_snapshots,
+    rollback_snapshot_checked,
+};
 use hc_core::scan::scan_repository;
 use hc_core::simulator::{build_consolidate_claude_md_plan, simulate_context_stack};
 use hc_core::wiring::{
@@ -88,6 +91,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::spec_api::routes())
         .merge(crate::prose_api::routes())
         .merge(crate::doctor_api::routes())
+        .merge(crate::auto::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
         .layer(axum::middleware::from_fn(local_requests))
@@ -656,6 +660,27 @@ async fn api_apply_transaction(
     Json(req): Json<ApplyTransactionReq>,
 ) -> ApiResult<ApplyTransactionResp> {
     let locale = extract_locale(&headers);
+    if st.auto.is_running() {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            tr_loc(
+                locale,
+                "Auto 実行中は手動で適用できません。先に Auto を停止してください。",
+                "Cannot apply changes manually while Auto is running. Stop Auto first.",
+            ),
+        ));
+    }
+    let _write_guard = st.write_lock.lock().await;
+    if st.auto.is_running() {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            tr_loc(
+                locale,
+                "Auto 実行中は手動で適用できません。先に Auto を停止してください。",
+                "Cannot apply changes manually while Auto is running. Stop Auto first.",
+            ),
+        ));
+    }
     let repo = st.repo_root.read().await.clone();
     let (snapshot, graph) = tokio::task::spawn_blocking(move || {
         with_locale(locale, || {
@@ -703,17 +728,55 @@ async fn api_rollback_snapshot(
     Json(req): Json<RollbackReq>,
 ) -> ApiResult<RollbackResp> {
     let locale = extract_locale(&headers);
+    if st.auto.is_running() {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            tr_loc(
+                locale,
+                "Auto 実行中は手動で復元できません。先に Auto を停止してください。",
+                "Cannot roll back manually while Auto is running. Stop Auto first.",
+            ),
+        ));
+    }
+    let _write_guard = st.write_lock.lock().await;
+    if st.auto.is_running() {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            tr_loc(
+                locale,
+                "Auto 実行中は手動で復元できません。先に Auto を停止してください。",
+                "Cannot roll back manually while Auto is running. Stop Auto first.",
+            ),
+        ));
+    }
     let repo = st.repo_root.read().await.clone();
-    let (restored_files, graph) = tokio::task::spawn_blocking(move || {
+    let outcome = tokio::task::spawn_blocking(move || {
         with_locale(locale, || {
-            let files = rollback_snapshot(&repo, &req.snapshot_id)?;
-            let g = scan_repository(&repo)?;
-            Ok::<_, anyhow::Error>((files, g))
+            let res = rollback_snapshot_checked(&repo, &req.snapshot_id)?;
+            match res {
+                RollbackResult::Restored { files } => {
+                    let g = scan_repository(&repo)?;
+                    Ok::<_, anyhow::Error>(Ok((files, g)))
+                }
+                RollbackResult::Deferred { conflicts } => {
+                    let summary = conflicts
+                        .iter()
+                        .map(|c| format!("{}: {}", c.rel_path, c.reason))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    Ok(Err(summary))
+                }
+            }
         })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    let (restored_files, graph) = match outcome {
+        Ok(ok) => ok,
+        Err(conflict_msg) => return Err(err_resp(StatusCode::CONFLICT, conflict_msg)),
+    };
     st.invalidate_scan_cache().await;
     Ok(Json(RollbackResp {
         restored_files,
@@ -918,5 +981,46 @@ mod tests {
 
         state.set_repo(repo_b).await.unwrap();
         assert!(state.current_runs().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn manual_rollback_api_returns_conflict_when_file_externally_edited() {
+        let dir = tempdir().unwrap();
+        let repo = dir.path().canonicalize().unwrap();
+        std::fs::write(repo.join("AGENTS.md"), "# Before\n").unwrap();
+
+        let state = StudioState::new_for_test(repo.clone());
+        let headers = HeaderMap::new();
+        let plan = build_single_file_plan(&repo, "AGENTS.md", "# After\n".into(), "edit").unwrap();
+
+        let Json(applied) = api_apply_transaction(
+            State(state.clone()),
+            headers.clone(),
+            Json(ApplyTransactionReq {
+                mcp: None,
+                plan,
+                selected_paths: None,
+            }),
+        )
+        .await
+        .unwrap();
+
+        // 適用後に外部編集された場合、API も 409 Conflict で上書きを拒否する
+        std::fs::write(repo.join("AGENTS.md"), "# After\n# External\n").unwrap();
+        let err = api_rollback_snapshot(
+            State(state.clone()),
+            headers,
+            Json(RollbackReq {
+                snapshot_id: applied.snapshot.id,
+            }),
+        )
+        .await
+        .err()
+        .expect("externally edited file must defer rollback with 409");
+        assert_eq!(err.0, StatusCode::CONFLICT);
+        assert_eq!(
+            std::fs::read_to_string(repo.join("AGENTS.md")).unwrap(),
+            "# After\n# External\n"
+        );
     }
 }

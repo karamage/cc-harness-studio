@@ -1,14 +1,32 @@
 //! Scoped Harness Sandbox（安全書き込み境界・多層バリデーション・トランザクション・スナップショット復元）。
 
 use crate::diff::unified_diff;
+use crate::i18n::tr;
 use crate::ir::{FileOperation, PlannedFileChange, SnapshotMeta, TransactionPlan};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use uuid::Uuid;
+
+/// 復元前照合で外部編集などを検知し、上書きを保留したファイルの情報。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RollbackConflict {
+    pub rel_path: String,
+    pub reason: String,
+    pub unified_diff: String,
+}
+
+/// スナップショット復元の結果（全件復元または外部編集検知による復元保留）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum RollbackResult {
+    Restored { files: Vec<String> },
+    Deferred { conflicts: Vec<RollbackConflict> },
+}
 
 /// バイト列の SHA-256 ダイジェストを小文字 16 進文字列で返す。
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -347,17 +365,22 @@ pub(crate) fn apply_scoped(
         bail!("適用対象のファイルが選択されていません");
     }
 
-    // 事前全件検証（1件でも違反があれば一切書き込まない）
+    // 事前全件検証（1件でも違反・外部変更があれば一切書き込まない）
     for change in &active_changes {
         if mcp_only || change.rel_path == ".mcp.json" {
             check_mcp_path(&canonical_root, &change.rel_path)?;
             let path = canonical_root.join(&change.rel_path);
             if path.try_exists()? != change.old_content.is_some()
-                || (path.exists() && Some(fs::read_to_string(&path)?) != change.old_content) {
+                || (path.exists() && Some(fs::read_to_string(&path)?) != change.old_content)
+            {
                 bail!("MCP configuration changed");
             }
-        } else if !is_allowed_path(&change.rel_path) {
-            bail!("安全境界エラー: '{}' は書き込み禁止です", change.rel_path);
+        } else {
+            if !is_allowed_path(&change.rel_path) {
+                bail!("安全境界エラー: '{}' は書き込み禁止です", change.rel_path);
+            }
+            ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
+            verify_expected_before_apply(&canonical_root, change)?;
         }
         ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
         if change.operation != FileOperation::Delete {
@@ -373,6 +396,7 @@ pub(crate) fn apply_scoped(
     );
     let snap_dir = snapshot_root_dir(&canonical_root).join(&snapshot_id);
     fs::create_dir_all(snap_dir.join("files"))?;
+    fs::create_dir_all(snap_dir.join("after"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -390,6 +414,10 @@ pub(crate) fn apply_scoped(
     struct SnapshotEntry {
         rel_path: String,
         existed: bool,
+        #[serde(default)]
+        after_existed: Option<bool>,
+        #[serde(default)]
+        after_sha256: Option<String>,
     }
 
     let mut entries = Vec::new();
@@ -404,9 +432,22 @@ pub(crate) fn apply_scoped(
             }
             fs::copy(&target, &backup_path)?;
         }
+        let (after_existed, after_sha256) = match change.operation {
+            FileOperation::Delete => (Some(false), None),
+            FileOperation::Create | FileOperation::Update => {
+                let after_path = snap_dir.join("after").join(&change.rel_path);
+                if let Some(parent) = after_path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(&after_path, &change.new_content)?;
+                (Some(true), Some(sha256_hex(change.new_content.as_bytes())))
+            }
+        };
         entries.push(SnapshotEntry {
             rel_path: change.rel_path.clone(),
             existed,
+            after_existed,
+            after_sha256,
         });
         recorded_files.push(change.rel_path.clone());
     }
@@ -453,8 +494,10 @@ pub(crate) fn apply_scoped(
             }
         }
     } else {
-        // 通常の変更を適用
+        // 通常ファイルも直前再照合＋一時ファイル経由で原子的に適用する
         for change in &active_changes {
+            ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
+            verify_expected_before_apply(&canonical_root, change)?;
             let target = canonical_root.join(&change.rel_path);
             match change.operation {
                 FileOperation::Delete => {
@@ -463,16 +506,32 @@ pub(crate) fn apply_scoped(
                     }
                 }
                 FileOperation::Create | FileOperation::Update => {
-                    if let Some(parent) = target.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    fs::write(&target, &change.new_content)?;
+                    let parent = target
+                        .parent()
+                        .ok_or_else(|| anyhow!("無効なターゲットパス: {}", change.rel_path))?;
+                    fs::create_dir_all(parent)?;
+                    let tmp = tempfile::NamedTempFile::new_in(parent)?;
+                    fs::write(tmp.path(), &change.new_content)?;
                     #[cfg(unix)]
-                    if change.executable || should_be_executable(&change.rel_path) {
+                    {
                         use std::os::unix::fs::PermissionsExt;
-                        let mut perms = fs::metadata(&target)?.permissions();
-                        perms.set_mode(perms.mode() | 0o111);
-                        fs::set_permissions(&target, perms)?;
+                        if target.exists() {
+                            let mut perms = fs::metadata(&target)?.permissions();
+                            if change.executable || should_be_executable(&change.rel_path) {
+                                perms.set_mode(perms.mode() | 0o111);
+                            }
+                            fs::set_permissions(tmp.path(), perms)?;
+                        } else if change.executable || should_be_executable(&change.rel_path) {
+                            let mut perms = fs::metadata(tmp.path())?.permissions();
+                            perms.set_mode(perms.mode() | 0o111);
+                            fs::set_permissions(tmp.path(), perms)?;
+                        }
+                    }
+                    if change.old_content.is_some() {
+                        tmp.persist(&target)?;
+                    } else {
+                        tmp.persist_noclobber(&target)
+                            .map_err(|e| anyhow!("{}: {}", change.rel_path, e.error))?;
                     }
                 }
             }
@@ -485,6 +544,50 @@ pub(crate) fn apply_scoped(
         title: plan.title.clone(),
         files: recorded_files,
     })
+}
+
+/// 通常ファイルの適用前に、計画生成時とディスク上の状態が一致するか照合する。
+fn verify_expected_before_apply(canonical_root: &Path, change: &PlannedFileChange) -> Result<()> {
+    let target = canonical_root.join(&change.rel_path);
+    match &change.old_content {
+        Some(expected_old) => {
+            if !target.try_exists()? {
+                bail!(
+                    "{}: {}",
+                    change.rel_path,
+                    tr(
+                        "適用前照合に失敗しました（計画生成後にファイルが削除されています）",
+                        "Pre-apply content check failed (file was deleted after plan generation)"
+                    )
+                );
+            }
+            let actual = fs::read_to_string(&target)
+                .with_context(|| format!("{} の読み込み失敗", change.rel_path))?;
+            if &actual != expected_old {
+                bail!(
+                    "{}: {}",
+                    change.rel_path,
+                    tr(
+                        "適用前照合に失敗しました（計画生成後に外部で編集されています）",
+                        "Pre-apply content check failed (file was modified externally after plan generation)"
+                    )
+                );
+            }
+        }
+        None => {
+            if target.try_exists()? {
+                bail!(
+                    "{}: {}",
+                    change.rel_path,
+                    tr(
+                        "適用前照合に失敗しました（新規作成対象ファイルが既に存在します）",
+                        "Pre-apply content check failed (target file to create already exists)"
+                    )
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 対象リポジトリのスナップショット一覧（新しい順）を取得する。
@@ -526,8 +629,9 @@ pub fn list_snapshots(repo_root: &Path) -> Result<Vec<SnapshotMeta>> {
     Ok(out)
 }
 
-/// 指定スナップショットの状態へ 1 クリック復元する。
-pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<String>> {
+/// 適用直後の内容と照合したうえでスナップショットを復元する。
+/// 外部編集が検出された場合は 1 ファイルも上書きせず `RollbackResult::Deferred` と差分を返す。
+pub fn rollback_snapshot_checked(repo_root: &Path, snapshot_id: &str) -> Result<RollbackResult> {
     let canonical_root = repo_root.canonicalize()?;
     if snapshot_id.is_empty() || !snapshot_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         bail!("Invalid snapshot ID");
@@ -543,21 +647,102 @@ pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<Stri
         .as_array()
         .ok_or_else(|| anyhow!("スナップショットメタデータが不正です"))?;
 
-    let mut restored = Vec::new();
+    struct ParsedEntry {
+        rel: String,
+        existed: bool,
+        after_existed: Option<bool>,
+        after_sha256: Option<String>,
+    }
+
+    let mut parsed = Vec::with_capacity(entries.len());
     for entry in entries {
         let rel = entry["rel_path"]
             .as_str()
-            .ok_or_else(|| anyhow!("rel_path が欠損しています"))?;
+            .ok_or_else(|| anyhow!("rel_path が欠損しています"))?
+            .to_string();
         let existed = entry["existed"].as_bool().unwrap_or(false);
-        if is_mcp_path(rel) {
-            check_mcp_path(&canonical_root, rel)?;
-        } else if !is_allowed_path(rel) {
+        let after_existed = entry["after_existed"].as_bool();
+        let after_sha256 = entry["after_sha256"].as_str().map(String::from);
+        if is_mcp_path(&rel) {
+            check_mcp_path(&canonical_root, &rel)?;
+        } else if !is_allowed_path(&rel) {
             bail!("安全境界エラー: 復元対象 '{rel}' は許可されていません");
         }
-        ensure_no_symlink_escape(&canonical_root, rel)?;
-        let target = canonical_root.join(rel);
-        if existed {
-            let backup = snap_dir.join("files").join(rel);
+        ensure_no_symlink_escape(&canonical_root, &rel)?;
+        parsed.push(ParsedEntry {
+            rel,
+            existed,
+            after_existed,
+            after_sha256,
+        });
+    }
+
+    // 復元前の全件内容照合（1件でも外部編集があれば上書きしない）
+    let mut conflicts = Vec::new();
+    for entry in &parsed {
+        let target = canonical_root.join(&entry.rel);
+        let current_exists = target.try_exists()?;
+        if let Some(expected_after_exists) = entry.after_existed {
+            if expected_after_exists && !current_exists {
+                let applied = fs::read_to_string(snap_dir.join("after").join(&entry.rel)).ok();
+                conflicts.push(RollbackConflict {
+                    rel_path: entry.rel.clone(),
+                    reason: tr(
+                        "適用後に外部で削除されたため、上書きせずに復元を保留しました",
+                        "File was deleted externally after apply; rollback deferred to avoid overwriting",
+                    )
+                    .into(),
+                    unified_diff: unified_diff(&entry.rel, applied.as_deref(), ""),
+                });
+                continue;
+            }
+            if !expected_after_exists && current_exists {
+                let current = fs::read_to_string(&target).unwrap_or_default();
+                conflicts.push(RollbackConflict {
+                    rel_path: entry.rel.clone(),
+                    reason: tr(
+                        "適用後に外部で再作成されたため、上書きせずに復元を保留しました",
+                        "File was recreated externally after apply; rollback deferred to avoid overwriting",
+                    )
+                    .into(),
+                    unified_diff: unified_diff(&entry.rel, None, &current),
+                });
+                continue;
+            }
+            if expected_after_exists && current_exists {
+                if let Some(expected_hash) = &entry.after_sha256 {
+                    let actual_bytes = fs::read(&target)?;
+                    if sha256_hex(&actual_bytes) != *expected_hash {
+                        let applied = fs::read_to_string(snap_dir.join("after").join(&entry.rel))
+                            .ok()
+                            .or_else(|| {
+                                fs::read_to_string(snap_dir.join("files").join(&entry.rel)).ok()
+                            });
+                        let current = String::from_utf8_lossy(&actual_bytes).to_string();
+                        conflicts.push(RollbackConflict {
+                            rel_path: entry.rel.clone(),
+                            reason: tr(
+                                "適用後に外部編集されたため、上書きせずに復元を保留しました",
+                                "File was edited externally after apply; rollback deferred to avoid overwriting",
+                            )
+                            .into(),
+                            unified_diff: unified_diff(&entry.rel, applied.as_deref(), &current),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    if !conflicts.is_empty() {
+        return Ok(RollbackResult::Deferred { conflicts });
+    }
+
+    let mut restored = Vec::new();
+    for entry in &parsed {
+        let target = canonical_root.join(&entry.rel);
+        if entry.existed {
+            let backup = snap_dir.join("files").join(&entry.rel);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -565,9 +750,24 @@ pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<Stri
         } else if target.exists() {
             fs::remove_file(&target)?;
         }
-        restored.push(rel.to_string());
+        restored.push(entry.rel.clone());
     }
-    Ok(restored)
+    Ok(RollbackResult::Restored { files: restored })
+}
+
+/// 指定スナップショットの状態へ 1 クリック復元する。
+pub fn rollback_snapshot(repo_root: &Path, snapshot_id: &str) -> Result<Vec<String>> {
+    match rollback_snapshot_checked(repo_root, snapshot_id)? {
+        RollbackResult::Restored { files } => Ok(files),
+        RollbackResult::Deferred { conflicts } => {
+            let summary = conflicts
+                .iter()
+                .map(|c| format!("{}: {}", c.rel_path, c.reason))
+                .collect::<Vec<_>>()
+                .join("; ");
+            bail!("{summary}")
+        }
+    }
 }
 
 /// シンボリックリンクによるリポジトリ外脱出を検査して遮断する。
@@ -723,5 +923,66 @@ mod tests {
         rollback_snapshot(tmp.path(), &snap.id).unwrap();
         assert_eq!(fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap(), "# Old\n");
         assert!(!tmp.path().join(".harness/hooks/check.sh").exists());
+    }
+
+    #[test]
+    fn regular_file_apply_rejects_external_modification_without_partial_writes() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("AGENTS.md"), "# Original\n").unwrap();
+
+        let plan = build_transaction_plan(
+            tmp.path(),
+            "2ファイル更新",
+            "事前照合テスト",
+            vec![
+                ("CLAUDE.md".into(), "# Created\n".into()),
+                ("AGENTS.md".into(), "# Planned\n".into()),
+            ],
+        )
+        .unwrap();
+
+        // 計画生成後に外部で編集された場合、全ファイル未適用のまま拒否する
+        fs::write(tmp.path().join("AGENTS.md"), "# Externally Edited\n").unwrap();
+        let err = apply_transaction(tmp.path(), &plan, None).unwrap_err();
+        assert!(err.to_string().contains("AGENTS.md"));
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap(),
+            "# Externally Edited\n"
+        );
+        assert!(!tmp.path().join("CLAUDE.md").exists());
+    }
+
+    #[test]
+    fn regular_file_rollback_defers_with_diff_when_externally_edited() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("AGENTS.md"), "# Old\n").unwrap();
+
+        let plan = build_single_file_plan(
+            tmp.path(),
+            "AGENTS.md",
+            "# Applied\n".into(),
+            "AGENTS更新",
+        )
+        .unwrap();
+        let snap = apply_transaction(tmp.path(), &plan, None).unwrap();
+
+        // 適用後に外部編集が入ったら上書きせず復元保留＋差分を返す
+        fs::write(tmp.path().join("AGENTS.md"), "# Applied\n# Human Edit\n").unwrap();
+        let outcome = rollback_snapshot_checked(tmp.path(), &snap.id).unwrap();
+        match outcome {
+            RollbackResult::Deferred { conflicts } => {
+                assert_eq!(conflicts.len(), 1);
+                assert_eq!(conflicts[0].rel_path, "AGENTS.md");
+                assert!(conflicts[0].unified_diff.contains("+# Human Edit"));
+            }
+            RollbackResult::Restored { .. } => panic!("expected deferred rollback"),
+        }
+        // 外部編集が破壊されていないこと
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap(),
+            "# Applied\n# Human Edit\n"
+        );
+        // rollback_snapshot もエラーで上書きを防ぐこと
+        assert!(rollback_snapshot(tmp.path(), &snap.id).is_err());
     }
 }
