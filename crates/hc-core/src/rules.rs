@@ -461,6 +461,7 @@ mod tests {
             own_tokens: 50,
             effective_tokens: 50,
             imports: vec![],
+            referenced_docs: vec![],
             extracted_commands: vec![],
             soft_rule_count: 0,
             summary: String::new(),

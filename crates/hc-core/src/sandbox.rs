@@ -72,25 +72,13 @@ pub fn is_allowed_path(rel: &str) -> bool {
         return false;
     }
 
-    // 1. 文脈・ルール（任意階層の AGENTS.md / CLAUDE.md / GEMINI.md）
-    if matches!(file_name, "AGENTS.md" | "CLAUDE.md" | "GEMINI.md") {
-        return true;
-    }
-    if norm == ".github/copilot-instructions.md" {
-        return true;
-    }
-    if norm.starts_with(".claude/rules/") && norm.ends_with(".md") {
-        return true;
-    }
-    if norm.starts_with(".cursor/rules/") {
+    // 1. 文脈・ルール（任意階層の AGENTS.md / AGENTS.override.md / CLAUDE.md / GEMINI.md および各ツール規約）
+    if is_context_instruction_path(norm) || is_context_rule_path(norm) {
         return true;
     }
 
-    // 2. エージェント・コマンド・スキル（SKILL.md および同梱 scripts/ references/ examples/）
-    if norm.starts_with(".claude/agents/") && norm.ends_with(".md") {
-        return true;
-    }
-    if norm.starts_with(".claude/commands/") && norm.ends_with(".md") {
+    // 2. エージェント・コマンド・プロンプト・スキル（SKILL.md および同梱 scripts/ references/ examples/）
+    if is_agent_definition_path(norm) || is_command_or_prompt_path(norm) {
         return true;
     }
     if file_name == "SKILL.md" {
@@ -121,6 +109,110 @@ pub fn is_allowed_path(rel: &str) -> bool {
     }
 
     false
+}
+
+/// ルート／ディレクトリ階層ごとの基本指示ファイルか判定する。
+pub(crate) fn is_context_instruction_path(norm: &str) -> bool {
+    let file_name = Path::new(norm)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    matches!(
+        file_name,
+        "AGENTS.md" | "AGENTS.override.md" | "CLAUDE.md" | "GEMINI.md"
+    ) || norm == ".github/copilot-instructions.md"
+        || norm.ends_with("/.github/copilot-instructions.md")
+}
+
+/// パスまたはディレクトリ規約に一致するツール用ルール／インストラクションファイルか判定する。
+pub(crate) fn is_context_rule_path(norm: &str) -> bool {
+    let file_name = Path::new(norm)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let lower_name = file_name.to_ascii_lowercase();
+    let is_md = lower_name.ends_with(".md");
+    let is_md_or_mdc = is_md || lower_name.ends_with(".mdc");
+
+    // GitHub Copilot カスタム指示ファイル（任意階層の *.instructions.md または .github/instructions/**/*.md）
+    if lower_name.ends_with(".instructions.md") && lower_name.len() > ".instructions.md".len() {
+        return true;
+    }
+    if is_md && path_has_dir_prefix(norm, ".github/instructions/") {
+        return true;
+    }
+
+    // Claude Code / Cursor / Windsurf / Cline / Roo / Kiro / Codex / Gemini / Agents ルール群
+    if is_md && path_has_dir_prefix(norm, ".claude/rules/") {
+        return true;
+    }
+    if is_md_or_mdc && path_has_dir_prefix(norm, ".cursor/rules/") {
+        return true;
+    }
+    if is_md
+        && (path_has_dir_prefix(norm, ".windsurf/rules/")
+            || path_has_dir_prefix(norm, ".clinerules/")
+            || path_has_dir_prefix(norm, ".roo/rules/")
+            || path_has_roo_mode_rules(norm)
+            || path_has_dir_prefix(norm, ".kiro/steering/")
+            || path_has_dir_prefix(norm, ".codex/rules/")
+            || path_has_dir_prefix(norm, ".gemini/rules/")
+            || path_has_dir_prefix(norm, ".agents/rules/"))
+    {
+        return true;
+    }
+
+    false
+}
+
+/// サブエージェント／カスタムエージェント／チャットモード定義ファイルか判定する。
+pub(crate) fn is_agent_definition_path(norm: &str) -> bool {
+    let file_name = Path::new(norm)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let lower_name = file_name.to_ascii_lowercase();
+    if (lower_name.ends_with(".agent.md") && lower_name.len() > ".agent.md".len())
+        || (lower_name.ends_with(".chatmode.md") && lower_name.len() > ".chatmode.md".len())
+    {
+        return true;
+    }
+    lower_name.ends_with(".md")
+        && (path_has_dir_prefix(norm, ".claude/agents/")
+            || path_has_dir_prefix(norm, ".github/agents/")
+            || path_has_dir_prefix(norm, ".github/chatmodes/")
+            || path_has_dir_prefix(norm, ".cursor/agents/")
+            || path_has_dir_prefix(norm, ".codex/agents/")
+            || path_has_dir_prefix(norm, ".agents/agents/"))
+}
+
+/// スラッシュコマンド／再利用可能プロンプト定義ファイルか判定する。
+pub(crate) fn is_command_or_prompt_path(norm: &str) -> bool {
+    let file_name = Path::new(norm)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let lower_name = file_name.to_ascii_lowercase();
+    if lower_name.ends_with(".prompt.md") && lower_name.len() > ".prompt.md".len() {
+        return true;
+    }
+    lower_name.ends_with(".md")
+        && (path_has_dir_prefix(norm, ".claude/commands/")
+            || path_has_dir_prefix(norm, ".github/prompts/")
+            || path_has_dir_prefix(norm, ".cursor/commands/")
+            || path_has_dir_prefix(norm, ".codex/prompts/")
+            || path_has_dir_prefix(norm, ".gemini/commands/")
+            || path_has_dir_prefix(norm, ".agents/commands/"))
+}
+
+/// ルート直下またはモノレポ配下のサブディレクトリに指定プレフィックスを持つか判定する。
+pub(crate) fn path_has_dir_prefix(norm: &str, dir_prefix: &str) -> bool {
+    norm.starts_with(dir_prefix) || norm.contains(&format!("/{dir_prefix}"))
+}
+
+fn path_has_roo_mode_rules(norm: &str) -> bool {
+    let parts: Vec<&str> = norm.split('/').collect();
+    parts.windows(2).any(|w| w[0] == ".roo" && w[1].starts_with("rules-"))
 }
 
 /// rubicon が仕様書として扱う Markdown / Gherkin ファイルのパス規約か判定する。
@@ -826,6 +918,16 @@ mod tests {
         assert!(is_allowed_path("CLAUDE.md"));
         assert!(is_allowed_path("packages/api/AGENTS.md"));
         assert!(is_allowed_path(".claude/rules/security.md"));
+        assert!(is_allowed_path(".github/copilot-instructions.md"));
+        assert!(is_allowed_path(".github/instructions/i18n-rules.instructions.md"));
+        assert!(is_allowed_path(".github/prompts/review.prompt.md"));
+        assert!(is_allowed_path(".github/agents/frontend-reviewer.agent.md"));
+        assert!(is_allowed_path(".github/chatmodes/architect.chatmode.md"));
+        assert!(is_allowed_path(".cursor/rules/react.mdc"));
+        assert!(is_allowed_path(".cursor/commands/refactor.md"));
+        assert!(is_allowed_path(".windsurf/rules/style.md"));
+        assert!(is_allowed_path("apps/web/.claude/rules/i18n.md"));
+        assert!(is_allowed_path("packages/ui/AGENTS.override.md"));
         assert!(is_allowed_path(".claude/agents/reviewer.md"));
         assert!(is_allowed_path(".claude/commands/run-feature.md"));
         assert!(is_allowed_path(".claude/skills/db-migration/SKILL.md"));
@@ -836,7 +938,10 @@ mod tests {
         assert!(is_allowed_path(".harness/workflows/feature-loop.md"));
         assert!(is_allowed_path(".harness/hooks/block-drizzle.sh"));
 
-        // 拒否されるべきアプリ本体・秘密情報・トラバーサル
+        // 拒否されるべきアプリ本体・秘密情報・トラバーサル・CIワークフロー
+        assert!(!is_allowed_path(".github/workflows/ci.yml"));
+        assert!(!is_allowed_path(".instructions.md"));
+        assert!(!is_allowed_path(".github/instructions/secret-keys.instructions.md"));
         assert!(is_allowed_path("gate.meta"));
         assert!(is_allowed_path("specs/payments/escrow.meta"));
         assert!(!is_allowed_path("meta.lock"));

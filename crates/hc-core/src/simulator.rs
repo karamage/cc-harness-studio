@@ -101,10 +101,7 @@ pub fn simulate_context_stack(
         .iter()
         .filter(|c| c.scope == ContextScope::DirectoryScoped)
     {
-        let dir = Path::new(&ctx.rel_path)
-            .parent()
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .unwrap_or_default();
+        let dir = crate::scan::logical_scope_dir(&ctx.rel_path).unwrap_or_default();
         if !dir.is_empty() && (norm_target.starts_with(&format!("{dir}/")) || norm_target == dir) {
             if seen_paths.insert(ctx.rel_path.clone()) {
                 order += 1;
@@ -297,7 +294,10 @@ fn push_imports(
 }
 
 fn glob_matches(pattern: &str, target: &str) -> bool {
-    let clean = pattern.trim().trim_start_matches("./");
+    let clean = pattern.trim().trim_start_matches("./").trim_start_matches('/');
+    if clean.is_empty() {
+        return false;
+    }
     if clean == "**" || clean == "**/*" || clean == "*" {
         return true;
     }

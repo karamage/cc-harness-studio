@@ -239,7 +239,7 @@ export function TopologyView({
     const rfNodes: Node[] = [];
 
     const colWidth = 310;
-    const rowHeight = 128;
+    const rowHeight = 136;
 
     LANES.forEach((lane, colIdx) => {
       const laneNodes = filtered.filter((n) => n.lane === lane.key);
@@ -279,6 +279,8 @@ export function TopologyView({
           ? '#fb7185'
           : e.kind === 'imports'
           ? '#38bdf8'
+          : e.kind === 'context_ref'
+          ? '#60a5fa'
           : e.kind === 'invokes_skill'
           ? '#34d399'
           : e.kind === 'delegates_agent'
@@ -297,7 +299,7 @@ export function TopologyView({
           style: {
             stroke,
             strokeWidth: e.broken ? 2.2 : 1.6,
-            strokeDasharray: e.broken ? '5 4' : undefined,
+            strokeDasharray: e.broken ? '5 4' : e.kind === 'context_ref' ? '3 3' : undefined,
           },
           markerEnd: {
             type: MarkerType.ArrowClosed,
@@ -368,7 +370,7 @@ export function TopologyView({
           onConnect={handleConnect}
           fitView
           fitViewOptions={{ padding: 0.14 }}
-          minZoom={0.35}
+          minZoom={0.15}
           maxZoom={1.6}
           proOptions={{ hideAttribution: true }}
         >

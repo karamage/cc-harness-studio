@@ -161,6 +161,32 @@ export function NodeInspector({
           </div>
         ))}
 
+        {ctx && (
+          <div className="space-y-1.5 text-xs">
+            {ctx.summary && <div className="text-[11px] text-slate-300">{ctx.summary}</div>}
+            <div className="flex flex-wrap gap-1">
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px] font-mono">
+                {ctx.scope}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-[#1a2234] text-slate-300 text-[10px] font-mono">
+                {ctx.own_tokens} / {ctx.effective_tokens} tok
+              </span>
+            </div>
+            {ctx.path_patterns.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {ctx.path_patterns.map((pat) => (
+                  <span
+                    key={pat}
+                    className="px-1.5 py-0.5 rounded bg-[#090d15] border border-[#1f293e] text-sky-200 text-[10px] font-mono break-all"
+                  >
+                    {pat}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {skill && (
           <div className="space-y-1.5 text-xs">
             <div className="text-[11px] text-slate-300">{skill.description}</div>

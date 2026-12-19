@@ -46,6 +46,9 @@ pub struct ContextLayer {
     pub effective_tokens: usize,
     /// 直接参照する `@path` インポート一覧。
     pub imports: Vec<ImportRef>,
+    /// Markdown リンク等で参照するローカル文書パス一覧（オンデマンド参照）。
+    #[serde(default)]
+    pub referenced_docs: Vec<String>,
     /// 抽出されたコマンド一覧。
     pub extracted_commands: Vec<String>,
     /// 抽出された自然言語ルール数。
@@ -61,6 +64,7 @@ pub enum ContextScope {
     DirectoryScoped,
     GlobRule,
     ImportedDoc,
+    ReferencedDoc,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

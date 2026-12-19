@@ -4,6 +4,10 @@ use crate::frontmatter::parse_frontmatter;
 use crate::ir::*;
 use crate::lint::run_diagnostics;
 use crate::rules::extract_soft_rules;
+use crate::sandbox::{
+    is_agent_definition_path, is_command_or_prompt_path, is_context_instruction_path,
+    is_context_rule_path, path_has_dir_prefix,
+};
 use crate::simulator::analyze_context_duplication;
 use crate::tokens::estimate_tokens;
 use crate::workflow::parse_workflow_md;
@@ -25,6 +29,17 @@ fn at_import_re() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r"(?:^|[\s(])@([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\.(?:md|txt|yaml|yml|json))")
             .unwrap()
+    })
+}
+
+fn md_link_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    // `[label](relative/path.md#anchor)` のような Markdown ローカル文書リンクを検出（画像リンク `![...]` は除外）
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:^|[^!])\[[^\]]*\]\(\s*<?([^)\s>#?]+\.(?:md|markdown|mdc))(?:[?#][^)\s>]*)?>?(?:\s+["'][^"']*["'])?\s*\)"#,
+        )
+        .unwrap()
     })
 }
 
@@ -71,7 +86,16 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
 
     let mut discovered_files: Vec<String> = Vec::new();
     for entry in walker.flatten() {
-        if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
+        let is_file = match entry.file_type() {
+            Some(ft) if ft.is_file() => true,
+            Some(ft) if ft.is_symlink() => entry
+                .path()
+                .canonicalize()
+                .map(|p| p.is_file() && p.starts_with(&canonical))
+                .unwrap_or(false),
+            _ => false,
+        };
+        if !is_file {
             continue;
         }
         if let Ok(rel) = entry.path().strip_prefix(&canonical) {
@@ -107,19 +131,7 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
             continue;
         }
 
-        // Context layers
-        if matches!(file_name, "AGENTS.md" | "CLAUDE.md" | "GEMINI.md")
-            || rel == ".github/copilot-instructions.md"
-            || (rel.starts_with(".claude/rules/") && rel.ends_with(".md"))
-            || (rel.starts_with(".cursor/rules/") && (rel.ends_with(".md") || rel.ends_with(".mdc")))
-        {
-            if let Ok(raw) = fs::read_to_string(&full) {
-                contexts.push(parse_context_layer(&canonical, rel, &raw));
-            }
-            continue;
-        }
-
-        // Skill bundles
+        // Skill bundles（SKILL.md を優先判定）
         if file_name == "SKILL.md" {
             if let Ok(raw) = fs::read_to_string(&full) {
                 skills.push(parse_skill_bundle(&canonical, rel, &raw, &discovered_files));
@@ -127,16 +139,24 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
             continue;
         }
 
-        // Agents
-        if rel.starts_with(".claude/agents/") && rel.ends_with(".md") {
+        // Context layers（AGENTS / CLAUDE / GEMINI / Copilot instructions / 各ツール rules）
+        if is_context_instruction_path(rel) || is_context_rule_path(rel) {
+            if let Ok(raw) = fs::read_to_string(&full) {
+                contexts.push(parse_context_layer(&canonical, rel, &raw));
+            }
+            continue;
+        }
+
+        // Agents（.claude/agents / .github/agents / .github/chatmodes / .cursor/agents 等）
+        if is_agent_definition_path(rel) {
             if let Ok(raw) = fs::read_to_string(&full) {
                 agents.push(parse_agent_role(rel, &raw));
             }
             continue;
         }
 
-        // Commands
-        if rel.starts_with(".claude/commands/") && rel.ends_with(".md") {
+        // Commands / Prompts（.claude/commands / .github/prompts / .cursor/commands 等）
+        if is_command_or_prompt_path(rel) {
             if let Ok(raw) = fs::read_to_string(&full) {
                 commands.push(parse_command_entry(rel, &raw));
             }
@@ -144,7 +164,7 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
         }
 
         // Workflows
-        if rel.starts_with(".harness/workflows/") && rel.ends_with(".md") {
+        if path_has_dir_prefix(rel, ".harness/workflows/") && rel.ends_with(".md") {
             if let Ok(raw) = fs::read_to_string(&full) {
                 let mut wf = parse_workflow_md(rel, &raw);
                 let cmd_candidate = format!(".claude/commands/run-{}.md", wf.name);
@@ -179,6 +199,11 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
         }
     }
 
+    // 複数ツール間で同名ファイルが存在する場合にノードIDの衝突を回避する
+    dedup_skill_ids(&mut skills);
+    dedup_agent_ids(&mut agents);
+    dedup_command_ids(&mut commands);
+
     // 2nd pass: `@import` 先のドキュメント（例: docs/architecture.md）も ImportedDoc ContextLayer として登録
     let mut existing_ctx_paths: HashSet<String> =
         contexts.iter().map(|c| c.rel_path.clone()).collect();
@@ -197,6 +222,45 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
                         import_queue.push(nested.resolved_path.clone());
                     }
                 }
+                contexts.push(layer);
+            }
+        }
+    }
+
+    // 2.5 pass: プライマリ Context 層から Markdown リンクで直接参照されている既存 .md 文書も ReferencedDoc として登録
+    let mut non_context_paths: HashSet<String> = HashSet::new();
+    for s in &skills {
+        non_context_paths.insert(s.skill_md_path.clone());
+    }
+    for a in &agents {
+        non_context_paths.insert(a.rel_path.clone());
+    }
+    for c in &commands {
+        non_context_paths.insert(c.rel_path.clone());
+    }
+    for w in &workflows {
+        non_context_paths.insert(w.rel_path.clone());
+    }
+    let linked_doc_paths: Vec<String> = contexts
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.scope,
+                ContextScope::GlobalRoot | ContextScope::DirectoryScoped | ContextScope::GlobRule
+            )
+        })
+        .flat_map(|c| c.referenced_docs.iter().cloned())
+        .collect();
+    for ref_path in linked_doc_paths {
+        if non_context_paths.contains(&ref_path) {
+            continue;
+        }
+        if existing_ctx_paths.insert(ref_path.clone()) {
+            let full = canonical.join(&ref_path);
+            if let Ok(raw) = fs::read_to_string(&full) {
+                let mut layer = parse_context_layer(&canonical, &ref_path, &raw);
+                layer.scope = ContextScope::ReferencedDoc;
+                layer.path_patterns.clear();
                 contexts.push(layer);
             }
         }
@@ -339,9 +403,9 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
 
 fn parse_context_layer(repo_root: &Path, rel_path: &str, raw: &str) -> ContextLayer {
     let parsed = parse_frontmatter(raw);
-    let scope = if rel_path.starts_with(".claude/rules/") || rel_path.starts_with(".cursor/rules/") {
+    let scope = if is_context_rule_path(rel_path) {
         ContextScope::GlobRule
-    } else if !rel_path.contains('/') || rel_path == ".github/copilot-instructions.md" {
+    } else if is_global_root_instruction(rel_path) {
         ContextScope::GlobalRoot
     } else {
         ContextScope::DirectoryScoped
@@ -352,9 +416,15 @@ fn parse_context_layer(repo_root: &Path, rel_path: &str, raw: &str) -> ContextLa
         path_patterns = parsed.get_string_list("globs");
     }
     if path_patterns.is_empty() {
+        path_patterns = parsed.get_string_list("applyTo");
+    }
+    if path_patterns.is_empty() {
+        path_patterns = parsed.get_string_list("apply_to");
+    }
+    if path_patterns.is_empty() {
         if scope == ContextScope::DirectoryScoped {
-            if let Some(dir) = Path::new(rel_path).parent() {
-                path_patterns.push(format!("{}/**", dir.to_string_lossy().replace('\\', "/")));
+            if let Some(dir) = logical_scope_dir(rel_path) {
+                path_patterns.push(format!("{dir}/**"));
             }
         } else if scope == ContextScope::GlobalRoot {
             path_patterns.push("**/*".to_string());
@@ -363,13 +433,20 @@ fn parse_context_layer(repo_root: &Path, rel_path: &str, raw: &str) -> ContextLa
 
     let own_tokens = estimate_tokens(raw);
     let imports = extract_imports(repo_root, rel_path, raw);
+    let referenced_docs = extract_markdown_doc_links(repo_root, rel_path, raw);
     let extracted_commands = extract_shell_commands(raw);
     let summary = parsed
-        .body
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("```"))
-        .unwrap_or("")
+        .get_str("description")
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            parsed
+                .body
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("```"))
+                .unwrap_or("")
+                .to_string()
+        })
         .chars()
         .take(120)
         .collect();
@@ -393,10 +470,140 @@ fn parse_context_layer(repo_root: &Path, rel_path: &str, raw: &str) -> ContextLa
         own_tokens,
         effective_tokens: own_tokens,
         imports,
+        referenced_docs,
         extracted_commands,
         soft_rule_count: 0,
         summary,
         content: raw.to_string(),
+    }
+}
+
+fn is_global_root_instruction(rel_path: &str) -> bool {
+    !rel_path.contains('/')
+        || matches!(
+            rel_path,
+            ".github/copilot-instructions.md"
+                | ".claude/CLAUDE.md"
+                | ".gemini/GEMINI.md"
+                | ".codex/AGENTS.md"
+                | ".codex/AGENTS.override.md"
+        )
+}
+
+/// `packages/web/.github/copilot-instructions.md` 等の場合、隠しツールディレクトリを除いた親ディレクトリを返す。
+pub(crate) fn logical_scope_dir(rel_path: &str) -> Option<String> {
+    let parent = Path::new(rel_path)
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    if parent.is_empty() {
+        return None;
+    }
+    for tool_dir in ["/.github", "/.claude", "/.gemini", "/.codex"] {
+        if let Some(stripped) = parent.strip_suffix(tool_dir) {
+            return if stripped.is_empty() {
+                None
+            } else {
+                Some(stripped.to_string())
+            };
+        }
+    }
+    Some(parent)
+}
+
+/// Markdown リンク `[label](relative/path.md)` からリポジトリ内に実在するローカル文書パスを抽出する。
+fn extract_markdown_doc_links(repo_root: &Path, from_rel: &str, raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let parent_dir = Path::new(from_rel).parent().unwrap_or_else(|| Path::new(""));
+    let mut in_fence = false;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        for cap in md_link_re().captures_iter(line) {
+            let target = cap[1].trim();
+            if target.is_empty()
+                || target.starts_with("//")
+                || target.contains("://")
+                || target.starts_with("mailto:")
+            {
+                continue;
+            }
+            let resolved_rel = if let Some(root_rel) = target.strip_prefix('/') {
+                resolve_local_doc_path(repo_root, &repo_root.join(root_rel))
+            } else {
+                resolve_local_doc_path(repo_root, &repo_root.join(parent_dir).join(target))
+                    .or_else(|| {
+                        if target.starts_with("./") || target.starts_with("../") {
+                            None
+                        } else {
+                            resolve_local_doc_path(repo_root, &repo_root.join(target))
+                        }
+                    })
+            };
+            if let Some(rel) = resolved_rel {
+                let fname = Path::new(&rel)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                if rel != from_rel
+                    && fname != "CLAUDE.local.md"
+                    && !rel.starts_with(".harness/.snapshots/")
+                    && seen.insert(rel.clone())
+                {
+                    out.push(rel);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn resolve_local_doc_path(repo_root: &Path, candidate: &Path) -> Option<String> {
+    let canonical = candidate.canonicalize().ok()?;
+    if !canonical.is_file() || !canonical.starts_with(repo_root) {
+        return None;
+    }
+    canonical
+        .strip_prefix(repo_root)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+}
+
+fn dedup_skill_ids(skills: &mut [SkillBundle]) {
+    let mut seen = HashSet::new();
+    for s in skills {
+        if !seen.insert(s.id.clone()) {
+            s.id = format!("skill:{}", s.skill_md_path);
+            seen.insert(s.id.clone());
+        }
+    }
+}
+
+fn dedup_agent_ids(agents: &mut [AgentRole]) {
+    let mut seen = HashSet::new();
+    for a in agents {
+        if !seen.insert(a.id.clone()) {
+            a.id = format!("agent:{}", a.rel_path);
+            seen.insert(a.id.clone());
+        }
+    }
+}
+
+fn dedup_command_ids(commands: &mut [CommandEntry]) {
+    let mut seen = HashSet::new();
+    for c in commands {
+        if !seen.insert(c.id.clone()) {
+            c.id = format!("cmd:{}", c.rel_path);
+            seen.insert(c.id.clone());
+        }
     }
 }
 
@@ -573,10 +780,14 @@ fn parse_skill_bundle(
 
 fn parse_agent_role(rel_path: &str, raw: &str) -> AgentRole {
     let parsed = parse_frontmatter(raw);
-    let fallback_name = Path::new(rel_path)
+    let stem = Path::new(rel_path)
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("agent")
+        .unwrap_or("agent");
+    let fallback_name = stem
+        .strip_suffix(".agent")
+        .or_else(|| stem.strip_suffix(".chatmode"))
+        .unwrap_or(stem)
         .to_string();
     let name = parsed.get_str("name").unwrap_or(fallback_name);
     let description = parsed.get_str("description").unwrap_or_default();
@@ -628,17 +839,24 @@ fn build_permission_matrix(tools: Option<&[String]>) -> ToolPermissionMatrix {
     let mut m = ToolPermissionMatrix::default();
     for t in list {
         let trim = t.trim();
-        if trim == "Read" {
+        let lower = trim.to_ascii_lowercase();
+        if trim == "Read" || matches!(lower.as_str(), "read" | "read_file" | "readfile") {
             m.read = true;
-        } else if trim == "Grep" {
+        } else if trim == "Grep" || matches!(lower.as_str(), "grep" | "search" | "codebase") {
             m.grep = true;
-        } else if trim == "Glob" {
+        } else if trim == "Glob" || matches!(lower.as_str(), "glob" | "findfiles") {
             m.glob = true;
-        } else if trim == "Edit" || trim == "MultiEdit" {
+        } else if trim == "Edit"
+            || trim == "MultiEdit"
+            || matches!(lower.as_str(), "edit" | "editfiles" | "edit_file")
+        {
             m.edit = true;
-        } else if trim == "Write" {
+        } else if trim == "Write" || matches!(lower.as_str(), "write" | "createfile" | "write_file")
+        {
             m.write = true;
-        } else if trim == "Bash" {
+        } else if trim == "Bash"
+            || matches!(lower.as_str(), "bash" | "terminal" | "runinterminal" | "run_command")
+        {
             m.bash = true;
         } else if let Some(inner) = trim.strip_prefix("Bash(").and_then(|s| s.strip_suffix(')')) {
             m.bash = true;
@@ -652,11 +870,11 @@ fn build_permission_matrix(tools: Option<&[String]>) -> ToolPermissionMatrix {
 
 fn parse_command_entry(rel_path: &str, raw: &str) -> CommandEntry {
     let parsed = parse_frontmatter(raw);
-    let name = Path::new(rel_path)
+    let stem = Path::new(rel_path)
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("command")
-        .to_string();
+        .unwrap_or("command");
+    let name = stem.strip_suffix(".prompt").unwrap_or(stem).to_string();
     let description = parsed.get_str("description").unwrap_or_else(|| {
         parsed
             .body
@@ -941,12 +1159,22 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
     }
 
     // Lane 1: Context Hierarchy
+    let ctx_path_set: HashSet<&str> = graph.contexts.iter().map(|c| c.rel_path.as_str()).collect();
     for ctx in &graph.contexts {
         let scope_label = match ctx.scope {
             ContextScope::GlobalRoot => "Root",
             ContextScope::DirectoryScoped => "Dir",
-            ContextScope::GlobRule => "Rule",
+            ContextScope::GlobRule => {
+                if ctx.rel_path.ends_with(".instructions.md")
+                    || path_has_dir_prefix(&ctx.rel_path, ".github/instructions/")
+                {
+                    "Instruction"
+                } else {
+                    "Rule"
+                }
+            }
             ContextScope::ImportedDoc => "@import",
+            ContextScope::ReferencedDoc => "Ref",
         };
         let mut badges = vec![
             NodeBadge {
@@ -976,7 +1204,9 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
             diagnostic_severity: severity_by_node.get(ctx.id.as_str()).copied(),
         });
 
+        let mut imported_targets: HashSet<&str> = HashSet::new();
         for imp in &ctx.imports {
+            imported_targets.insert(imp.resolved_path.as_str());
             let target_id = format!("ctx:{}", imp.resolved_path);
             if !imp.exists {
                 // リンク切れノードを可視化（キャンバス上で赤く浮き上がる）
@@ -1010,10 +1240,33 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
                 broken: !imp.exists,
             });
         }
+
+        for ref_path in &ctx.referenced_docs {
+            if imported_targets.contains(ref_path.as_str()) || !ctx_path_set.contains(ref_path.as_str()) {
+                continue;
+            }
+            let target_id = format!("ctx:{ref_path}");
+            edges.push(TopologyEdge {
+                id: format!("edge-ref-{}-{}", ctx.id, target_id),
+                source: ctx.id.clone(),
+                target: target_id,
+                kind: TopologyEdgeKind::ContextRef,
+                label: "ref".into(),
+                broken: false,
+            });
+        }
     }
 
-    // Lane 2: Entrypoints (Commands)
+    // Lane 2: Entrypoints (Commands / Prompts)
     for cmd in &graph.commands {
+        let badge_label = if cmd.rel_path.ends_with(".prompt.md")
+            || path_has_dir_prefix(&cmd.rel_path, ".github/prompts/")
+            || path_has_dir_prefix(&cmd.rel_path, ".codex/prompts/")
+        {
+            "Prompt"
+        } else {
+            "Command"
+        };
         nodes.push(TopologyNode {
             id: cmd.id.clone(),
             label: cmd.slash.clone(),
@@ -1023,7 +1276,7 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
             rel_path: Some(cmd.rel_path.clone()),
             tokens: Some(cmd.tokens),
             badges: vec![NodeBadge {
-                text: "Command".into(),
+                text: badge_label.into(),
                 tone: "indigo".into(),
             }],
             diagnostic_severity: severity_by_node.get(cmd.id.as_str()).copied(),
@@ -1161,6 +1414,18 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
                 label: "uses".into(),
                 broken: false,
             });
+        }
+        for ref_ctx in &agent.referenced_contexts {
+            if ctx_path_set.contains(ref_ctx.as_str()) {
+                edges.push(TopologyEdge {
+                    id: format!("edge-ag-ctx-{}-{ref_ctx}", agent.id),
+                    source: agent.id.clone(),
+                    target: format!("ctx:{ref_ctx}"),
+                    kind: TopologyEdgeKind::ContextRef,
+                    label: "ref".into(),
+                    broken: false,
+                });
+            }
         }
         for mcp_tool in &agent.permission_matrix.mcp_tools {
             if let Some(mcp_name) = mcp_tool.strip_prefix("mcp__").and_then(|s| s.split("__").next()) {
@@ -1419,5 +1684,140 @@ mod tests {
         );
         assert!(sim.total_tokens > 0);
         assert!(sim.layers.iter().any(|l| l.rel_path == "packages/api/AGENTS.md"));
+    }
+
+    #[test]
+    fn discovers_github_instructions_prompts_agents_and_markdown_refs() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+
+        fs::create_dir_all(root.join(".github/instructions")).unwrap();
+        fs::create_dir_all(root.join(".github/prompts")).unwrap();
+        fs::create_dir_all(root.join(".github/agents")).unwrap();
+        fs::create_dir_all(root.join(".github/chatmodes")).unwrap();
+        fs::create_dir_all(root.join(".claude/commands")).unwrap();
+        fs::create_dir_all(root.join(".windsurf/rules")).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+
+        fs::write(
+            root.join("CLAUDE.md"),
+            "# Frontend Guide\n\nSee [i18n Rules](.github/instructions/i18n-rules.instructions.md) and [Architecture](./docs/architecture.md#overview).\n\n```md\n[Ignored In Codeblock](docs/ignored.md)\n```\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".github/instructions/i18n-rules.instructions.md"),
+            "---\napplyTo: \"src/features/i18n/**/*.{ts,tsx}\"\ndescription: \"Frontend i18n rules\"\n---\n\n# i18n Rules\n\n- Use translation keys instead of hardcoded strings.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".github/prompts/review.prompt.md"),
+            "---\ndescription: \"Review frontend PR\"\n---\n\nCheck i18n and accessibility.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".claude/commands/review.md"),
+            "---\ndescription: \"Claude review command\"\n---\n\nReview changes.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".github/agents/frontend-reviewer.agent.md"),
+            "---\nname: frontend-reviewer\ndescription: \"Reviews React components\"\ntools: [read, search]\n---\n\nCheck `.github/instructions/i18n-rules.instructions.md`.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".github/chatmodes/architect.chatmode.md"),
+            "---\ndescription: \"Architecture advisor\"\ntools: [codebase]\n---\n\nDesign systems cleanly.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".windsurf/rules/style.md"),
+            "---\nglobs: \"src/**/*.css\"\n---\n\nUse Tailwind utilities.\n",
+        )
+        .unwrap();
+        fs::write(root.join("docs/architecture.md"), "# Architecture\n\nLayered frontend.\n")
+            .unwrap();
+        fs::write(root.join("docs/ignored.md"), "# Ignored\n").unwrap();
+
+        let graph = scan_repository(root).unwrap();
+
+        // .github/instructions/*.instructions.md が GlobRule として検出され、applyTo が展開される
+        let instr = graph
+            .contexts
+            .iter()
+            .find(|c| c.rel_path == ".github/instructions/i18n-rules.instructions.md")
+            .expect("GitHub instructions file should be discovered");
+        assert_eq!(instr.scope, ContextScope::GlobRule);
+        assert_eq!(instr.path_patterns, vec!["src/features/i18n/**/*.{ts,tsx}"]);
+        assert_eq!(instr.summary, "Frontend i18n rules");
+
+        // Windsurf ルールも検出される
+        assert!(graph
+            .contexts
+            .iter()
+            .any(|c| c.rel_path == ".windsurf/rules/style.md" && c.scope == ContextScope::GlobRule));
+
+        // CLAUDE.md から Markdown リンク参照された docs/architecture.md は ReferencedDoc になり、コードブロック内リンクは除外
+        assert!(graph
+            .contexts
+            .iter()
+            .any(|c| c.rel_path == "docs/architecture.md" && c.scope == ContextScope::ReferencedDoc));
+        assert!(!graph.contexts.iter().any(|c| c.rel_path == "docs/ignored.md"));
+
+        // .github/prompts/*.prompt.md と .claude/commands/*.md の両方が検出され、ID が衝突しない
+        assert_eq!(graph.commands.len(), 2);
+        let cmd_ids: HashSet<&str> = graph.commands.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(cmd_ids.len(), 2);
+        assert!(graph
+            .commands
+            .iter()
+            .any(|c| c.rel_path == ".github/prompts/review.prompt.md" && c.name == "review"));
+
+        // .github/agents/*.agent.md と .github/chatmodes/*.chatmode.md が検出される
+        assert!(graph
+            .agents
+            .iter()
+            .any(|a| a.rel_path == ".github/agents/frontend-reviewer.agent.md"
+                && !a.permission_matrix.unrestricted
+                && a.permission_matrix.read
+                && a.permission_matrix.grep));
+        assert!(graph
+            .agents
+            .iter()
+            .any(|a| a.rel_path == ".github/chatmodes/architect.chatmode.md" && a.name == "architect"));
+
+        // Topology にノードと ContextRef エッジが構築される
+        let instr_node = graph
+            .topology_nodes
+            .iter()
+            .find(|n| n.id == "ctx:.github/instructions/i18n-rules.instructions.md")
+            .expect("instructions topology node should exist");
+        assert!(instr_node.badges.iter().any(|b| b.text == "Instruction"));
+        assert!(graph.topology_edges.iter().any(|e| {
+            e.source == "ctx:CLAUDE.md"
+                && e.target == "ctx:.github/instructions/i18n-rules.instructions.md"
+                && e.kind == TopologyEdgeKind::ContextRef
+        }));
+        assert!(graph.topology_edges.iter().any(|e| {
+            e.source == "ctx:CLAUDE.md"
+                && e.target == "ctx:docs/architecture.md"
+                && e.kind == TopologyEdgeKind::ContextRef
+        }));
+
+        // Context Simulator で applyTo にマッチしたときだけ読み込まれる
+        let sim_match = simulate_context_stack(
+            &graph,
+            "src/features/i18n/components/Title.tsx",
+            "update heading",
+        );
+        assert!(sim_match
+            .layers
+            .iter()
+            .any(|l| l.rel_path == ".github/instructions/i18n-rules.instructions.md"));
+
+        let sim_other = simulate_context_stack(&graph, "src/settings/Page.tsx", "update heading");
+        assert!(!sim_other
+            .layers
+            .iter()
+            .any(|l| l.rel_path == ".github/instructions/i18n-rules.instructions.md"));
     }
 }

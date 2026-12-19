@@ -27,14 +27,42 @@ impl ParsedDoc {
                 .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
                 .filter(|s| !s.is_empty())
                 .collect(),
-            Some(serde_yaml::Value::String(s)) => s
-                .split(',')
-                .map(|part| part.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect(),
+            Some(serde_yaml::Value::String(s)) => split_comma_respecting_braces(s),
             _ => Vec::new(),
         }
     }
+}
+
+/// `{ts,tsx}` のようなブレース内のカンマを壊さずにカンマ区切りリストを分割する。
+fn split_comma_respecting_braces(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    for ch in input.chars() {
+        match ch {
+            '{' => {
+                depth += 1;
+                cur.push(ch);
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                cur.push(ch);
+            }
+            ',' if depth == 0 => {
+                let trimmed = cur.trim();
+                if !trimmed.is_empty() {
+                    out.push(trimmed.to_string());
+                }
+                cur.clear();
+            }
+            _ => cur.push(ch),
+        }
+    }
+    let trimmed = cur.trim();
+    if !trimmed.is_empty() {
+        out.push(trimmed.to_string());
+    }
+    out
 }
 
 /// Markdown 文字列から YAML フロントマターと本文を分離して解析する。
@@ -154,5 +182,16 @@ mod tests {
         let reparsed = parse_frontmatter(&rendered);
         assert_eq!(reparsed.get_str("name").as_deref(), Some("reviewer"));
         assert_eq!(reparsed.body.trim(), doc.body.trim());
+    }
+
+    #[test]
+    fn splits_glob_string_list_preserving_braces() {
+        let doc = parse_frontmatter(
+            "---\napplyTo: \"**/*.{ts,tsx}, src/i18n/**/*.json\"\n---\n\n# Rules\n",
+        );
+        assert_eq!(
+            doc.get_string_list("applyTo"),
+            vec!["**/*.{ts,tsx}", "src/i18n/**/*.json"]
+        );
     }
 }

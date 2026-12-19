@@ -2,7 +2,12 @@ export type StudioView = 'console' | 'topology' | 'doctor' | 'review' | 'loops' 
 
 export type DiagnosticSeverity = 'blocker' | 'warning' | 'optimization';
 
-export type ContextScope = 'global_root' | 'directory_scoped' | 'glob_rule' | 'imported_doc';
+export type ContextScope =
+  | 'global_root'
+  | 'directory_scoped'
+  | 'glob_rule'
+  | 'imported_doc'
+  | 'referenced_doc';
 
 export type HookStage =
   | 'SessionStart'
@@ -38,6 +43,7 @@ export interface ContextLayer {
   own_tokens: number;
   effective_tokens: number;
   imports: ImportRef[];
+  referenced_docs?: string[];
   extracted_commands: string[];
   soft_rule_count: number;
   summary: string;
