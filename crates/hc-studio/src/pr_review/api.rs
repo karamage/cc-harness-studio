@@ -1,0 +1,311 @@
+//! PR レビュー診断＆改善サイクル機能の REST API エンドポイント。
+
+use super::model::{
+    ImprovementStatus, Mechanizability, MechanismKind, PatternCategory, PrReviewPreflight,
+    PrReviewWorkspaceState, RawPullRequest,
+};
+use super::plan_gen::ApplyTargetKind;
+use super::{
+    CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, collector,
+    create_improvement, delete_improvement, load_or_init_state, plan_gen, run_import_scan,
+    run_scan, store, update_improvement,
+};
+use crate::server::{ApiResult, err_resp};
+use crate::state::StudioState;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use hc_core::ir::{ModelChoice, TransactionPlan};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+pub fn routes() -> Router<Arc<StudioState>> {
+    Router::new()
+        .route("/api/pr-review/preflight", get(api_preflight))
+        .route("/api/pr-review/state", get(api_get_state))
+        .route("/api/pr-review/scan", post(api_scan))
+        .route("/api/pr-review/import", post(api_import))
+        .route("/api/pr-review/ai-analyze", post(api_ai_analyze))
+        .route("/api/pr-review/improvements", post(api_create_improvement))
+        .route(
+            "/api/pr-review/improvements/update",
+            post(api_update_improvement),
+        )
+        .route(
+            "/api/pr-review/improvements/delete",
+            post(api_delete_improvement),
+        )
+        .route(
+            "/api/pr-review/improvements/preview-plan",
+            post(api_preview_plan),
+        )
+        .route("/api/pr-review/export", get(api_export_markdown))
+        .route("/api/pr-review/reset", post(api_reset_state))
+}
+
+async fn repo_of(st: &StudioState) -> PathBuf {
+    st.repo_root.read().await.clone()
+}
+
+async fn blocking<T, F>(f: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> anyhow::Result<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+async fn api_preflight(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewPreflight> {
+    let repo = repo_of(&st).await;
+    blocking(move || Ok(collector::check_preflight(&repo))).await
+}
+
+async fn api_get_state(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    blocking(move || Ok(load_or_init_state(&repo))).await
+}
+
+#[derive(Deserialize)]
+struct ScanBody {
+    #[serde(default)]
+    repo_slug: Option<String>,
+    #[serde(default = "default_days")]
+    days: u32,
+    #[serde(default)]
+    include_bots: bool,
+    #[serde(default = "default_max_prs")]
+    max_prs: usize,
+    #[serde(default)]
+    demo_mode: bool,
+}
+
+fn default_days() -> u32 {
+    30
+}
+
+fn default_max_prs() -> usize {
+    80
+}
+
+async fn api_scan(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<ScanBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    let req = ScanRequest {
+        repo_slug: body.repo_slug,
+        days: body.days,
+        include_bots: body.include_bots,
+        max_prs: body.max_prs,
+        demo_mode: body.demo_mode,
+    };
+    blocking(move || run_scan(&repo, &req)).await
+}
+
+#[derive(Deserialize)]
+struct ImportBody {
+    #[serde(default)]
+    repo_slug: Option<String>,
+    #[serde(default = "default_days")]
+    days: u32,
+    #[serde(default)]
+    include_bots: bool,
+    prs: Vec<RawPullRequest>,
+}
+
+async fn api_import(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<ImportBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    blocking(move || {
+        run_import_scan(&repo, &body.prs, body.repo_slug, body.days, body.include_bots)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct AiAnalyzeBody {
+    #[serde(default)]
+    model: ModelChoice,
+}
+
+async fn api_ai_analyze(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<AiAnalyzeBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    let mut state = tokio::task::spawn_blocking({
+        let repo = repo.clone();
+        move || load_or_init_state(&repo)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let insights = ai_deep::run_ai_deep_analysis(&repo, &state, body.model)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    state.ai_insights = Some(insights);
+    let saved_state = state.clone();
+    tokio::task::spawn_blocking(move || store::save_state(&repo, &saved_state))
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    Ok(Json(state))
+}
+
+#[derive(Deserialize)]
+struct CreateImprovementBody {
+    title: String,
+    #[serde(default)]
+    description: String,
+    category: PatternCategory,
+    mechanizability: Mechanizability,
+    mechanism: MechanismKind,
+    #[serde(default = "default_priority")]
+    priority: String,
+    #[serde(default)]
+    owner: String,
+    #[serde(default)]
+    suggested_check_snippet: String,
+    #[serde(default)]
+    evidence_prs: Vec<u64>,
+}
+
+fn default_priority() -> String {
+    "medium".into()
+}
+
+async fn api_create_improvement(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<CreateImprovementBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    let input = CreateImprovementInput {
+        title: body.title,
+        description: body.description,
+        category: body.category,
+        mechanizability: body.mechanizability,
+        mechanism: body.mechanism,
+        priority: body.priority,
+        owner: body.owner,
+        suggested_check_snippet: body.suggested_check_snippet,
+        evidence_prs: body.evidence_prs,
+    };
+    blocking(move || create_improvement(&repo, input)).await
+}
+
+#[derive(Deserialize)]
+struct UpdateImprovementBody {
+    id: String,
+    #[serde(default)]
+    status: Option<ImprovementStatus>,
+    #[serde(default)]
+    owner: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    implementation_pr: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    suggested_check_snippet: Option<String>,
+}
+
+async fn api_update_improvement(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<UpdateImprovementBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    let patch = UpdateImprovementPatch {
+        id: body.id,
+        status: body.status,
+        owner: body.owner,
+        notes: body.notes,
+        implementation_pr: body.implementation_pr,
+        title: body.title,
+        suggested_check_snippet: body.suggested_check_snippet,
+    };
+    blocking(move || update_improvement(&repo, patch)).await
+}
+
+#[derive(Deserialize)]
+struct DeleteImprovementBody {
+    id: String,
+}
+
+async fn api_delete_improvement(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<DeleteImprovementBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    blocking(move || delete_improvement(&repo, &body.id)).await
+}
+
+#[derive(Deserialize)]
+struct PreviewPlanBody {
+    improvement_id: String,
+    target: ApplyTargetKind,
+}
+
+async fn api_preview_plan(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<PreviewPlanBody>,
+) -> ApiResult<TransactionPlan> {
+    let repo = repo_of(&st).await;
+    blocking(move || {
+        let state = load_or_init_state(&repo);
+        let item = state
+            .improvements
+            .iter()
+            .find(|i| i.id == body.improvement_id)
+            .ok_or_else(|| anyhow::anyhow!("改善項目 `{}` が見つかりません", body.improvement_id))?;
+        let pattern = state
+            .patterns
+            .iter()
+            .find(|p| Some(p.id.as_str()) == item.pattern_id.as_deref());
+        plan_gen::build_improvement_plan(&repo, item, pattern, body.target)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct ExportMarkdownResp {
+    markdown: String,
+    filename: String,
+}
+
+async fn api_export_markdown(State(st): State<Arc<StudioState>>) -> ApiResult<ExportMarkdownResp> {
+    let repo = repo_of(&st).await;
+    blocking(move || {
+        let state = load_or_init_state(&repo);
+        let markdown = plan_gen::export_markdown_report(&state);
+        let slug = state
+            .repo_slug
+            .as_deref()
+            .unwrap_or("repository")
+            .replace('/', "-");
+        Ok(ExportMarkdownResp {
+            markdown,
+            filename: format!("pr-review-diagnosis-{slug}.md"),
+        })
+    })
+    .await
+}
+
+async fn api_reset_state(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    blocking(move || {
+        store::clear_state(&repo)?;
+        Ok(load_or_init_state(&repo))
+    })
+    .await
+}

@@ -37,10 +37,6 @@ use std::sync::Arc;
 #[folder = "../../ui/dist"]
 struct UiAssets;
 
-pub(crate) fn get_ui_asset(path: &str) -> Option<rust_embed::EmbeddedFile> {
-    UiAssets::get(path)
-}
-
 #[derive(Debug, Serialize)]
 pub(crate) struct ApiError {
     error: String,
@@ -91,6 +87,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::spec_api::routes())
         .merge(crate::prose_api::routes())
         .merge(crate::doctor_api::routes())
+        .merge(crate::pr_review::api::routes())
         .merge(crate::auto::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)

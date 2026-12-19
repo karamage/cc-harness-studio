@@ -10,7 +10,7 @@ cargo run -p hc-mcp -- examples/mcp-drift    # MCP 設定の横断比較（単�
 cargo test --workspace                       # Rust コア・ランタイムの全テスト
 cd ui && npm run build                       # React Studio UI の型検査＋本番ビルド
 cargo run -p cc-harness-studio -- studio     # ローカル Web スタジオ起動 (http://127.0.0.1:4173)
-cargo run -p cc-harness-studio -- review     # PRレビュー診断専用の独立ページ起動 (http://127.0.0.1:4174・リポジトリ非接続)
+cargo run -p cc-harness-studio -- review     # 対象repoの直近1ヶ月のPRレビュー診断＆機械化改善リスト CLI
 cargo run -p cc-harness-studio -- check      # ヘッドレス静的ハーネス診断 CLI
 cargo run -p cc-harness-studio -- doctor     # harness-doctor 7領域43ルール静的環境診断 CLI
 cargo run -p cc-harness-studio -- compile    # ループグラフのハーネスコンパイル CLI

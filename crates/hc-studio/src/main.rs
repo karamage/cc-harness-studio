@@ -2,7 +2,7 @@
 //!
 //! 1. デフォルト / `desktop`: macOS ネイティブデスクトップアプリ（WKWebView + ローカルサーバー）
 //! 2. `studio`: ローカル Web スタジオサーバー（`http://127.0.0.1:4173`）
-//! 3. `review`: PRレビュー診断専用の独立ループバック静的サーバー（`http://127.0.0.1:4174`）
+//! 3. `review`: 対象リポジトリの直近1ヶ月の PR を調査し、反復指摘の機械化・改善リストを生成する CLI
 //! 4. `check`: ヘッドレス静的診断 CLI
 //! 5. `compile`: ヘッドレス・ハーネスコンパイラ CLI
 //! 6. `run`: ヘッドレス・ワークフロー検証ランナー CLI
@@ -11,8 +11,8 @@ mod auto;
 mod desktop;
 mod doctor_api;
 mod improvements;
+mod pr_review;
 mod prose_api;
-mod review_server;
 mod server;
 mod spec_api;
 mod state;
@@ -61,13 +61,8 @@ enum Commands {
         #[arg(long)]
         open: bool,
     },
-    /// リポジトリを開かず、PRレビュー診断画面だけをループバック配信する
-    Review {
-        #[arg(long, default_value_t = 4174)]
-        port: u16,
-        #[arg(long)]
-        open: bool,
-    },
+    /// 対象リポジトリの直近1ヶ月のPRレビューを調査し、機械的チェック置換・改善リストを生成
+    Review(pr_review::cli::ReviewArgs),
     /// リポジトリのハーネス構成を静的診断
     Check {
         path: Option<PathBuf>,
@@ -112,13 +107,7 @@ fn main() -> Result<()> {
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(run_studio_server(repo, port, open))
         }
-        Some(Commands::Review { port, open }) => {
-            if cli.repo.is_some() {
-                bail!("review モードはリポジトリを開かないため --repo は指定できません");
-            }
-            let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(review_server::run_review_server(port, open))
-        }
+        Some(Commands::Review(opts)) => pr_review::cli::run(opts, cli.repo),
         Some(Commands::Check { path, json }) => {
             let repo = resolve_initial_repo(path.or(cli.repo), false);
             run_cli_check(repo, json)
