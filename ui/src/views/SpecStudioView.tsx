@@ -51,6 +51,7 @@ const RIGHT_TABS: RightTab[] = ['proof', 'machines', 'tables', 'arch', 'gate', '
 interface Props {
   active: boolean;
   repoRoot: string;
+  focusTarget?: { path: string; line?: number | null; nonce: number } | null;
   onStagePlan: (plan: TransactionPlan) => void;
   notify: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -79,7 +80,7 @@ const KIND_STYLE: Partial<Record<OutlineKind, { icon: string; cls: string }>> = 
 
 const lsKey = (repo: string) => `hc.spec.last:${repo}`;
 
-export function SpecStudioView({ active, repoRoot, onStagePlan, notify }: Props) {
+export function SpecStudioView({ active, repoRoot, focusTarget, onStagePlan, notify }: Props) {
   const { tx, locale } = useTx();
   const ja = locale !== 'en';
   const editorRef = useRef<SpecEditorHandle | null>(null);
@@ -166,6 +167,26 @@ export function SpecStudioView({ active, repoRoot, onStagePlan, notify }: Props)
       if (pick) void openFile(pick.path);
     });
   }, [repoRoot, refreshFiles, openFile]);
+
+  const pendingJumpLine = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusTarget?.path) return;
+    pendingJumpLine.current = focusTarget.line ?? null;
+    if (path === focusTarget.path) {
+      if (focusTarget.line) editorRef.current?.jumpToLine(focusTarget.line);
+      pendingJumpLine.current = null;
+    } else {
+      void openFile(focusTarget.path);
+    }
+  }, [focusTarget, path, openFile]);
+
+  useEffect(() => {
+    if (pendingJumpLine.current && path === focusTarget?.path) {
+      const targetLine = pendingJumpLine.current;
+      pendingJumpLine.current = null;
+      window.requestAnimationFrame(() => editorRef.current?.jumpToLine(targetLine));
+    }
+  }, [docGen, path, focusTarget]);
 
   // ディスク上の変更（保存の適用・外部エディタ・エージェントによる編集）を検知
   const stateRef = useRef({ path, text, savedText });

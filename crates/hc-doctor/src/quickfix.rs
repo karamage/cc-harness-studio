@@ -5,8 +5,9 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use harness_doctor::report::{Report, RuleResult, Status};
+use hc_core::i18n::tr;
 use hc_core::ir::TransactionPlan;
-use hc_core::sandbox::{build_single_file_plan, build_transaction_plan, is_allowed_path};
+use hc_core::sandbox::{build_single_file_plan, build_transaction_plan, is_allowed_path, sha256_hex};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -852,4 +853,435 @@ fn fix_loop_frame_field_from(
         format!("未設定の loop_frames 要素に `{key}` を設定します。"),
         writes,
     )
+}
+
+/// 初期 Auto 候補（`LOP-001` 単一フレーム局所補完）の除外理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lop001AutoRejection {
+    MultiFrameOrMissingFrame,
+    ExistingValueChange,
+    OtherFieldsMissing,
+    LimitMismatch,
+    UnpatchableFormat,
+}
+
+/// 適用なしで試算した単一ファイル `LOP-001` Auto 候補。
+#[derive(Debug, Clone, Serialize)]
+pub struct Lop001AutoDraft {
+    pub path: String,
+    pub before_sha256: String,
+    pub after_sha256: String,
+    pub plan: TransactionPlan,
+}
+
+/// `LOP-001` に対し、コメントや書式を保った単一ファイル局所補完プランを適用なしで試算する。
+///
+/// 以下の条件をすべて満たす場合のみ `Ok(Ok(draft))` を返す:
+/// 1. `.harness/workflows/` 配下かつ安全境界 Allowlist 内の通常ファイルである
+/// 2. YAML front matter の `loop_frames` が既存の単一フレーム（1件）である
+/// 3. `max_iterations` キーが存在せず（既存値の変更ではない）、`exit_condition` と `escalation_target` が空でない
+/// 4. 説明・引き継ぎ条件・本文に既定値 `5` と矛盾する反復上限の記載がない
+/// 5. コメントや他行の書式を変えずに `max_iterations: 5` を局所挿入でき、再パースでも他キーが不変である
+pub fn plan_lop001_auto_single_file(
+    repo_root: &Path,
+    rel_path: &str,
+) -> Result<std::result::Result<Lop001AutoDraft, Lop001AutoRejection>> {
+    if !rel_path.starts_with(".harness/workflows/") || !is_allowed_path(rel_path) {
+        return Ok(Err(Lop001AutoRejection::UnpatchableFormat));
+    }
+    let full = repo_root.join(rel_path);
+    let raw = fs::read_to_string(&full).with_context(|| format!("{rel_path} の読み込みに失敗"))?;
+
+    let (eol, yaml_str, body) = match split_front_matter(&raw) {
+        Some(parts) => parts,
+        None => return Ok(Err(Lop001AutoRejection::UnpatchableFormat)),
+    };
+
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(yaml_str) else {
+        return Ok(Err(Lop001AutoRejection::UnpatchableFormat));
+    };
+
+    let Some(frames) = doc
+        .as_mapping()
+        .and_then(|m| m.get(serde_yaml::Value::String("loop_frames".into())))
+        .and_then(|v| v.as_sequence())
+    else {
+        return Ok(Err(Lop001AutoRejection::MultiFrameOrMissingFrame));
+    };
+
+    if frames.len() != 1 {
+        return Ok(Err(Lop001AutoRejection::MultiFrameOrMissingFrame));
+    }
+
+    let Some(frame) = frames[0].as_mapping() else {
+        return Ok(Err(Lop001AutoRejection::MultiFrameOrMissingFrame));
+    };
+
+    let max_key = serde_yaml::Value::String("max_iterations".into());
+    if frame.contains_key(&max_key) {
+        return Ok(Err(Lop001AutoRejection::ExistingValueChange));
+    }
+
+    let non_empty_str = |k: &str| {
+        frame
+            .get(serde_yaml::Value::String(k.into()))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty())
+    };
+    if !non_empty_str("exit_condition") || !non_empty_str("escalation_target") {
+        return Ok(Err(Lop001AutoRejection::OtherFieldsMissing));
+    }
+
+    // 説明・ラベル・引き継ぎ条件・終了条件・本文に記載された反復上限と既定値 5 の整合を確認する。
+    let mut texts: Vec<&str> = Vec::new();
+    if let Some(s) = doc
+        .as_mapping()
+        .and_then(|m| m.get(serde_yaml::Value::String("description".into())))
+        .and_then(|v| v.as_str())
+    {
+        texts.push(s);
+    }
+    for k in ["label", "exit_condition", "escalation_target"] {
+        if let Some(s) = frame
+            .get(serde_yaml::Value::String(k.into()))
+            .and_then(|v| v.as_str())
+        {
+            texts.push(s);
+        }
+    }
+    texts.push(body);
+
+    for text in texts {
+        if extract_mentioned_limits(text).into_iter().any(|n| n != 5) {
+            return Ok(Err(Lop001AutoRejection::LimitMismatch));
+        }
+    }
+
+    let Some(patched_yaml) = insert_max_iterations_locally(yaml_str, eol) else {
+        return Ok(Err(Lop001AutoRejection::UnpatchableFormat));
+    };
+
+    // 再パースし、`max_iterations: 5` 以外の YAML 構造が完全に一致することを検証する。
+    let Ok(mut patched_doc) = serde_yaml::from_str::<serde_yaml::Value>(&patched_yaml) else {
+        return Ok(Err(Lop001AutoRejection::UnpatchableFormat));
+    };
+    let inserted_ok = patched_doc
+        .as_mapping_mut()
+        .and_then(|m| m.get_mut(serde_yaml::Value::String("loop_frames".into())))
+        .and_then(|v| v.as_sequence_mut())
+        .and_then(|seq| (seq.len() == 1).then(|| seq[0].as_mapping_mut()).flatten())
+        .and_then(|map| map.remove(&max_key))
+        .and_then(|v| v.as_i64())
+        == Some(5);
+
+    if !inserted_ok || patched_doc != doc {
+        return Ok(Err(Lop001AutoRejection::UnpatchableFormat));
+    }
+
+    let next = format!("---{eol}{patched_yaml}{eol}---{body}");
+    let before_sha256 = sha256_hex(raw.as_bytes());
+    let after_sha256 = sha256_hex(next.as_bytes());
+    let title = format!(
+        "Doctor Quick Fix [LOP-001]: {} {}",
+        rel_path,
+        tr("に max_iterations: 5 を補完", "add max_iterations: 5")
+    );
+    let plan = build_single_file_plan(repo_root, rel_path, next, title)?;
+
+    Ok(Ok(Lop001AutoDraft {
+        path: rel_path.to_string(),
+        before_sha256,
+        after_sha256,
+        plan,
+    }))
+}
+
+fn split_front_matter(raw: &str) -> Option<(&'static str, &str, &str)> {
+    let (eol, rest) = if let Some(r) = raw.strip_prefix("---\r\n") {
+        ("\r\n", r)
+    } else if let Some(r) = raw.strip_prefix("---\n") {
+        ("\n", r)
+    } else {
+        return None;
+    };
+    let needle = format!("{eol}---");
+    let end_pos = rest.find(&needle)?;
+    let yaml_str = &rest[..end_pos];
+    let after = &rest[end_pos + needle.len()..];
+    // 閉じ区切りの直後は改行またはファイル終端でなければならない
+    if !after.is_empty() && !after.starts_with('\n') && !after.starts_with("\r\n") {
+        return None;
+    }
+    Some((eol, yaml_str, after))
+}
+
+fn leading_spaces(line: &str) -> Option<usize> {
+    let mut count = 0usize;
+    for b in line.bytes() {
+        match b {
+            b' ' => count += 1,
+            b'\t' => return None,
+            _ => break,
+        }
+    }
+    Some(count)
+}
+
+fn insert_max_iterations_locally(yaml_str: &str, eol: &str) -> Option<String> {
+    let mut lines: Vec<String> = yaml_str.split(eol).map(String::from).collect();
+
+    // トップレベルの `loop_frames:` 行を探す
+    let mut lf_idx = None;
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if leading_spaces(line) == Some(0) {
+            let without_comment = trimmed.split('#').next().unwrap_or("").trim();
+            if without_comment == "loop_frames:" {
+                lf_idx = Some(idx);
+                break;
+            }
+        }
+    }
+    let lf_idx = lf_idx?;
+
+    // `loop_frames:` 配下の単一 `-` アイテム範囲を特定する
+    let mut item_start = None;
+    let mut dash_indent = 0usize;
+    let mut item_end = lines.len();
+
+    for (idx, line) in lines.iter().enumerate().skip(lf_idx + 1) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = leading_spaces(line)?;
+        if indent == 0 {
+            item_end = idx;
+            break;
+        }
+        if item_start.is_none() {
+            if let Some(after_dash) = trimmed.strip_prefix('-')
+                && (after_dash.is_empty() || after_dash.starts_with(' '))
+            {
+                // フロー記法 `{ ... }` は局所補完の対象外
+                if after_dash.trim_start().starts_with('{') {
+                    return None;
+                }
+                item_start = Some(idx);
+                dash_indent = indent;
+            } else {
+                return None;
+            }
+        } else if indent == dash_indent && trimmed.starts_with('-') {
+            // 2件目のフレームが存在する
+            return None;
+        } else if indent < dash_indent {
+            item_end = idx;
+            break;
+        }
+    }
+
+    let item_start = item_start?;
+
+    // アイテム内のプロパティ行のインデントと挿入位置を決める
+    let mut prop_indent: Option<usize> = None;
+    let mut insert_before_exit: Option<usize> = None;
+    let mut last_content_line = item_start;
+
+    for (idx, line) in lines.iter().enumerate().take(item_end).skip(item_start + 1) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        last_content_line = idx;
+        let indent = leading_spaces(line)?;
+        if indent > dash_indent && !trimmed.starts_with('-') && trimmed.contains(':') {
+            let p_indent = *prop_indent.get_or_insert(indent);
+            if indent == p_indent && trimmed.starts_with("exit_condition:") && insert_before_exit.is_none() {
+                insert_before_exit = Some(idx);
+            }
+        }
+    }
+
+    let indent = prop_indent.unwrap_or(dash_indent + 2);
+    let insert_idx = insert_before_exit.unwrap_or(last_content_line + 1);
+    lines.insert(insert_idx, format!("{}max_iterations: 5", " ".repeat(indent)));
+    Some(lines.join(eol))
+}
+
+/// テキスト内に明示された反復・試行回数の上限（例: `max 5`, `5回`, `5 failed attempts`, `最大3回`）を抽出する。
+fn extract_mentioned_limits(text: &str) -> Vec<u64> {
+    let mut found = Vec::new();
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let len = chars.len();
+    let mut i = 0;
+
+    while i < len {
+        if chars[i].1.is_ascii_digit() {
+            let start_i = i;
+            let start_byte = chars[i].0;
+            while i < len && chars[i].1.is_ascii_digit() {
+                i += 1;
+            }
+            let end_byte = if i < len { chars[i].0 } else { text.len() };
+            // 識別子やバージョン・パスの一部（例: `REQ-001`, `v5`, `0001.sql`, `3.14`）は除外する
+            let prev_char = if start_i > 0 { Some(chars[start_i - 1].1) } else { None };
+            let next_char = if i < len { Some(chars[i].1) } else { None };
+            let attached_before = prev_char.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+            let attached_after = next_char.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+            if attached_before || attached_after {
+                continue;
+            }
+            let Ok(num) = text[start_byte..end_byte].parse::<u64>() else {
+                continue;
+            };
+            let before = text[..start_byte].trim_end();
+            let after = &text[end_byte..];
+            let before_lower = before.to_ascii_lowercase();
+            let after_trimmed = after.trim_start();
+            let after_lower = after_trimmed.to_ascii_lowercase();
+
+            let prefix_match = before_lower.ends_with("max")
+                && !before_lower[..before_lower.len() - 3]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                || before_lower.ends_with("max:")
+                || before_lower.ends_with("maximum")
+                || before.ends_with("最大")
+                || before.ends_with("上限");
+
+            let suffix_match = after.starts_with('回')
+                || after_trimmed.starts_with('回')
+                || starts_with_word(&after_lower, "failed attempts")
+                || starts_with_word(&after_lower, "failed attempt")
+                || starts_with_word(&after_lower, "attempts")
+                || starts_with_word(&after_lower, "attempt")
+                || starts_with_word(&after_lower, "iterations")
+                || starts_with_word(&after_lower, "iteration")
+                || starts_with_word(&after_lower, "retries")
+                || starts_with_word(&after_lower, "retry")
+                || starts_with_word(&after_lower, "tries")
+                || starts_with_word(&after_lower, "loops")
+                || starts_with_word(&after_lower, "passes");
+
+            if prefix_match || suffix_match {
+                found.push(num);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+fn starts_with_word(s: &str, phrase: &str) -> bool {
+    let Some(rest) = s.strip_prefix(phrase) else {
+        return false;
+    };
+    !rest
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+#[cfg(test)]
+mod lop001_auto_tests {
+    use super::*;
+    use hc_core::sandbox::apply_transaction;
+    use tempfile::tempdir;
+
+    fn sample_workflow(extra_comment: bool, max_line: Option<&str>, escalation: &str, body_limit: &str) -> String {
+        let mut s = String::from("---\nname: feature-loop\ndescription: Run TDD loop.\n");
+        if extra_comment {
+            s.push_str("# Keep this comment intact\n");
+        }
+        s.push_str("loop_frames:\n  - id: feature_tdd_cycle\n    label: 機能実装ループ\n    node_ids:\n      - impl\n      - check\n");
+        if let Some(ml) = max_line {
+            s.push_str(&format!("    {ml}\n"));
+        }
+        s.push_str(&format!(
+            "    exit_condition: pnpm test が終了コード0\n    escalation_target: {escalation}\n---\n\n# Feature loop\n\n{body_limit}\n"
+        ));
+        s
+    }
+
+    #[test]
+    fn patches_single_frame_locally_preserving_comments_without_writing_files() {
+        let dir = tempdir().unwrap();
+        let rel = ".harness/workflows/feature-loop.md";
+        let full = dir.path().join(rel);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        let original = sample_workflow(
+            true,
+            None,
+            "5回失敗時は HumanGate で停止して人間へ報告",
+            "Stop after 5 failed attempts.",
+        );
+        fs::write(&full, &original).unwrap();
+
+        let draft = plan_lop001_auto_single_file(dir.path(), rel)
+            .unwrap()
+            .expect("should be eligible for Auto");
+
+        // 試算によるファイル変更は 0 件
+        assert_eq!(fs::read_to_string(&full).unwrap(), original);
+        assert_eq!(draft.plan.changes.len(), 1);
+        assert_ne!(draft.before_sha256, draft.after_sha256);
+
+        let patched = &draft.plan.changes[0].new_content;
+        assert!(patched.contains("# Keep this comment intact"));
+        assert!(patched.contains("    max_iterations: 5\n    exit_condition:"));
+
+        // 実際に適用すると LOP-001 が解消する
+        apply_transaction(dir.path(), &draft.plan, None).unwrap();
+        let report = crate::diagnose(dir.path(), &Default::default()).unwrap();
+        let lop001 = report.results.iter().find(|r| r.id == "LOP-001").unwrap();
+        assert_eq!(lop001.status, "pass");
+    }
+
+    #[test]
+    fn rejects_existing_value_conflict_limit_missing_fields_and_multiple_frames() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".harness/workflows")).unwrap();
+
+        let cases = [
+            (
+                ".harness/workflows/existing.md",
+                sample_workflow(false, Some("max_iterations: 0"), "5回失敗時は停止", ""),
+                Lop001AutoRejection::ExistingValueChange,
+            ),
+            (
+                ".harness/workflows/mismatch-ja.md",
+                sample_workflow(false, None, "3回失敗時は停止", ""),
+                Lop001AutoRejection::LimitMismatch,
+            ),
+            (
+                ".harness/workflows/mismatch-en.md",
+                sample_workflow(false, None, "Escalate to human", "Retry max 10 iterations."),
+                Lop001AutoRejection::LimitMismatch,
+            ),
+            (
+                ".harness/workflows/missing-fields.md",
+                "---\nname: a\nloop_frames:\n  - id: f1\n    label: loop\n---\nbody\n".into(),
+                Lop001AutoRejection::OtherFieldsMissing,
+            ),
+            (
+                ".harness/workflows/two-frames.md",
+                "---\nname: a\nloop_frames:\n  - id: f1\n    exit_condition: ok\n    escalation_target: human\n  - id: f2\n    exit_condition: ok\n    escalation_target: human\n---\nbody\n".into(),
+                Lop001AutoRejection::MultiFrameOrMissingFrame,
+            ),
+        ];
+
+        for (rel, content, expected) in cases {
+            fs::write(dir.path().join(rel), content).unwrap();
+            let res = plan_lop001_auto_single_file(dir.path(), rel).unwrap();
+            assert_eq!(res.unwrap_err(), expected, "case {rel}");
+        }
+    }
 }

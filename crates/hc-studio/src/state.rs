@@ -1,11 +1,13 @@
 //! スタジオの共有状態・ファイル監視・リアルタイム WebSocket ブロードキャスト管理。
 
 use anyhow::Result;
-use hc_core::ir::{ExecutionRun, TraceEvent};
+use hc_core::ir::{ExecutionRun, HarnessGraph, TraceEvent};
+use hc_doctor::DoctorReport;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::{RwLock, broadcast};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,17 +70,47 @@ fn save_recent_repos(list: &[String]) {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct RecordedRun {
+    pub repo_root: PathBuf,
+    pub config_fingerprint: String,
+    pub run: ExecutionRun,
+}
+
+#[derive(Clone)]
+pub struct BaseScanCache {
+    pub repo_root: PathBuf,
+    pub repo_generation: u64,
+    pub scan_generation: u64,
+    pub graph: HarnessGraph,
+    pub doctor: Option<DoctorReport>,
+    pub doctor_error: Option<String>,
+}
+
 pub struct StudioState {
     pub repo_root: RwLock<PathBuf>,
     pub recent_repos: RwLock<Vec<String>>,
-    pub runs: RwLock<Vec<ExecutionRun>>,
+    pub runs: RwLock<Vec<RecordedRun>>,
+    pub base_scan: RwLock<Option<BaseScanCache>>,
     pub ws_tx: broadcast::Sender<WsEvent>,
     pub trace_tx: broadcast::Sender<TraceEvent>,
+    persist_recent: bool,
+    repo_generation: AtomicU64,
+    scan_generation: AtomicU64,
     watcher: RwLock<Option<RecommendedWatcher>>,
 }
 
 impl StudioState {
     pub fn new(initial_repo: PathBuf) -> Arc<Self> {
+        Self::new_inner(initial_repo, true)
+    }
+
+    #[cfg(test)]
+    pub fn new_for_test(initial_repo: PathBuf) -> Arc<Self> {
+        Self::new_inner(initial_repo, false)
+    }
+
+    fn new_inner(initial_repo: PathBuf, persist_recent: bool) -> Arc<Self> {
         let (ws_tx, _) = broadcast::channel(256);
         let (trace_tx, _) = broadcast::channel(256);
 
@@ -92,18 +124,28 @@ impl StudioState {
         });
 
         // 前回までの「最近開いたフォルダ」を復元し、初期リポジトリを先頭へ積む
-        let mut recent = load_recent_repos();
+        let mut recent = if persist_recent {
+            load_recent_repos()
+        } else {
+            Vec::new()
+        };
         let initial_str = initial_repo.to_string_lossy().to_string();
         recent.retain(|x| x != &initial_str);
         recent.insert(0, initial_str);
         recent.truncate(MAX_RECENT);
-        save_recent_repos(&recent);
+        if persist_recent {
+            save_recent_repos(&recent);
+        }
         let state = Arc::new(Self {
             repo_root: RwLock::new(initial_repo.clone()),
             recent_repos: RwLock::new(recent),
             runs: RwLock::new(Vec::new()),
+            base_scan: RwLock::new(None),
             ws_tx,
             trace_tx,
+            persist_recent,
+            repo_generation: AtomicU64::new(1),
+            scan_generation: AtomicU64::new(0),
             watcher: RwLock::new(None),
         });
 
@@ -116,11 +158,63 @@ impl StudioState {
         state
     }
 
+    pub fn repo_generation(&self) -> u64 {
+        self.repo_generation.load(Ordering::SeqCst)
+    }
+
+    pub fn latest_scan_generation(&self) -> u64 {
+        self.scan_generation.load(Ordering::SeqCst)
+    }
+
+    pub fn next_scan_generation(&self) -> u64 {
+        self.scan_generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub async fn invalidate_scan_cache(&self) {
+        self.scan_generation.fetch_add(1, Ordering::SeqCst);
+        let mut cache = self.base_scan.write().await;
+        *cache = None;
+    }
+
+    pub async fn store_base_scan(&self, entry: BaseScanCache) {
+        if self.repo_generation() != entry.repo_generation
+            || self.latest_scan_generation() != entry.scan_generation
+        {
+            return;
+        }
+        let mut cache = self.base_scan.write().await;
+        *cache = Some(entry);
+    }
+
+    pub async fn get_matching_base_scan(&self, scan_generation: u64) -> Option<BaseScanCache> {
+        let current_repo = self.repo_root.read().await.clone();
+        let current_repo_gen = self.repo_generation();
+        let latest_scan_gen = self.latest_scan_generation();
+        if latest_scan_gen != scan_generation {
+            return None;
+        }
+        let cache = self.base_scan.read().await;
+        cache
+            .as_ref()
+            .filter(|c| {
+                c.scan_generation == scan_generation
+                    && c.repo_generation == current_repo_gen
+                    && c.repo_root == current_repo
+            })
+            .cloned()
+    }
+
     pub async fn set_repo(&self, new_repo: PathBuf) -> Result<PathBuf> {
         let canonical = new_repo.canonicalize()?;
+        self.repo_generation.fetch_add(1, Ordering::SeqCst);
+        self.scan_generation.fetch_add(1, Ordering::SeqCst);
         {
             let mut lock = self.repo_root.write().await;
             *lock = canonical.clone();
+        }
+        {
+            let mut cache = self.base_scan.write().await;
+            *cache = None;
         }
         {
             let mut rec = self.recent_repos.write().await;
@@ -128,7 +222,9 @@ impl StudioState {
             rec.retain(|x| x != &s);
             rec.insert(0, s);
             rec.truncate(MAX_RECENT);
-            save_recent_repos(&rec);
+            if self.persist_recent {
+                save_recent_repos(&rec);
+            }
         }
         let _ = self.attach_watcher(&canonical).await;
         let repo_root = canonical.to_string_lossy().to_string();
@@ -144,18 +240,55 @@ impl StudioState {
         let current = self.repo_root.read().await.to_string_lossy().to_string();
         let mut rec = self.recent_repos.write().await;
         *rec = vec![current];
-        save_recent_repos(&rec);
+        if self.persist_recent {
+            save_recent_repos(&rec);
+        }
     }
 
-    pub async fn record_run(&self, run: ExecutionRun) {
+    pub async fn record_run(
+        &self,
+        repo_root: PathBuf,
+        config_fingerprint: String,
+        run: ExecutionRun,
+    ) {
         let run_id = run.id.clone();
         let status = format!("{:?}", run.status);
+        let matches_current = *self.repo_root.read().await == repo_root;
         {
             let mut lock = self.runs.write().await;
-            lock.insert(0, run);
-            lock.truncate(30);
+            lock.insert(
+                0,
+                RecordedRun {
+                    repo_root,
+                    config_fingerprint,
+                    run,
+                },
+            );
+            lock.truncate(60);
         }
-        let _ = self.ws_tx.send(WsEvent::RunFinished { run_id, status });
+        if matches_current {
+            let _ = self.ws_tx.send(WsEvent::RunFinished { run_id, status });
+        }
+    }
+
+    pub async fn runs_for_repo(&self, repo_root: &Path) -> Vec<RecordedRun> {
+        self.runs
+            .read()
+            .await
+            .iter()
+            .filter(|r| r.repo_root == repo_root)
+            .take(30)
+            .cloned()
+            .collect()
+    }
+
+    pub async fn current_runs(&self) -> Vec<ExecutionRun> {
+        let repo = self.repo_root.read().await.clone();
+        self.runs_for_repo(&repo)
+            .await
+            .into_iter()
+            .map(|r| r.run)
+            .collect()
     }
 
     async fn attach_watcher(&self, repo_path: &Path) -> Result<()> {

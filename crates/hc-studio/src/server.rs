@@ -2,7 +2,7 @@
 
 use crate::state::StudioState;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -38,7 +38,7 @@ pub(crate) fn get_ui_asset(path: &str) -> Option<rust_embed::EmbeddedFile> {
     UiAssets::get(path)
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct ApiError {
     error: String,
 }
@@ -60,6 +60,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
     Router::new()
         .route("/api/graph", get(api_get_graph))
         .route("/api/overview", get(api_overview))
+        .route("/api/overview/enrich", post(api_overview_enrich))
         .route("/api/mcp/inspect", post(api_mcp_inspect))
         .route("/api/mcp/preview", post(api_mcp_preview))
         .route("/api/projects", get(api_get_projects))
@@ -141,18 +142,108 @@ async fn api_mcp_preview(
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
+#[derive(Deserialize, Default)]
+struct OverviewQuery {
+    #[serde(default)]
+    stage: Option<String>,
+}
+
 async fn api_overview(
     State(st): State<Arc<StudioState>>,
     headers: HeaderMap,
+    Query(query): Query<OverviewQuery>,
 ) -> ApiResult<crate::improvements::Overview> {
     let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
+    let repo_gen = st.repo_generation();
+    let scan_gen = st.next_scan_generation();
+    let runs = st.runs_for_repo(&repo).await;
+    let base_only = query.stage.as_deref() == Some("base");
+
+    if base_only {
+        let (overview, cache) = tokio::task::spawn_blocking(move || {
+            with_locale(locale, || {
+                crate::improvements::scan_base(
+                    &repo,
+                    find_sample_repo().as_deref(),
+                    &runs,
+                    repo_gen,
+                    scan_gen,
+                )
+            })
+        })
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+        if st.repo_generation() != repo_gen {
+            return Err(err_resp(StatusCode::CONFLICT, "superseded by repository switch"));
+        }
+        st.store_base_scan(cache).await;
+        return Ok(Json(overview));
+    }
+
     let overview = tokio::task::spawn_blocking(move || {
-        with_locale(locale, || crate::improvements::scan(&repo, find_sample_repo().as_deref()))
+        with_locale(locale, || {
+            crate::improvements::scan_full(
+                &repo,
+                find_sample_repo().as_deref(),
+                &runs,
+                &[],
+                scan_gen,
+            )
+        })
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    if st.repo_generation() != repo_gen {
+        return Err(err_resp(StatusCode::CONFLICT, "superseded by repository switch"));
+    }
+    Ok(Json(overview))
+}
+
+#[derive(Deserialize)]
+struct OverviewEnrichReq {
+    scan_generation: u64,
+    #[serde(default)]
+    busy_paths: Vec<String>,
+}
+
+async fn api_overview_enrich(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+    Json(req): Json<OverviewEnrichReq>,
+) -> ApiResult<crate::improvements::Overview> {
+    let locale = extract_locale(&headers);
+    let Some(base) = st.get_matching_base_scan(req.scan_generation).await else {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            "superseded by a newer scan or repository switch",
+        ));
+    };
+    let expected_repo_gen = base.repo_generation;
+    let expected_scan_gen = base.scan_generation;
+    let runs = st.runs_for_repo(&base.repo_root).await;
+    let busy_paths = req.busy_paths;
+
+    let overview = tokio::task::spawn_blocking(move || {
+        with_locale(locale, || {
+            crate::improvements::enrich(&base, find_sample_repo().as_deref(), &runs, &busy_paths)
+        })
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    if st.repo_generation() != expected_repo_gen
+        || st.latest_scan_generation() != expected_scan_gen
+    {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            "superseded by a newer scan or repository switch",
+        ));
+    }
     Ok(Json(overview))
 }
 
@@ -505,6 +596,10 @@ async fn api_run_workflow(
 ) -> ApiResult<hc_core::ir::ExecutionRun> {
     let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
+    let repo_fp = repo.clone();
+    let fp = tokio::task::spawn_blocking(move || crate::improvements::repo_config_fingerprint(&repo_fp))
+        .await
+        .unwrap_or_default();
     let run = run_workflow_verification_with_locale(
         &repo,
         &req.graph,
@@ -514,7 +609,7 @@ async fn api_run_workflow(
     )
     .await
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    st.record_run(run.clone()).await;
+    st.record_run(repo, fp, run.clone()).await;
     Ok(Json(run))
 }
 
@@ -576,6 +671,7 @@ async fn api_apply_transaction(
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    st.invalidate_scan_cache().await;
     Ok(Json(ApplyTransactionResp { snapshot, graph }))
 }
 
@@ -618,6 +714,7 @@ async fn api_rollback_snapshot(
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    st.invalidate_scan_cache().await;
     Ok(Json(RollbackResp {
         restored_files,
         graph,
@@ -631,10 +728,14 @@ async fn api_test_hook(
 ) -> ApiResult<hc_runtime::hook_test::HookTestResult> {
     let locale = extract_locale(&headers);
     let repo = st.repo_root.read().await.clone();
+    let repo_fp = repo.clone();
+    let fp = tokio::task::spawn_blocking(move || crate::improvements::repo_config_fingerprint(&repo_fp))
+        .await
+        .unwrap_or_default();
     let res = run_hook_test_with_locale(&repo, &req, Some(&st.trace_tx), locale)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    st.record_run(res.run.clone()).await;
+    st.record_run(repo, fp, res.run.clone()).await;
     Ok(Json(res))
 }
 
@@ -655,19 +756,19 @@ async fn api_ai_run(
             .await
             .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
             .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let fp = crate::improvements::config_fingerprint(&graph);
 
     let run = run_ai_harness_task_with_locale(&repo, &graph, &req, Some(&st.trace_tx), locale)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    st.record_run(run.clone()).await;
+    st.record_run(repo, fp, run.clone()).await;
     Ok(Json(run))
 }
 
 async fn api_list_runs(
     State(st): State<Arc<StudioState>>,
 ) -> ApiResult<Vec<hc_core::ir::ExecutionRun>> {
-    let runs = st.runs.read().await.clone();
-    Ok(Json(runs))
+    Ok(Json(st.current_runs().await))
 }
 
 async fn ws_handler(
@@ -729,4 +830,93 @@ pub fn find_sample_repo() -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hc_core::ir::{ExecutionRun, ExecutionRunKind, ExecutionStatus};
+    use std::collections::BTreeMap;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn enrich_rejects_stale_generation_and_repo_switch() {
+        let dir_a = tempdir().unwrap();
+        let dir_b = tempdir().unwrap();
+        std::fs::write(dir_a.path().join("AGENTS.md"), "# Repo A\n").unwrap();
+        std::fs::write(dir_b.path().join("AGENTS.md"), "# Repo B\n").unwrap();
+
+        let state = StudioState::new_for_test(dir_a.path().canonicalize().unwrap());
+        let headers = HeaderMap::new();
+
+        // Stage 1 base scan on Repo A
+        let Json(base) = api_overview(
+            State(state.clone()),
+            headers.clone(),
+            Query(OverviewQuery {
+                stage: Some("base".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(base.sources.mcp.state, crate::improvements::SourceState::Pending);
+        assert_eq!(base.auto_preview.status, crate::improvements::SourceState::Pending);
+
+        // Matching Stage 2 enrich succeeds
+        let Json(enriched) = api_overview_enrich(
+            State(state.clone()),
+            headers.clone(),
+            Json(OverviewEnrichReq {
+                scan_generation: base.scan_generation,
+                busy_paths: vec![],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(enriched.scan_generation, base.scan_generation);
+        assert_eq!(enriched.sources.mcp.state, crate::improvements::SourceState::Ready);
+        assert_eq!(enriched.auto_preview.status, crate::improvements::SourceState::Ready);
+
+        // Switching to Repo B invalidates Repo A's scan_generation
+        state.set_repo(dir_b.path().to_path_buf()).await.unwrap();
+        let stale_err = api_overview_enrich(
+            State(state.clone()),
+            headers.clone(),
+            Json(OverviewEnrichReq {
+                scan_generation: base.scan_generation,
+                busy_paths: vec![],
+            }),
+        )
+        .await
+        .err()
+        .expect("stale enrich must fail with 409");
+        assert_eq!(stale_err.0, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    async fn runs_are_isolated_per_repository() {
+        let dir_a = tempdir().unwrap();
+        let dir_b = tempdir().unwrap();
+        let repo_a = dir_a.path().canonicalize().unwrap();
+        let repo_b = dir_b.path().canonicalize().unwrap();
+
+        let state = StudioState::new_for_test(repo_a.clone());
+        let run_a = ExecutionRun {
+            id: "run-a".into(),
+            kind: ExecutionRunKind::HookTest,
+            title: "Hook Test A".into(),
+            status: ExecutionStatus::Failed,
+            started_at: "2026-12-19T00:00:00Z".into(),
+            finished_at: Some("2026-12-19T00:00:01Z".into()),
+            duration_ms: 10,
+            events: vec![],
+            proposed_plan: None,
+            metadata: BTreeMap::new(),
+        };
+        state.record_run(repo_a, "fp-a".into(), run_a).await;
+        assert_eq!(state.current_runs().await.len(), 1);
+
+        state.set_repo(repo_b).await.unwrap();
+        assert!(state.current_runs().await.is_empty());
+    }
 }

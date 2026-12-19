@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -6,25 +6,46 @@ import {
   ClipboardCheck,
   Clock3,
   FileCode2,
+  FileDiff,
+  History,
   ListOrdered,
+  Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
+  Sparkles,
   Undo2,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { NAV_ITEMS } from '../navigation';
 import type { ConsoleReviewSummary } from '../review/model';
-import type { Diagnostic, Improvement, Overview, StudioView } from '../types';
+import type {
+  AutoCandidate,
+  Diagnostic,
+  Improvement,
+  Overview,
+  SnapshotMeta,
+  SourceKind,
+  StudioView,
+  TransactionPlan,
+} from '../types';
 
 type Props = {
+  active: boolean;
   overview: Overview;
   loading: boolean;
+  enriching: boolean;
   error: string;
+  snapshots: SnapshotMeta[];
+  rollingBackId: string | null;
   reviewSummary: ConsoleReviewSummary | null;
   onOpenReview: (targetFieldId?: string | null) => void;
   onRefresh: () => void;
   onNavigate: (view: StudioView, focus?: Improvement) => void;
-  onPreview: (item: Improvement, fixId?: string) => Promise<void>;
+  onPreview: (item: Improvement, fixId?: string, prebuiltPlan?: TransactionPlan) => Promise<void>;
+  onStagePlan: (plan: TransactionPlan) => void;
+  onRollback: (snapshotId: string) => Promise<void>;
+  onOpenSnapshots: () => void;
 };
 
 const tones = {
@@ -36,7 +57,12 @@ const tones = {
 const priorities = Object.keys(tones) as Improvement['priority'][];
 const inputStyle = 'rounded-lg border border-slate-700/70 bg-[#0d1320] px-2.5 py-2 text-xs text-slate-300';
 
-function destination(d?: Diagnostic): StudioView {
+function destination(item: Improvement, d?: Diagnostic, hasRule?: boolean): StudioView {
+  if (item.sources.includes('mcp')) return 'mcp';
+  if (item.sources.includes('spec')) return 'spec';
+  if (item.sources.includes('prose')) return 'prose';
+  if (item.sources.includes('run')) return 'lab';
+  if (hasRule) return 'doctor';
   if (d?.broken_import) return 'topology';
   if (d?.target_node_id?.startsWith('wf:')) return 'loops';
   if (d?.category === 'Guardrails') return 'guardrails';
@@ -45,17 +71,24 @@ function destination(d?: Diagnostic): StudioView {
 }
 
 export function ConsoleView({
+  active: isViewActive,
   overview,
   loading,
+  enriching,
   error,
+  snapshots,
+  rollingBackId,
   reviewSummary,
   onOpenReview,
   onRefresh,
   onNavigate,
   onPreview,
+  onStagePlan,
+  onRollback,
+  onOpenSnapshots,
 }: Props) {
   const { t, locale } = useI18n();
-  const { graph, items, doctor, doctor_error } = overview;
+  const { graph, items, doctor, doctor_error, sources, auto_preview } = overview;
   const [deferred, setDeferred] = useState<Record<string, string>>({});
   const [holding, setHolding] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -65,9 +98,45 @@ export function ConsoleView({
   const [source, setSource] = useState('');
   const [reach, setReach] = useState('');
   const [action, setAction] = useState('');
+  const [autoFilter, setAutoFilter] = useState('');
+  const [showExclusionReasons, setShowExclusionReasons] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const [resolved, setResolved] = useState(0);
+  const [delta, setDelta] = useState<{ resolved: number; restored: number }>({ resolved: 0, restored: 0 });
   const previous = useRef<Set<string> | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const savedScrollTop = useRef(0);
+
+  // 別画面から戻ったときにスクロール位置を復元する
+  useLayoutEffect(() => {
+    if (isViewActive && scrollRef.current) {
+      scrollRef.current.scrollTop = savedScrollTop.current;
+    }
+  }, [isViewActive]);
+
+  const autoCandidateByKey = useMemo(() => {
+    const map = new Map<string, AutoCandidate>();
+    for (const c of auto_preview.candidates) {
+      map.set(c.item_key, c);
+    }
+    return map;
+  }, [auto_preview.candidates]);
+
+  const sourceLabel = (kind: SourceKind) => {
+    switch (kind) {
+      case 'core':
+        return t('home.core');
+      case 'doctor':
+        return t('home.source.doctor');
+      case 'mcp':
+        return t('home.source.mcp');
+      case 'spec':
+        return t('home.source.spec');
+      case 'prose':
+        return t('home.source.prose');
+      case 'run':
+        return t('home.source.run');
+    }
+  };
 
   const rows = useMemo(() => {
     const diagnostics = new Map(graph.diagnostics.map((d) => [d.id, d]));
@@ -76,30 +145,79 @@ export function ConsoleView({
       const d = diagnostics.get(item.diagnostic_id ?? '');
       const rule = rules.get(item.rule_id ?? '');
       const ref = d?.broken_import;
+      const autoCandidate = autoCandidateByKey.get(item.key);
       const title = ref
         ? t('home.reference', { path: item.path })
-        : (d?.title ?? (locale === 'ja' ? rule?.title_ja : rule?.title_en));
+        : (d?.title ?? (locale === 'ja' ? rule?.title_ja : rule?.title_en) ?? item.title ?? item.code ?? item.path);
       const detail = ref
         ? t('home.missing', { ref: ref.raw_ref })
-        : (d?.detail ?? (locale === 'ja' ? rule?.message : rule?.message_en));
+        : (d?.detail ?? (locale === 'ja' ? rule?.message : rule?.message_en) ?? item.detail ?? '');
       const fixable = item.preview;
       const label = fixable
         ? t(rule?.id === 'CTX-001' ? 'home.create' : 'home.preview')
-        : (rule || ref) && item.line
-          ? t('home.open', { path: item.path, line: item.line })
-          : t(rule ? 'home.check' : 'home.details');
-      const evidence = [d?.code, rule?.id].filter(Boolean).join(' + ');
-      return { item, d, rule, title, detail, fixable, label, evidence };
+        : item.sources.includes('spec') && item.line
+          ? t('home.openSpec', { path: item.path, line: item.line })
+          : item.sources.includes('prose') && item.line
+            ? t('home.openProse', { path: item.path, line: item.line })
+            : item.sources.includes('mcp')
+              ? t('home.openMcp')
+              : item.sources.includes('run')
+                ? t('home.openLab')
+                : (rule || ref) && item.line
+                  ? t('home.open', { path: item.path, line: item.line })
+                  : t(rule ? 'home.check' : 'home.details');
+      const evidence = [d?.code, rule?.id, !d && !rule ? item.code : null].filter(Boolean).join(' + ');
+      const sourceText =
+        rule && d
+          ? t('home.both')
+          : item.sources.map((s) => sourceLabel(s)).join(' + ');
+      return { item, d, rule, autoCandidate, title, detail, fixable, label, evidence, sourceText };
     });
-  }, [graph, items, doctor, locale, t]);
+  }, [graph, items, doctor, autoCandidateByKey, locale, t]);
   type Row = (typeof rows)[number];
 
+  const sourceErrors = useMemo(() => {
+    const failed: Array<{ label: string; error: string }> = [];
+    if (doctor_error || sources.doctor.state === 'error') {
+      failed.push({
+        label: t('home.source.doctor'),
+        error: doctor_error || sources.doctor.error || '',
+      });
+    }
+    if (sources.mcp.state === 'error') {
+      failed.push({ label: t('home.source.mcp'), error: sources.mcp.error || '' });
+    }
+    if (sources.spec.state === 'error') {
+      failed.push({ label: t('home.source.spec'), error: sources.spec.error || '' });
+    }
+    if (sources.prose.state === 'error') {
+      failed.push({ label: t('home.source.prose'), error: sources.prose.error || '' });
+    }
+    return failed;
+  }, [doctor_error, sources, t]);
+
+  const pendingSources = useMemo(() => {
+    const list: string[] = [];
+    if (sources.mcp.state === 'pending') list.push(t('home.source.mcp'));
+    if (sources.spec.state === 'pending') list.push(t('home.source.spec'));
+    if (sources.prose.state === 'pending') list.push(t('home.source.prose'));
+    if (sources.auto_preview.state === 'pending') list.push(t('home.auto.title'));
+    return list;
+  }, [sources, t]);
+
   useEffect(() => {
-    if (doctor_error) return;
+    // 追加入手（Stage 2）中や取得失敗時は増減差分を確定させない
+    if (sourceErrors.length > 0 || pendingSources.length > 0) return;
     const keys = new Set(items.filter((i) => !i.sample).map((i) => i.key));
-    if (previous.current) setResolved([...previous.current].filter((key) => !keys.has(key)).length);
+    if (previous.current) {
+      const resolvedCount = [...previous.current].filter((key) => !keys.has(key)).length;
+      const restoredCount = [...keys].filter((key) => !previous.current!.has(key)).length;
+      if (resolvedCount > 0 || restoredCount > 0) {
+        setDelta({ resolved: resolvedCount, restored: restoredCount });
+      }
+    }
     previous.current = keys;
-  }, [items, doctor_error]);
+  }, [items, sourceErrors.length, pendingSources.length]);
 
   const current = rows.filter(({ item }) => !item.sample);
   const samples = rows.filter(({ item }) => item.sample);
@@ -110,23 +228,34 @@ export function ConsoleView({
   const first = issues[0] ?? unknown[0];
   const rest = issues.slice(1);
   const canExpand = active.length > 1;
-  const matches = ({ item, d, rule, title, detail, fixable, evidence }: Row) =>
+  const availableSources = useMemo(() => {
+    const present = new Set<SourceKind>();
+    for (const r of current) {
+      for (const s of r.item.sources) present.add(s);
+    }
+    return (['core', 'doctor', 'mcp', 'spec', 'prose', 'run'] as SourceKind[]).filter(
+      (s) => s === 'core' || s === 'doctor' || present.has(s),
+    );
+  }, [current]);
+
+  const matches = ({ item, title, detail, fixable, evidence }: Row) =>
     (!priority || item.priority === priority) &&
     (!reach || item.reach === reach) &&
-    (!source || (source === 'core' ? d : source === 'doctor' ? rule : false)) &&
+    (!source || item.sources.includes(source as SourceKind)) &&
     (!action || (action === 'preview') === fixable) &&
+    (!autoFilter || (autoFilter === 'eligible') === item.auto_eligible) &&
     [item.path, title, detail, evidence].join(' ').toLowerCase().includes(query.trim().toLowerCase());
   const visible = expanded ? active.filter(matches) : rest.slice(0, 2);
   const unavailable = !!error || loading || previewing;
 
   async function open(row: Row) {
     if (!row.fixable) {
-      onNavigate(row.rule ? 'doctor' : destination(row.d), row.item);
+      onNavigate(destination(row.item, row.d, !!row.rule), row.item);
       return;
     }
     setPreviewing(true);
     try {
-      await onPreview(row.item, row.d?.quick_fix_id ?? undefined);
+      await onPreview(row.item, row.d?.quick_fix_id ?? undefined, row.autoCandidate?.plan);
     } finally {
       setPreviewing(false);
     }
@@ -141,19 +270,34 @@ export function ConsoleView({
   }
 
   function listRow(row: Row) {
-    const { item, title, evidence, label } = row;
+    const { item, title, evidence, label, sourceText } = row;
     const held = item.key in deferred;
     return (
       <div key={item.key} className="flex flex-wrap items-center gap-3 px-4 py-4 hover:bg-slate-700/10">
         {badge(row)}
         <div className="min-w-32 flex-1">
-          <div className="font-medium text-slate-100 break-words">{title}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-slate-100 break-words">{title}</span>
+            {item.auto_eligible && (
+              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                Auto
+              </span>
+            )}
+            {item.stale && (
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                {t('home.stale')}
+              </span>
+            )}
+          </div>
           <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-slate-400">
-            <span className="font-mono break-all">
-              {item.path}
-              {item.line ? ':' + item.line : ''}
-            </span>
-            <span>{evidence}</span>
+            {item.path && (
+              <span className="font-mono break-all">
+                {item.path}
+                {item.line ? ':' + item.line : ''}
+              </span>
+            )}
+            <span>{sourceText}</span>
+            {evidence && <span className="font-mono">{evidence}</span>}
             {expanded && <span>{t(`home.${item.reach}`)}</span>}
             {item.is_new && <span className="text-teal-300">{t('home.new')}</span>}
           </div>
@@ -198,6 +342,7 @@ export function ConsoleView({
     (!source || source === 'review') &&
     !reach &&
     (!action || action === 'inspect') &&
+    (!autoFilter || autoFilter === 'manual') &&
     [
       reviewUnverified.title,
       reviewUnverified.testName,
@@ -276,8 +421,16 @@ export function ConsoleView({
     );
   }
 
+  const recentSnapshots = snapshots.slice(0, 3);
+
   return (
-    <div className="h-full overflow-auto bg-[#090d15]">
+    <div
+      ref={scrollRef}
+      onScroll={(e) => {
+        savedScrollTop.current = e.currentTarget.scrollTop;
+      }}
+      className="h-full overflow-auto bg-[#090d15]"
+    >
       <div className="max-w-[1260px] mx-auto px-5 sm:px-8 py-7 xl:py-10">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
@@ -303,16 +456,64 @@ export function ConsoleView({
               disabled={loading}
               onClick={onRefresh}
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              <RefreshCw size={14} className={loading || enriching ? 'animate-spin' : ''} />
               {t(loading ? 'home.scanning' : 'home.recheck')}
             </button>
           </div>
         </div>
-        {(error || doctor_error) && (
-          <div role="alert" className="mb-4 rounded-lg bg-amber-500/10 p-4 text-amber-200">
-            {t(error ? 'home.failed' : 'home.partial')} {error || doctor_error}
+
+        {(error || sourceErrors.length > 0) && (
+          <div role="alert" className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200 flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="font-medium">
+                {error
+                  ? `${t('home.failed')} ${error}`
+                  : t('home.source.partialError', {
+                      sources: sourceErrors.map((e) => e.label).join(', '),
+                    })}
+              </div>
+              {!error && sourceErrors.length > 0 && (
+                <ul className="space-y-0.5 text-[11px] text-amber-200/85">
+                  {sourceErrors.map((e) => (
+                    <li key={e.label} className="break-words">
+                      {e.label}: {e.error}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onRefresh}
+              className="shrink-0 rounded-md border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 disabled:opacity-50"
+            >
+              {t('home.source.retry')}
+            </button>
           </div>
         )}
+
+        {(enriching || pendingSources.length > 0) && !error && (
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-2 rounded-lg border border-slate-800 bg-[#0e1420] px-3.5 py-2 text-xs text-slate-300"
+          >
+            <Loader2 size={14} className="animate-spin text-indigo-400 shrink-0" />
+            <span>
+              {t('home.source.pending', {
+                sources: pendingSources.join(' · ') || t('home.auto.title'),
+              })}
+            </span>
+          </div>
+        )}
+
+        {(delta.resolved > 0 || delta.restored > 0) && first && (
+          <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-teal-500/25 bg-teal-500/10 px-3.5 py-2 text-xs text-teal-200">
+            {delta.resolved > 0 && <span>{t('home.resolved', { count: delta.resolved })}</span>}
+            {delta.restored > 0 && <span>{t('home.restored', { count: delta.restored })}</span>}
+          </div>
+        )}
+
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_292px]">
           <div className="min-w-0 space-y-4">
             {!expanded && first && (
@@ -322,6 +523,11 @@ export function ConsoleView({
                   {t(first.item.priority === 'unknown' ? 'home.unknown' : 'home.next')}
                   {badge(first)}
                   {first.item.is_new && <span className="text-xs text-teal-300">{t('home.new')}</span>}
+                  {first.item.stale && (
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-200">
+                      {t('home.stale')}
+                    </span>
+                  )}
                 </div>
                 <h2 className="mt-5 text-xl font-semibold text-white break-words">{first.title}</h2>
                 <p className="mt-2 text-[13px] leading-relaxed text-slate-300 break-words">{first.detail}</p>
@@ -337,8 +543,14 @@ export function ConsoleView({
                 <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-400">
                   <span>{t(`home.${first.item.reach}`)}</span>
                   <span>·</span>
-                  <span>{first.rule && first.d ? t('home.both') : first.rule ? 'Doctor' : t('home.core')}</span>
-                  <span className="font-mono">{first.evidence}</span>
+                  <span>{first.sourceText}</span>
+                  {first.evidence && <span className="font-mono">{first.evidence}</span>}
+                  {first.item.auto_exclusion && (
+                    <>
+                      <span>·</span>
+                      <span>{t(`home.auto.reason.${first.item.auto_exclusion}`)}</span>
+                    </>
+                  )}
                 </div>
                 <div className="mt-6 flex flex-wrap items-center gap-4">
                   <button
@@ -388,11 +600,11 @@ export function ConsoleView({
                 )}
               </section>
             )}
-            {!first && !reviewUnverified && !error && !doctor_error && (
+            {!first && !reviewUnverified && !error && sourceErrors.length === 0 && pendingSources.length === 0 && (
               <div className="rounded-xl border border-slate-800 p-6 space-y-2">
                 {paused.length ? <Clock3 /> : <CheckCircle2 className="text-teal-400" />}
                 <h2 className="text-lg">{t(paused.length ? 'home.pending' : 'home.clear')}</h2>
-                {resolved > 0 && <p>{t('home.resolved', { count: resolved })}</p>}
+                {delta.resolved > 0 && <p className="text-sm text-teal-300">{t('home.resolved', { count: delta.resolved })}</p>}
               </div>
             )}
             {reviewInProgress && (
@@ -490,8 +702,11 @@ export function ConsoleView({
                       onChange={(e) => setSource(e.target.value)}
                     >
                       <option value="">{t('home.source')}</option>
-                      <option value="core">{t('home.core')}</option>
-                      <option value="doctor">Doctor</option>
+                      {availableSources.map((s) => (
+                        <option key={s} value={s}>
+                          {sourceLabel(s)}
+                        </option>
+                      ))}
                       {reviewUnverified && <option value="review">{t('home.review.badge')}</option>}
                     </select>
                     <select
@@ -517,6 +732,16 @@ export function ConsoleView({
                       <option value="preview">{t('home.preview')}</option>
                       <option value="inspect">{t('home.check')}</option>
                     </select>
+                    <select
+                      aria-label={t('home.autoFilter')}
+                      className={inputStyle}
+                      value={autoFilter}
+                      onChange={(e) => setAutoFilter(e.target.value)}
+                    >
+                      <option value="">{t('home.autoFilter')}</option>
+                      <option value="eligible">{t('home.autoFilter.eligible')}</option>
+                      <option value="manual">{t('home.autoFilter.manual')}</option>
+                    </select>
                   </div>
                 )}
                 {visible.length > 0 || (expanded && reviewMatchesFilter) ? (
@@ -539,6 +764,152 @@ export function ConsoleView({
               )}
             {section(t('home.deferred'), paused)}
             {section(t('home.sample'), samples)}
+
+            {/* Auto 試算（読み取り専用・ファイル変更なし） */}
+            <section className="rounded-xl border border-[#202a3c] bg-[#0e1420] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                    <Sparkles size={14} className="text-emerald-400" />
+                    {t('home.auto.title')}
+                  </span>
+                  <span className="text-slate-100 font-medium">
+                    {auto_preview.status === 'pending'
+                      ? t('home.auto.scanning')
+                      : t('home.auto.count', { count: auto_preview.candidates.length })}
+                  </span>
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10.5px] text-slate-400">
+                    {t('home.auto.dryRun')}
+                  </span>
+                </div>
+                {auto_preview.status === 'ready' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowExclusionReasons((v) => !v)}
+                    className="text-xs text-indigo-300 hover:text-indigo-100"
+                  >
+                    {t(showExclusionReasons ? 'home.auto.hideReasons' : 'home.auto.reasons')}
+                    {auto_preview.excluded.length > 0 && ` (${auto_preview.excluded.length})`}
+                  </button>
+                )}
+              </div>
+
+              {auto_preview.candidates.length > 0 && (
+                <div className="divide-y divide-slate-800 rounded-lg border border-emerald-500/25 bg-[#0b121c]">
+                  {auto_preview.candidates.map((cand) => (
+                    <div key={cand.item_key} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
+                            {cand.rule_id}
+                          </span>
+                          <span className="font-mono text-slate-200 break-all">{cand.path}</span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-slate-400">
+                          <span>{cand.verification}</span>
+                          <span className="font-mono text-slate-500">
+                            {cand.before_sha256.slice(0, 7)} → {cand.after_sha256.slice(0, 7)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={unavailable}
+                        onClick={() => onStagePlan(cand.plan)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-200 hover:bg-emerald-500/20 disabled:opacity-50"
+                      >
+                        <FileDiff size={13} />
+                        {t('home.auto.previewCandidate')}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {showExclusionReasons && (
+                <div className="space-y-2 rounded-lg border border-slate-800 bg-[#0b1019] p-3 text-xs">
+                  <div className="text-[11px] text-slate-400">
+                    {t('home.auto.stopRule', {
+                      items: auto_preview.stop_conditions.max_items,
+                      minutes: auto_preview.stop_conditions.max_minutes,
+                    })}
+                  </div>
+                  {auto_preview.excluded.length === 0 ? (
+                    <div className="text-slate-400">{t('home.auto.noneExcluded')}</div>
+                  ) : (
+                    <ul className="divide-y divide-slate-800/80">
+                      {auto_preview.excluded.map((ex) => (
+                        <li key={ex.item_key} className="py-1.5 flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="font-mono text-[11px] text-slate-300 break-all">
+                            {ex.code}
+                            {ex.path ? ` · ${ex.path}` : ''}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {t(`home.auto.reason.${ex.reason}`)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 履歴（適用スナップショットと即時復元） */}
+            <section className="rounded-xl border border-[#202a3c] bg-[#0e1420] p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200">
+                    <History size={14} className="text-sky-400" />
+                    {t('home.history.title')}
+                  </span>
+                  <span className="text-slate-400">
+                    {snapshots.length === 0
+                      ? t('home.history.empty')
+                      : t('home.history.count', { count: snapshots.length })}
+                  </span>
+                </div>
+                {snapshots.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onOpenSnapshots}
+                    className="text-xs text-indigo-300 hover:text-indigo-100"
+                  >
+                    {t('home.history.openAll')}
+                  </button>
+                )}
+              </div>
+
+              {recentSnapshots.length > 0 && (
+                <div className="divide-y divide-slate-800 rounded-lg border border-slate-800/90 bg-[#0b1019]">
+                  {recentSnapshots.map((snap) => {
+                    const busy = rollingBackId === snap.id;
+                    return (
+                      <div key={snap.id} className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[10.5px] text-sky-300">{snap.id}</span>
+                            <span className="text-slate-200 font-medium break-words">{snap.title}</span>
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-slate-400 truncate">
+                            {snap.files.join(', ')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={loading || !!rollingBackId}
+                          onClick={() => void onRollback(snap.id)}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-[#151e30] px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-rose-600/80 hover:border-rose-500 hover:text-white disabled:opacity-50 transition"
+                        >
+                          <RotateCcw size={13} className={busy ? 'animate-spin' : ''} />
+                          {t(busy ? 'home.history.rollingBack' : 'home.history.rollback')}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
           <nav
             aria-label={t('home.tools')}

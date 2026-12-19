@@ -9,7 +9,7 @@ import {
   ShieldAlert,
   Stethoscope,
 } from 'lucide-react';
-import { api } from './api';
+import { api, ApiHttpError } from './api';
 import { SUPPORTED_LOCALES, useI18n } from './i18n';
 import type {
   AiPreflightStatus,
@@ -55,10 +55,14 @@ export default function App() {
   const graph = overview?.graph ?? null;
   const doctorReport = overview?.doctor;
   const [loading, setLoading] = useState(true);
+  const [enriching, setEnriching] = useState(false);
   const [scanError, setScanError] = useState('');
   const generation = useRef(0);
   const repoRoot = useRef<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [specFocus, setSpecFocus] = useState<{ path: string; line?: number | null; nonce: number } | null>(null);
+  const [proseFocus, setProseFocus] = useState<{ path: string; line?: number | null; nonce: number } | null>(null);
+  const fileFocusNonce = useRef(0);
   const [templates, setTemplates] = useState<LoopGraph[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
   const [runs, setRuns] = useState<ExecutionRun[]>([]);
@@ -102,7 +106,10 @@ export default function App() {
   const [drawerTab, setDrawerTab] = useState<'trace' | 'diff' | 'snapshots'>('trace');
   const [traceEvents, setTraceEvents] = useState<TraceEvent[]>([]);
   const [pendingPlan, setPendingPlan] = useState<TransactionPlan | null>(null);
+  const pendingPlanPathsRef = useRef<string[]>([]);
+  pendingPlanPathsRef.current = pendingPlan ? pendingPlan.changes.map((c) => c.rel_path) : [];
   const [applying, setApplying] = useState(false);
+  const [rollingBackId, setRollingBackId] = useState<string | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMode, setPaletteMode] = useState<'search' | 'create'>('search');
@@ -172,36 +179,68 @@ export default function App() {
     }, 4500);
   }, []);
 
-  // リポジトリや表示言語の切替後に古い応答で上書きしない。
+  // リポジトリや表示言語の切替後に古い応答で上書きしない（Stage 1 即時表示 → Stage 2 追加診断）。
   const refreshAll = useCallback(async () => {
     const current = ++generation.current;
+    const expectedRepo = repoRoot.current;
     setLoading(true);
+    setEnriching(false);
     setScanError('');
     try {
-      const result = await api.getOverview();
+      const base = await api.getOverviewBase();
       if (current !== generation.current) return;
-      if (repoRoot.current && repoRoot.current !== result.graph.repo_root) {
+      if (expectedRepo && base.graph.repo_root !== expectedRepo) return;
+      if (repoRoot.current && repoRoot.current !== base.graph.repo_root) {
         resetReviewState();
       }
-      repoRoot.current = result.graph.repo_root;
-      setOverview(result);
+      repoRoot.current = base.graph.repo_root;
+      setOverview(base);
+      setLoading(false);
+
       void api.getSnapshots().then((snaps) => {
-        if (current === generation.current) setSnapshots(snaps);
+        if (current === generation.current && repoRoot.current === base.graph.repo_root) {
+          setSnapshots(snaps);
+        }
       }).catch((e) => notify('err', String(e)));
       void api.getRuns().then((r) => {
-        if (current === generation.current) setRuns(r);
+        if (current === generation.current && repoRoot.current === base.graph.repo_root) {
+          setRuns(r);
+        }
       }).catch((e) => notify('err', String(e)));
       void api.getProjects().then((projects) => {
         if (current !== generation.current) return;
         setSampleRepo(projects.sample_repo);
         setRecentRepos(projects.recent);
       }).catch((e) => notify('err', String(e)));
+
+      // Stage 2: MCP比較・Spec/Prose静的検査・Auto試算を同一世代で取り込む
+      setEnriching(true);
+      try {
+        const enriched = await api.enrichOverview(
+          base.scan_generation,
+          pendingPlanPathsRef.current,
+        );
+        if (
+          current !== generation.current ||
+          repoRoot.current !== enriched.graph.repo_root ||
+          enriched.scan_generation !== base.scan_generation
+        ) {
+          return;
+        }
+        setOverview(enriched);
+      } catch (e) {
+        if (current !== generation.current) return;
+        if (e instanceof ApiHttpError && e.status === 409) return;
+        notify('err', String(e));
+      } finally {
+        if (current === generation.current) setEnriching(false);
+      }
     } catch (e) {
       if (current !== generation.current) return;
+      if (e instanceof ApiHttpError && e.status === 409) return;
       setScanError(String(e));
       notify('err', String(e));
-    } finally {
-      if (current === generation.current) setLoading(false);
+      setLoading(false);
     }
   }, [notify, resetReviewState]);
 
@@ -223,10 +262,13 @@ export default function App() {
     setRuns([]);
     setDrawerOpen(false);
     setFocusKey(null);
+    setSpecFocus(null);
+    setProseFocus(null);
     setSelectedNodeId(null);
     setFocusWorkflow(null);
     setFocusContextId(null);
     setPendingPlan(null);
+    pendingPlanPathsRef.current = [];
     void refreshAll();
   }, [refreshAll, resetReviewState]);
 
@@ -257,7 +299,12 @@ export default function App() {
           } else if (parsed.type === 'trace') {
             setTraceEvents((prev) => [parsed.payload as TraceEvent, ...prev].slice(0, 200));
           } else if (parsed.type === 'run_finished') {
-            void api.getRuns().then(setRuns).catch(() => {});
+            const genAtEvent = generation.current;
+            void api.getRuns().then((r) => {
+              if (genAtEvent === generation.current) setRuns(r);
+            }).catch(() => {});
+            window.clearTimeout(refreshTimer);
+            refreshTimer = window.setTimeout(() => void refreshAll(), 180);
           }
         } catch {
           // ignore
@@ -295,11 +342,14 @@ export default function App() {
   }, []);
 
   const handleApplyPlan = async (plan: TransactionPlan, selectedPaths: string[]) => {
+    const expectedRepo = repoRoot.current;
     setApplying(true);
     try {
       const res = await api.applyTransaction(plan, selectedPaths);
-      void refreshAll();
+      if (repoRoot.current !== expectedRepo) return;
+      pendingPlanPathsRef.current = [];
       setPendingPlan(null);
+      await refreshAll();
       notify('ok', t('toast.applySuccess', { id: res.snapshot.id }));
     } catch (e) {
       notify('err', String(e));
@@ -309,12 +359,17 @@ export default function App() {
   };
 
   const handleRollback = async (snapshotId: string) => {
+    const expectedRepo = repoRoot.current;
+    setRollingBackId(snapshotId);
     try {
       const res = await api.rollbackSnapshot(snapshotId);
-      void refreshAll();
+      if (repoRoot.current !== expectedRepo) return;
+      await refreshAll();
       notify('ok', t('toast.rollbackSuccess', { id: snapshotId, count: res.restored_files.length }));
     } catch (e) {
       notify('err', String(e));
+    } finally {
+      setRollingBackId((cur) => (cur === snapshotId ? null : cur));
     }
   };
 
@@ -647,9 +702,13 @@ export default function App() {
                   <div className={view === 'console' ? 'h-full' : 'hidden no-print'}>
                     <ConsoleView
                       key={graph.repo_root}
+                      active={view === 'console'}
                       overview={overview}
                       error={scanError}
                       loading={loading}
+                      enriching={enriching}
+                      snapshots={snapshots}
+                      rollingBackId={rollingBackId}
                       reviewSummary={reviewSummary}
                       onOpenReview={openReview}
                       onRefresh={refreshAll}
@@ -660,18 +719,43 @@ export default function App() {
                         if (next === 'topology') setSelectedNodeId(d?.target_node_id ?? null);
                         if (next === 'context') setFocusContextId(d?.target_node_id ?? null);
                         if (next === 'loops') setFocusWorkflow(d?.target_node_id?.replace(/^wf:/, '') ?? null);
+                        if (next === 'spec' && focus?.path) {
+                          fileFocusNonce.current += 1;
+                          setSpecFocus({ path: focus.path, line: focus.line, nonce: fileFocusNonce.current });
+                        }
+                        if (next === 'prose' && focus?.path) {
+                          fileFocusNonce.current += 1;
+                          setProseFocus({ path: focus.path, line: focus.line, nonce: fileFocusNonce.current });
+                        }
                       }}
-                      onPreview={async (item, fixId) => {
+                      onPreview={async (item, fixId, prebuiltPlan) => {
                         const current = generation.current;
                         try {
+                          if (prebuiltPlan) {
+                            stagePlan(prebuiltPlan);
+                            return;
+                          }
                           let plan: TransactionPlan;
-                          if (fixId) plan = await api.quickFix(fixId);
-                          else if (item.rule_id) plan = await doctorApi.quickFix(item.rule_id);
-                          else return;
+                          if (item.mcp_selection) {
+                            const rawPlan = await api.previewMcp(item.mcp_selection);
+                            plan = { ...rawPlan, mcp: item.mcp_selection };
+                          } else if (fixId) {
+                            plan = await api.quickFix(fixId);
+                          } else if (item.rule_id) {
+                            plan = await doctorApi.quickFix(item.rule_id);
+                          } else {
+                            return;
+                          }
                           if (current === generation.current) stagePlan(plan);
                         } catch (e) {
                           notify('err', String(e));
                         }
+                      }}
+                      onStagePlan={stagePlan}
+                      onRollback={handleRollback}
+                      onOpenSnapshots={() => {
+                        setDrawerTab('snapshots');
+                        setDrawerOpen(true);
                       }}
                     />
                   </div>
@@ -883,6 +967,7 @@ export default function App() {
                       <SpecStudioView
                         active={view === 'spec'}
                         repoRoot={graph.repo_root}
+                        focusTarget={specFocus}
                         onStagePlan={stagePlan}
                         notify={notify}
                       />
@@ -893,6 +978,7 @@ export default function App() {
                       <ProseStudioView
                         active={view === 'prose'}
                         repoRoot={graph.repo_root}
+                        focusTarget={proseFocus}
                         onStagePlan={stagePlan}
                         notify={notify}
                       />

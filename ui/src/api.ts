@@ -4,6 +4,7 @@ import type {
   ContextSimulationResult,
   ExecutionRun,
   HarnessGraph,
+  McpSelection,
   Overview,
   HookStage,
   HookTestResult,
@@ -13,6 +14,14 @@ import type {
   ToolPermissionMatrix,
   TransactionPlan,
 } from './types';
+
+export class ApiHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -25,13 +34,27 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `HTTP ${res.status}`);
+    throw new ApiHttpError(res.status, data.error || `HTTP ${res.status}`);
   }
   return data as T;
 }
 
 export const api = {
   getOverview: () => request<Overview>('/api/overview'),
+
+  getOverviewBase: () => request<Overview>('/api/overview?stage=base'),
+
+  enrichOverview: (scan_generation: number, busy_paths: string[] = []) =>
+    request<Overview>('/api/overview/enrich', {
+      method: 'POST',
+      body: JSON.stringify({ scan_generation, busy_paths }),
+    }),
+
+  previewMcp: (selection: McpSelection) =>
+    request<TransactionPlan>('/api/mcp/preview', {
+      method: 'POST',
+      body: JSON.stringify(selection),
+    }),
 
   getGraph: () => request<HarnessGraph>('/api/graph'),
 

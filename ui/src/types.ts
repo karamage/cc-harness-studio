@@ -246,11 +246,80 @@ export interface TopologyEdge {
   broken: boolean;
 }
 
+export type SourceState = 'ready' | 'pending' | 'error';
+
+export interface SourceStatus {
+  state: SourceState;
+  error?: string | null;
+}
+
+export interface SourceStatuses {
+  core: SourceStatus;
+  doctor: SourceStatus;
+  mcp: SourceStatus;
+  spec: SourceStatus;
+  prose: SourceStatus;
+  runs: SourceStatus;
+  auto_preview: SourceStatus;
+}
+
+export type SourceKind = 'core' | 'doctor' | 'mcp' | 'spec' | 'prose' | 'run';
+
+export type AutoExclusionReason =
+  | 'sample_excluded'
+  | 'needs_human_judgment'
+  | 'permission_or_guardrail'
+  | 'mcp_excluded'
+  | 'spec_excluded'
+  | 'run_excluded'
+  | 'unknown_excluded'
+  | 'multi_frame_or_missing_frame'
+  | 'existing_value_change'
+  | 'other_fields_missing'
+  | 'limit_mismatch'
+  | 'not_yet_allowed'
+  | 'conflict_or_dirty';
+
+export interface AutoStopConditions {
+  max_items: number;
+  max_minutes: number;
+}
+
+export interface AutoCandidate {
+  item_key: string;
+  rule_id: string;
+  path: string;
+  title: string;
+  before_sha256: string;
+  after_sha256: string;
+  verification: string;
+  plan: TransactionPlan;
+}
+
+export interface AutoExcludedItem {
+  item_key: string;
+  path: string;
+  code: string;
+  reason: AutoExclusionReason;
+}
+
+export interface AutoPreview {
+  dry_run: boolean;
+  status: SourceState;
+  candidates: AutoCandidate[];
+  excluded: AutoExcludedItem[];
+  stop_conditions: AutoStopConditions;
+}
+
 export interface Improvement {
   key: string;
   diagnostic_id: string | null;
   preview: boolean;
   rule_id: string | null;
+  sources: SourceKind[];
+  code?: string | null;
+  title?: string | null;
+  detail?: string | null;
   path: string;
   field: string | null;
   line: number | null;
@@ -258,13 +327,21 @@ export interface Improvement {
   reach: 'root' | 'multiple' | 'local';
   is_new: boolean;
   sample: boolean;
+  stale: boolean;
+  auto_eligible: boolean;
+  auto_exclusion?: AutoExclusionReason | null;
+  mcp_selection?: McpSelection | null;
+  run_id?: string | null;
 }
 
 export interface Overview {
+  scan_generation: number;
   graph: HarnessGraph;
   doctor: import('./doctor/types').DoctorReport | null;
   doctor_error: string | null;
+  sources: SourceStatuses;
   items: Improvement[];
+  auto_preview: AutoPreview;
 }
 
 export interface Diagnostic {

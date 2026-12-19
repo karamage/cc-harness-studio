@@ -74,6 +74,7 @@ const RIGHT_TABS: RightTab[] = [
 interface Props {
   active: boolean;
   repoRoot: string;
+  focusTarget?: { path: string; line?: number | null; nonce: number } | null;
   onStagePlan: (plan: TransactionPlan) => void;
   notify: (kind: "ok" | "err", text: string) => void;
 }
@@ -102,6 +103,7 @@ const STATUS_DOT: Record<string, string> = {
 export function ProseStudioView({
   active,
   repoRoot,
+  focusTarget,
   onStagePlan,
   notify,
 }: Props) {
@@ -220,6 +222,26 @@ export function ProseStudioView({
       if (pick) void openFile(pick.path);
     });
   }, [repoRoot, refreshFiles, refreshHealth, openFile]);
+
+  const pendingJumpLine = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusTarget?.path) return;
+    pendingJumpLine.current = focusTarget.line ?? null;
+    if (path === focusTarget.path) {
+      if (focusTarget.line) editorRef.current?.jumpToLine(focusTarget.line);
+      pendingJumpLine.current = null;
+    } else {
+      void openFile(focusTarget.path);
+    }
+  }, [focusTarget, path, openFile]);
+
+  useEffect(() => {
+    if (pendingJumpLine.current && path === focusTarget?.path) {
+      const targetLine = pendingJumpLine.current;
+      pendingJumpLine.current = null;
+      window.requestAnimationFrame(() => editorRef.current?.jumpToLine(targetLine));
+    }
+  }, [docGen, path, focusTarget]);
 
   // ディスク上の変更（保存の適用・外部エディタ・エージェントによる編集）を検知
   const stateRef = useRef({ path, text, savedText });

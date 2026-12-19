@@ -10,6 +10,11 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use uuid::Uuid;
 
+/// バイト列の SHA-256 ダイジェストを小文字 16 進文字列で返す。
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 /// 書き込み許可スコープ（Allowlist）の厳密な判定。
 /// PLAN.md §7.1 に基づき、アプリ本体コードや秘密ファイルへの書き込みを完全に拒否する。
 pub fn is_allowed_path(rel: &str) -> bool {
