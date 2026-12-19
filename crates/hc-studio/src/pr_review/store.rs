@@ -10,7 +10,24 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_STORE_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub fn set_test_store_dir(dir: Option<PathBuf>) {
+    TEST_STORE_DIR.with(|slot| {
+        *slot.borrow_mut() = dir;
+    });
+}
+
 fn store_dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(dir) = TEST_STORE_DIR.with(|slot| slot.borrow().clone()) {
+        return Some(dir);
+    }
+
     let base = match std::env::var_os("HC_STUDIO_CONFIG_DIR") {
         Some(dir) => PathBuf::from(dir),
         None => dirs::config_dir()?.join("CC Harness Studio"),

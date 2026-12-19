@@ -336,7 +336,7 @@ mod tests {
     fn full_improvement_cycle_persists_and_generates_safe_harness_plans() {
         let cfg_dir = tempfile::tempdir().unwrap();
         let repo_dir = tempfile::tempdir().unwrap();
-        unsafe { std::env::set_var("HC_STUDIO_CONFIG_DIR", cfg_dir.path()) };
+        store::set_test_store_dir(Some(cfg_dir.path().to_path_buf()));
 
         // 1. デモスキャンを実行して反復パターンと改善バックログを作成
         let state = run_scan(
@@ -409,5 +409,6 @@ mod tests {
         let md = plan_gen::export_markdown_report(&updated);
         assert!(md.contains("acme/billing-api"));
         assert!(md.contains("改善バックログ一覧"));
+        store::set_test_store_dir(None);
     }
 }
