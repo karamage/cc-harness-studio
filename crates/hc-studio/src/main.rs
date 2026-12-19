@@ -14,6 +14,7 @@ mod improvements;
 mod pr_review;
 mod prose_api;
 mod server;
+mod shell_env;
 mod spec_api;
 mod state;
 
@@ -96,6 +97,11 @@ fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+
+    // Finder から起動したアプリは PATH が最小構成なので、gh / claude を見つけられるよう補完する
+    if matches!(cli.command, None | Some(Commands::Desktop { .. })) {
+        shell_env::augment_path_for_gui();
+    }
 
     match cli.command {
         Some(Commands::Doctor(opts)) => hc_doctor::cli::run(opts, cli.repo),
