@@ -1153,6 +1153,22 @@ export function DoctorView({
                     {locale === 'ja' ? selectedRule.message : selectedRule.message_en}
                   </p>
 
+                  {/* VER-003〜006: 静的設定の確認と対象PRの個別テスト実行記録を混同しないための注記 */}
+                  {(selectedRule.id === 'VER-003' ||
+                    selectedRule.id === 'VER-004' ||
+                    selectedRule.id === 'VER-005' ||
+                    selectedRule.id === 'VER-006') && (
+                    <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 px-3 py-2 flex items-start gap-2 text-[11.5px] text-sky-100/90 leading-relaxed">
+                      <Info className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
+                      <span>
+                        {tr(
+                          'Static configuration only: this rule inspects current CI workflow files and does not prove that a specific test ran on a target PR commit. Check individual test execution records in CI.',
+                          '静的設定の確認まで：この診断は現在の CI 設定ファイルの記述を確認します。過去の PR や対象コミットで特定のテストが実際に実行された証拠にはならないため、個別の実行記録は CI 側で確認してください。',
+                        )}
+                      </span>
+                    </div>
+                  )}
+
                   {/* 改善案ボックス */}
                   {(locale === 'ja' ? selectedRule.remediation : selectedRule.remediation_en) && (
                     <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 px-3 py-2.5 flex items-start gap-2.5">

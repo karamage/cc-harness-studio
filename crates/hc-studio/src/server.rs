@@ -34,6 +34,10 @@ use std::sync::Arc;
 #[folder = "../../ui/dist"]
 struct UiAssets;
 
+pub(crate) fn get_ui_asset(path: &str) -> Option<rust_embed::EmbeddedFile> {
+    UiAssets::get(path)
+}
+
 #[derive(Serialize)]
 pub(crate) struct ApiError {
     error: String,
@@ -88,15 +92,21 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .with_state(state)
 }
 
-// 開発時の Vite プロキシを含め、ローカルの同一オリジンだけを受け付ける。
-async fn local_requests(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
-    let headers = req.headers();
+pub(crate) fn is_local_request(headers: &HeaderMap) -> bool {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     let local = host.parse::<axum::http::uri::Authority>()
         .is_ok_and(|a| matches!(a.host(), "localhost" | "127.0.0.1" | "[::1]"));
     let foreign = headers.get(header::ORIGIN)
         .is_some_and(|origin| origin.as_bytes() != format!("http://{host}").as_bytes());
-    if !local || foreign {
+    local && !foreign
+}
+
+// 開発時の Vite プロキシを含め、ローカルの同一オリジンだけを受け付ける。
+pub(crate) async fn local_requests(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if !is_local_request(req.headers()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     next.run(req).await
