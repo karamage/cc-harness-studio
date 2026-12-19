@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertOctagon,
+  ClipboardCheck,
   GitBranch,
   Globe,
   RefreshCw,
   Search,
+  ShieldAlert,
   Stethoscope,
 } from 'lucide-react';
 import { api } from './api';
@@ -36,6 +38,16 @@ import { NodeInspector } from './components/NodeInspector';
 import { DiffDrawer } from './components/DiffDrawer';
 import { CommandPalette } from './components/CommandPalette';
 import { RepoSwitcher, isDesktopHost } from './components/RepoSwitcher';
+import { ReviewWorkspace, type ReviewFocusRequest } from './review/ReviewApp';
+import {
+  createBlankDiagnosis,
+  enforceAgreementGuard,
+  hasAnyInput,
+  summarizeReviewForConsole,
+  type ReviewDiagnosisDraft,
+} from './review/model';
+
+const BLANK_REVIEW_DRAFT = createBlankDiagnosis();
 
 export default function App() {
   const { locale, setLocale, t } = useI18n();
@@ -96,6 +108,63 @@ export default function App() {
   const [paletteMode, setPaletteMode] = useState<'search' | 'create'>('search');
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
+  // PR診断の下書きは同じリポジトリの画面移動中だけメモリに保持する（API・AI・永続ストレージへ渡さない）
+  const [reviewDraft, setReviewDraft] = useState<ReviewDiagnosisDraft>(() => createBlankDiagnosis());
+  const [reviewOwnerRepo, setReviewOwnerRepo] = useState<string | null>(null);
+  const [reviewSessionKey, setReviewSessionKey] = useState(0);
+  const [reviewPreviewMode, setReviewPreviewMode] = useState(false);
+  const [reviewFocusRequest, setReviewFocusRequest] = useState<ReviewFocusRequest | null>(null);
+  const reviewFocusNonce = useRef(0);
+  const [pendingRepoSwitch, setPendingRepoSwitch] = useState<
+    { kind: 'dialog' } | { kind: 'path'; path: string } | null
+  >(null);
+
+  const resetReviewState = useCallback(() => {
+    setReviewDraft(createBlankDiagnosis());
+    setReviewOwnerRepo(null);
+    setReviewSessionKey((k) => k + 1);
+    setReviewPreviewMode(false);
+    setReviewFocusRequest(null);
+  }, []);
+
+  // 外部からのリポジトリ切替直後でも、旧リポジトリのPR診断内容を新リポジトリに表示しない
+  const activeReviewDraft =
+    reviewOwnerRepo && graph?.repo_root && reviewOwnerRepo !== graph.repo_root
+      ? BLANK_REVIEW_DRAFT
+      : reviewDraft;
+  const hasUnsavedReviewInput = !activeReviewDraft.isSample && hasAnyInput(activeReviewDraft);
+  const reviewSummary = useMemo(
+    () => summarizeReviewForConsole(activeReviewDraft),
+    [activeReviewDraft],
+  );
+
+  const updateReviewDraft = useCallback(
+    (updater: (prev: ReviewDiagnosisDraft) => ReviewDiagnosisDraft) => {
+      const currentRepo = repoRoot.current;
+      setReviewOwnerRepo(currentRepo);
+      setReviewDraft((prev) => enforceAgreementGuard(updater(prev)));
+    },
+    [],
+  );
+
+  const replaceReviewDraft = useCallback((next: ReviewDiagnosisDraft) => {
+    setReviewOwnerRepo(repoRoot.current);
+    setReviewDraft(next);
+    setReviewSessionKey((k) => k + 1);
+    setReviewPreviewMode(false);
+  }, []);
+
+  const openReview = useCallback(
+    (targetFieldId?: string | null) => {
+      setView('review');
+      if (targetFieldId) {
+        reviewFocusNonce.current += 1;
+        setReviewFocusRequest({ targetId: targetFieldId, nonce: reviewFocusNonce.current });
+      }
+    },
+    [setView],
+  );
+
   const notify = useCallback((kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
     window.setTimeout(() => {
@@ -111,6 +180,9 @@ export default function App() {
     try {
       const result = await api.getOverview();
       if (current !== generation.current) return;
+      if (repoRoot.current && repoRoot.current !== result.graph.repo_root) {
+        resetReviewState();
+      }
       repoRoot.current = result.graph.repo_root;
       setOverview(result);
       void api.getSnapshots().then((snaps) => {
@@ -131,7 +203,7 @@ export default function App() {
     } finally {
       if (current === generation.current) setLoading(false);
     }
-  }, [notify]);
+  }, [notify, resetReviewState]);
 
   useEffect(() => {
     void refreshAll();
@@ -144,6 +216,8 @@ export default function App() {
     // 同じ切替の API 応答と WebSocket 通知が届いても初期化は一度だけ行う。
     if (root === repoRoot.current) return;
     repoRoot.current = root;
+    resetReviewState();
+    setPendingRepoSwitch(null);
     setOverview(null);
     setSnapshots([]);
     setRuns([]);
@@ -154,7 +228,7 @@ export default function App() {
     setFocusContextId(null);
     setPendingPlan(null);
     void refreshAll();
-  }, [refreshAll]);
+  }, [refreshAll, resetReviewState]);
 
   // WebSocket ライブ接続（ファイル監視同期＆リアルタイム実行トレース）
   useEffect(() => {
@@ -244,7 +318,7 @@ export default function App() {
     }
   };
 
-  const handleOpenRepoDialog = async () => {
+  const performOpenRepoDialog = async () => {
     try {
       const g = await api.openProject({ pick_dialog: true });
       onRepoChanged(g.repo_root);
@@ -257,7 +331,7 @@ export default function App() {
     }
   };
 
-  const handleOpenPath = async (path: string) => {
+  const performOpenPath = async (path: string) => {
     try {
       const g = await api.openProject({ path });
       onRepoChanged(g.repo_root);
@@ -269,6 +343,34 @@ export default function App() {
       );
     } catch (e) {
       notify('err', String(e));
+    }
+  };
+
+  const handleOpenRepoDialog = async () => {
+    if (hasUnsavedReviewInput) {
+      setPendingRepoSwitch({ kind: 'dialog' });
+      return;
+    }
+    await performOpenRepoDialog();
+  };
+
+  const handleOpenPath = async (path: string) => {
+    if (path === repoRoot.current) return;
+    if (hasUnsavedReviewInput) {
+      setPendingRepoSwitch({ kind: 'path', path });
+      return;
+    }
+    await performOpenPath(path);
+  };
+
+  const confirmRepoSwitch = async () => {
+    const req = pendingRepoSwitch;
+    setPendingRepoSwitch(null);
+    if (!req) return;
+    if (req.kind === 'dialog') {
+      await performOpenRepoDialog();
+    } else {
+      await performOpenPath(req.path);
     }
   };
 
@@ -294,9 +396,9 @@ export default function App() {
   const blockerCount = currentItems.filter((item) => item.priority === 'critical').length;
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#090b10] text-[#e6eaf2] overflow-hidden">
+    <div className="studio-print-reset h-screen w-screen flex flex-col bg-[#090b10] text-[#e6eaf2] overflow-hidden">
       {/* 1. 統合トップヘッダーバー */}
-      <header className="h-12 px-3 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-3 shrink-0 select-none">
+      <header className="no-print h-12 px-3 border-b border-[#192030] bg-[#0c1018] flex items-center justify-between gap-3 shrink-0 select-none">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-2 pr-2 border-r border-[#1f283d]">
             <img
@@ -368,6 +470,26 @@ export default function App() {
             <kbd className="px-1 rounded bg-[#1d273c] text-[10px] font-mono text-slate-400">
               ⌘K
             </kbd>
+          </button>
+
+          <button
+            onClick={() => openReview()}
+            title={t('header.reviewTitle')}
+            className={`px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1.5 transition ${
+              view === 'review'
+                ? 'bg-indigo-600/20 border-indigo-500/55 text-indigo-200'
+                : 'bg-[#121826] border-[#232e46] text-slate-200 hover:bg-[#1a2235]'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5 text-indigo-400" />
+            <span>{t('nav.review.short')}</span>
+            {hasUnsavedReviewInput && (
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  reviewSummary?.isUnverifiedCheck ? 'bg-amber-400' : 'bg-indigo-400'
+                }`}
+              />
+            )}
           </button>
 
           <button
@@ -457,9 +579,9 @@ export default function App() {
       </header>
 
       {/* 2. メイン空間: 左スリムアクティビティレール ＋ 中央キャンバス/ワークベンチ ＋ 右インスペクタ */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="studio-print-reset flex-1 min-h-0 flex overflow-hidden">
         {/* 左端アクティビティレール */}
-        {view !== 'console' && <aside className="w-16 overflow-y-auto border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
+        {view !== 'console' && <aside className="no-print w-16 overflow-y-auto border-r border-[#192030] bg-[#0b0f17] flex flex-col items-center py-2.5 gap-1.5 shrink-0 select-none">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -482,31 +604,54 @@ export default function App() {
                 {item.id === 'console' && blockerCount > 0 && (
                   <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
                 )}
+                {item.id === 'review' && hasUnsavedReviewInput && (
+                  <span
+                    className={`absolute top-1 right-1.5 w-2 h-2 rounded-full ${
+                      reviewSummary?.isUnverifiedCheck ? 'bg-amber-400' : 'bg-indigo-400'
+                    }`}
+                  />
+                )}
               </button>
             );
           })}
         </aside>}
 
         {/* 中央＋右インスペクタ＋下部ドロワー */}
-        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="studio-print-reset flex-1 min-w-0 flex flex-col overflow-hidden">
+          <div className="studio-print-reset flex-1 min-h-0 flex overflow-hidden">
             {/* 中央メインワークスペース */}
-            <main className="flex-1 min-w-0 overflow-hidden">
+            <main className="studio-print-reset flex-1 min-w-0 overflow-hidden">
               {!overview || !graph ? (
-                <div className="h-full flex flex-col items-center justify-center gap-3 text-slate-400 text-xs">
-                  {scanError ? <>
-                    <div role="alert">{t('home.failed')} {scanError}</div>
-                    <button onClick={() => void refreshAll()} className="text-indigo-300">{t('home.recheck')}</button>
-                  </> : t('app.analyzingGraph')}
-                </div>
+                view === 'review' ? (
+                  <ReviewWorkspace
+                    mode="studio"
+                    draft={activeReviewDraft}
+                    sessionKey={reviewSessionKey}
+                    previewMode={reviewPreviewMode}
+                    onDraftChange={updateReviewDraft}
+                    onResetDraft={replaceReviewDraft}
+                    onPreviewModeChange={setReviewPreviewMode}
+                    focusRequest={reviewFocusRequest}
+                    onBackToConsole={() => setView('console')}
+                  />
+                ) : (
+                  <div className="h-full flex flex-col items-center justify-center gap-3 text-slate-400 text-xs">
+                    {scanError ? <>
+                      <div role="alert">{t('home.failed')} {scanError}</div>
+                      <button onClick={() => void refreshAll()} className="text-indigo-300">{t('home.recheck')}</button>
+                    </> : t('app.analyzingGraph')}
+                  </div>
+                )
               ) : (
                 <>
-                  <div className={view === 'console' ? 'h-full' : 'hidden'}>
+                  <div className={view === 'console' ? 'h-full' : 'hidden no-print'}>
                     <ConsoleView
                       key={graph.repo_root}
                       overview={overview}
                       error={scanError}
                       loading={loading}
+                      reviewSummary={reviewSummary}
+                      onOpenReview={openReview}
                       onRefresh={refreshAll}
                       onNavigate={(next, focus) => {
                         const d = graph.diagnostics.find((d) => d.id === focus?.diagnostic_id);
@@ -530,6 +675,19 @@ export default function App() {
                       }}
                     />
                   </div>
+                  {view === 'review' && (
+                    <ReviewWorkspace
+                      mode="studio"
+                      draft={activeReviewDraft}
+                      sessionKey={reviewSessionKey}
+                      previewMode={reviewPreviewMode}
+                      onDraftChange={updateReviewDraft}
+                      onResetDraft={replaceReviewDraft}
+                      onPreviewModeChange={setReviewPreviewMode}
+                      focusRequest={reviewFocusRequest}
+                      onBackToConsole={() => setView('console')}
+                    />
+                  )}
                   {view === 'doctor' && (
                     <DoctorView
                       graph={graph}
@@ -721,7 +879,7 @@ export default function App() {
                   )}
 
                   {specMounted && (
-                    <div className={view === 'spec' ? 'h-full' : 'hidden'}>
+                    <div className={view === 'spec' ? 'h-full' : 'hidden no-print'}>
                       <SpecStudioView
                         active={view === 'spec'}
                         repoRoot={graph.repo_root}
@@ -731,7 +889,7 @@ export default function App() {
                     </div>
                   )}
                   {proseMounted && (
-                    <div className={view === 'prose' ? 'h-full' : 'hidden'}>
+                    <div className={view === 'prose' ? 'h-full' : 'hidden no-print'}>
                       <ProseStudioView
                         active={view === 'prose'}
                         repoRoot={graph.repo_root}
@@ -823,10 +981,53 @@ export default function App() {
         }}
       />
 
+      {/* リポジトリ切替時のPR診断破棄確認モーダル */}
+      {pendingRepoSwitch && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="no-print fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center px-4"
+          onClick={() => setPendingRepoSwitch(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-amber-500/40 bg-[#101521] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1.5">
+                <h2 className="text-sm font-semibold text-slate-100">
+                  {t('review.switchConfirm.title')}
+                </h2>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  {t('review.switchConfirm.body')}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingRepoSwitch(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-700 text-xs text-slate-300 hover:bg-[#1a2235]"
+              >
+                {t('review.switchConfirm.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmRepoSwitch()}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-white"
+              >
+                {t('review.switchConfirm.confirm')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* トースト通知 */}
       {toast && (
         <div
-          className={`fixed bottom-12 right-4 z-50 px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium ${
+          className={`no-print fixed bottom-12 right-4 z-50 px-3.5 py-2 rounded-lg border shadow-xl text-xs font-medium ${
             toast.kind === 'ok'
               ? 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200'
               : 'bg-rose-950/95 border-rose-500/60 text-rose-200'

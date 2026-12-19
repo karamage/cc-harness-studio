@@ -70,7 +70,7 @@ export function DiffDrawer({
 
   return (
     <div
-      className={`border-t border-[#1e2638] bg-[#0d111a] transition-all duration-150 flex flex-col shrink-0 ${
+      className={`no-print border-t border-[#1e2638] bg-[#0d111a] transition-all duration-150 flex flex-col shrink-0 ${
         open ? 'h-72' : 'h-9'
       }`}
     >

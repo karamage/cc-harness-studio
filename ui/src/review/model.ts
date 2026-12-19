@@ -120,6 +120,33 @@ export interface DiagnosisEvaluation {
   anyTestExecuted: boolean;
 }
 
+export type ConsoleReviewActionKind = 'missing_field' | 'continue' | 'verify_execution';
+
+export interface ConsoleReviewSummary {
+  /** コンソールに出す次の行動種別 */
+  actionKind: ConsoleReviewActionKind;
+  /** PR診断画面を開いたときにフォーカス・スクロールする対象ID */
+  targetFieldId: string | null;
+  /** コンソールの「要確認」枠に載せるべき未実行・未確認の検査か */
+  isUnverifiedCheck: boolean;
+  /** 表示用の見出し（headline または stopManualAction） */
+  title: string;
+  /** 診断シートの評価結果 */
+  evaluation: DiagnosisEvaluation;
+  /** 過去のPR件数 */
+  prCount: number;
+  /** 手確認ありのPR件数 */
+  manualCheckedCount: number;
+  /** 対象テスト名・ジョブ名 */
+  testName: string;
+  testJob: string;
+  /** 不具合版・修正版の検証状況ラベル */
+  buggyStatusLabel: string;
+  fixedStatusLabel: string;
+  /** 最初の未記入項目（missing_field の場合） */
+  nextMissing: MissingField | null;
+}
+
 export type MarkdownSectionId =
   | 'header'
   | 'past_prs'
@@ -623,6 +650,84 @@ export function enforceAgreementGuard(draft: ReviewDiagnosisDraft): ReviewDiagno
     return { ...draft, agreed: false };
   }
   return draft;
+}
+
+/**
+ * コンソールに表示する PR 診断の続き・要確認サマリを算出する。
+ *
+ * - 架空例 (`isSample === true`) と空欄 (`!hasAnyInput(draft)`) からは候補を作らない。
+ * - 合意後であっても不具合版・修正版の実行記録が未実行または未確認のままであれば、
+ *   要確認 (`isUnverifiedCheck = true`) として「合意した検査の実行記録を確認する」を返す。
+ * - CI 設定の有無などの外部情報だけで実行成功とみなさない。
+ */
+export function summarizeReviewForConsole(
+  draft: ReviewDiagnosisDraft,
+): ConsoleReviewSummary | null {
+  if (draft.isSample || !hasAnyInput(draft)) {
+    return null;
+  }
+
+  const evaluation = evaluateDiagnosis(draft);
+  const title = draft.headline.trim() || draft.stopManualAction.trim();
+  const prCount = draft.prCases.length;
+  const manualCheckedCount = evaluation.manualCheckedCount;
+  const testName = draft.testName.trim();
+  const testJob = draft.testJob.trim();
+  const buggyStatusLabel = verificationStatusLabel('buggy', draft.buggyCheck.status);
+  const fixedStatusLabel = verificationStatusLabel('fixed', draft.fixedCheck.status);
+  const hasUnverifiedExecution =
+    draft.buggyCheck.status !== 'observed_expected' ||
+    draft.fixedCheck.status !== 'observed_expected';
+
+  if (evaluation.missing.length > 0) {
+    const nextMissing = evaluation.missing[0];
+    return {
+      actionKind: 'missing_field',
+      targetFieldId: nextMissing.fieldId,
+      isUnverifiedCheck: false,
+      title,
+      evaluation,
+      prCount,
+      manualCheckedCount,
+      testName,
+      testJob,
+      buggyStatusLabel,
+      fixedStatusLabel,
+      nextMissing,
+    };
+  }
+
+  if (evaluation.effectiveAgreed && hasUnverifiedExecution) {
+    return {
+      actionKind: 'verify_execution',
+      targetFieldId: 'section-review-verification',
+      isUnverifiedCheck: true,
+      title,
+      evaluation,
+      prCount,
+      manualCheckedCount,
+      testName,
+      testJob,
+      buggyStatusLabel,
+      fixedStatusLabel,
+      nextMissing: null,
+    };
+  }
+
+  return {
+    actionKind: 'continue',
+    targetFieldId: evaluation.effectiveAgreed ? null : 'section-review-agreement',
+    isUnverifiedCheck: false,
+    title,
+    evaluation,
+    prCount,
+    manualCheckedCount,
+    testName,
+    testJob,
+    buggyStatusLabel,
+    fixedStatusLabel,
+    nextMissing: null,
+  };
 }
 
 function escapeTableCell(value: string): string {

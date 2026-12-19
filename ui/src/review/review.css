@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./print.css";
 
 @layer base {
   :root {
@@ -20,55 +21,5 @@
 
   code, pre, .font-mono {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  }
-}
-
-/* 印刷用 A4 縦レイアウト: 長文は切り捨てず自然に改ページする */
-@page {
-  size: A4 portrait;
-  margin: 12mm;
-}
-
-.review-sheet-section-heading {
-  break-after: avoid;
-  page-break-after: avoid;
-}
-
-.review-sheet-row {
-  break-inside: avoid;
-  page-break-inside: avoid;
-}
-
-@media print {
-  html,
-  body {
-    background: #ffffff !important;
-    color: #0f172a !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-    height: auto !important;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-
-  .no-print {
-    display: none !important;
-  }
-
-  .print-only-sheet-frame {
-    width: auto !important;
-    max-width: none !important;
-    min-height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-    overflow: visible !important;
-  }
-
-  .print-sheet-content {
-    overflow: visible !important;
-    max-height: none !important;
   }
 }

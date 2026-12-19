@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
   ChevronRight,
+  ClipboardCheck,
   Clock3,
   FileCode2,
   ListOrdered,
@@ -12,12 +13,15 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { NAV_ITEMS } from '../navigation';
+import type { ConsoleReviewSummary } from '../review/model';
 import type { Diagnostic, Improvement, Overview, StudioView } from '../types';
 
 type Props = {
   overview: Overview;
   loading: boolean;
   error: string;
+  reviewSummary: ConsoleReviewSummary | null;
+  onOpenReview: (targetFieldId?: string | null) => void;
   onRefresh: () => void;
   onNavigate: (view: StudioView, focus?: Improvement) => void;
   onPreview: (item: Improvement, fixId?: string) => Promise<void>;
@@ -40,7 +44,16 @@ function destination(d?: Diagnostic): StudioView {
   return 'lab';
 }
 
-export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, onPreview }: Props) {
+export function ConsoleView({
+  overview,
+  loading,
+  error,
+  reviewSummary,
+  onOpenReview,
+  onRefresh,
+  onNavigate,
+  onPreview,
+}: Props) {
   const { t, locale } = useI18n();
   const { graph, items, doctor, doctor_error } = overview;
   const [deferred, setDeferred] = useState<Record<string, string>>({});
@@ -100,7 +113,7 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
   const matches = ({ item, d, rule, title, detail, fixable, evidence }: Row) =>
     (!priority || item.priority === priority) &&
     (!reach || item.reach === reach) &&
-    (!source || (source === 'core' ? d : rule)) &&
+    (!source || (source === 'core' ? d : source === 'doctor' ? rule : false)) &&
     (!action || (action === 'preview') === fixable) &&
     [item.path, title, detail, evidence].join(' ').toLowerCase().includes(query.trim().toLowerCase());
   const visible = expanded ? active.filter(matches) : rest.slice(0, 2);
@@ -176,14 +189,89 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
     );
   }
 
-  function section(label: string, entries: Row[]) {
-    if (!entries.length) return null;
+  const unknownEntries = unknown.filter((r) => r !== first);
+  const reviewUnverified = reviewSummary?.isUnverifiedCheck ? reviewSummary : null;
+  const reviewInProgress = reviewSummary && !reviewSummary.isUnverifiedCheck ? reviewSummary : null;
+  const reviewMatchesFilter =
+    !!reviewUnverified &&
+    (!priority || priority === 'unknown') &&
+    (!source || source === 'review') &&
+    !reach &&
+    (!action || action === 'inspect') &&
+    [
+      reviewUnverified.title,
+      reviewUnverified.testName,
+      reviewUnverified.testJob,
+      reviewUnverified.buggyStatusLabel,
+      reviewUnverified.fixedStatusLabel,
+      t('home.review.badge'),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase());
+
+  function reviewUnverifiedRow(summary: ConsoleReviewSummary) {
     return (
-      <details className="rounded-xl border border-[#202a3c] bg-[#0d121c]">
+      <div
+        key="pr-review-unverified"
+        className="flex flex-wrap items-center gap-3 px-4 py-4 hover:bg-slate-700/10"
+      >
+        <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold ${tones.unknown}`}>
+          {t('home.unknown')}
+        </span>
+        <div className="min-w-32 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-slate-100 break-words">
+              {summary.title || t('nav.review.label')}
+            </span>
+            <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-indigo-200">
+              {t('home.review.badge')}
+            </span>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+            <span>
+              {t('home.review.prSummary', {
+                total: summary.prCount,
+                manual: summary.manualCheckedCount,
+              })}
+            </span>
+            <span>·</span>
+            <span className="font-mono break-all">
+              {t('home.review.testStatus', {
+                name: summary.testName || '-',
+                buggy: summary.buggyStatusLabel,
+                fixed: summary.fixedStatusLabel,
+              })}
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-amber-200/90">
+            {t('home.review.ciNotProof')}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => onOpenReview(summary.targetFieldId)}
+          className="flex max-w-full items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-100"
+        >
+          <span className="break-all">{t('home.review.verifyExecution')}</span>
+          <ChevronRight size={14} className="shrink-0" />
+        </button>
+      </div>
+    );
+  }
+
+  function section(label: string, entries: Row[], extraCount = 0, extraNode?: ReactNode, defaultOpen = false) {
+    const total = entries.length + extraCount;
+    if (!total) return null;
+    return (
+      <details open={defaultOpen} className="rounded-xl border border-[#202a3c] bg-[#0d121c]">
         <summary className="cursor-pointer px-4 py-3 text-slate-300">
-          {label} · {entries.length}
+          {label} · {total}
         </summary>
-        <div className="divide-y divide-slate-800 border-t border-slate-800">{entries.map(listRow)}</div>
+        <div className="divide-y divide-slate-800 border-t border-slate-800">
+          {extraNode}
+          {entries.map(listRow)}
+        </div>
       </details>
     );
   }
@@ -199,7 +287,8 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
                 <span key={p}>
                   {t(`home.${p}`)}{' '}
                   <b className="ml-1 text-slate-100 tabular-nums">
-                    {current.filter(({ item }) => item.priority === p).length}
+                    {current.filter(({ item }) => item.priority === p).length +
+                      (p === 'unknown' && reviewUnverified ? 1 : 0)}
                   </b>
                 </span>
               ))}
@@ -299,12 +388,60 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
                 )}
               </section>
             )}
-            {!first && !error && !doctor_error && (
+            {!first && !reviewUnverified && !error && !doctor_error && (
               <div className="rounded-xl border border-slate-800 p-6 space-y-2">
                 {paused.length ? <Clock3 /> : <CheckCircle2 className="text-teal-400" />}
                 <h2 className="text-lg">{t(paused.length ? 'home.pending' : 'home.clear')}</h2>
                 {resolved > 0 && <p>{t('home.resolved', { count: resolved })}</p>}
               </div>
+            )}
+            {reviewInProgress && (
+              <section className="rounded-xl border border-indigo-400/25 bg-[#101726] px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-32 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-indigo-500/15 px-2 py-0.5 font-semibold text-indigo-200">
+                      <ClipboardCheck size={13} />
+                      {t('home.review.badge')}
+                    </span>
+                    <span className="text-slate-300 font-medium break-words">
+                      {reviewInProgress.title || t('nav.review.label')}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+                    <span>
+                      {reviewInProgress.actionKind === 'missing_field' && reviewInProgress.nextMissing
+                        ? t('home.review.missingHint', {
+                            count: reviewInProgress.evaluation.missing.length,
+                            label: reviewInProgress.nextMissing.label,
+                          })
+                        : reviewInProgress.evaluation.statusLabel}
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {t('home.review.prSummary', {
+                        total: reviewInProgress.prCount,
+                        manual: reviewInProgress.manualCheckedCount,
+                      })}
+                    </span>
+                    <span>·</span>
+                    <span>{t('home.review.memoryNotice')}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenReview(reviewInProgress.targetFieldId)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-medium text-indigo-100 hover:bg-indigo-600/30 transition"
+                >
+                  <span>
+                    {t(
+                      reviewInProgress.actionKind === 'missing_field'
+                        ? 'home.review.nextMissing'
+                        : 'home.review.continue',
+                    )}
+                  </span>
+                  <ChevronRight size={14} className="shrink-0" />
+                </button>
+              </section>
             )}
             {(expanded || canExpand) && (
               <section>
@@ -355,6 +492,7 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
                       <option value="">{t('home.source')}</option>
                       <option value="core">{t('home.core')}</option>
                       <option value="doctor">Doctor</option>
+                      {reviewUnverified && <option value="review">{t('home.review.badge')}</option>}
                     </select>
                     <select
                       aria-label={t('home.why')}
@@ -381,9 +519,10 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
                     </select>
                   </div>
                 )}
-                {visible.length > 0 ? (
+                {visible.length > 0 || (expanded && reviewMatchesFilter) ? (
                   <div className="rounded-xl border border-[#202a3c] bg-[#0f1521] divide-y divide-[#202a3c]">
                     {visible.map(listRow)}
+                    {expanded && reviewMatchesFilter && reviewUnverified && reviewUnverifiedRow(reviewUnverified)}
                   </div>
                 ) : (
                   expanded && <p className="py-5 text-slate-400">{t('home.empty')}</p>
@@ -393,7 +532,10 @@ export function ConsoleView({ overview, loading, error, onRefresh, onNavigate, o
             {!expanded &&
               section(
                 t('home.unknown'),
-                unknown.filter((r) => r !== first),
+                unknownEntries,
+                reviewUnverified ? 1 : 0,
+                reviewUnverified ? reviewUnverifiedRow(reviewUnverified) : null,
+                !!reviewUnverified,
               )}
             {section(t('home.deferred'), paused)}
             {section(t('home.sample'), samples)}

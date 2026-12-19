@@ -1,4 +1,4 @@
-export type StudioView = 'console' | 'topology' | 'doctor' | 'loops' | 'context' | 'guardrails' | 'lab' | 'spec' | 'prose' | 'mcp';
+export type StudioView = 'console' | 'topology' | 'doctor' | 'review' | 'loops' | 'context' | 'guardrails' | 'lab' | 'spec' | 'prose' | 'mcp';
 
 export type DiagnosticSeverity = 'blocker' | 'warning' | 'optimization';
 

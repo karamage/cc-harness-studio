@@ -119,7 +119,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-start justify-center pt-20 px-4"
+      className="no-print fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-start justify-center pt-20 px-4"
       onClick={onClose}
     >
       <div

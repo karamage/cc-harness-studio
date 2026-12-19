@@ -1,5 +1,6 @@
 import {
   Activity,
+  ClipboardCheck,
   FileCheck2,
   Layers,
   LayoutDashboard,
@@ -41,6 +42,13 @@ export const NAV_ITEMS: {
     icon: Stethoscope,
     labelKey: 'nav.doctor.label',
     shortKey: 'nav.doctor.short',
+  },
+  {
+    id: 'review',
+    group: 'nav.inspect',
+    icon: ClipboardCheck,
+    labelKey: 'nav.review.label',
+    shortKey: 'nav.review.short',
   },
   {
     id: 'context',

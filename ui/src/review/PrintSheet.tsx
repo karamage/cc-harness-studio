@@ -24,11 +24,12 @@ import {
 const A4_PRINTABLE_HEIGHT_PX = Math.round((273 / 25.4) * 96);
 
 interface PrintSheetProps {
+  mode?: 'standalone' | 'studio';
   draft: ReviewDiagnosisDraft;
   onBack: () => void;
 }
 
-export function PrintSheet({ draft, onBack }: PrintSheetProps) {
+export function PrintSheet({ mode = 'standalone', draft, onBack }: PrintSheetProps) {
   const evaluation = useMemo(() => evaluateDiagnosis(draft), [draft]);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentHeight, setContentHeight] = useState<number>(0);
@@ -129,8 +130,14 @@ export function PrintSheet({ draft, onBack }: PrintSheetProps) {
   const buggyStatusText = verificationStatusLabel('buggy', draft.buggyCheck.status);
   const fixedStatusText = verificationStatusLabel('fixed', draft.fixedCheck.status);
 
+  const isStudio = mode === 'studio';
+
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
+    <div
+      className={`review-surface bg-slate-100 text-slate-900 ${
+        isStudio ? 'h-full overflow-y-auto' : 'min-h-screen'
+      }`}
+    >
       {/* 印刷時非表示の操作バー */}
       <header className="no-print sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -146,7 +153,9 @@ export function PrintSheet({ draft, onBack }: PrintSheetProps) {
             <div>
               <div className="text-sm font-semibold text-slate-900">印刷前に確認（A4縦レイアウト・引き渡し）</div>
               <div className="text-[11.5px] text-slate-500">
-                手入力・自動保存なし。印刷または必要な項目だけのMarkdownコピーで顧客側の文書へ残せます。
+                {isStudio
+                  ? 'PR入力は送信・自動保存しません（再読込・リポジトリ切替で消去）。印刷または必要な項目だけのMarkdownコピーで顧客側の文書へ残せます。'
+                  : '手入力・自動保存なし。印刷または必要な項目だけのMarkdownコピーで顧客側の文書へ残せます。'}
               </div>
             </div>
           </div>
@@ -177,9 +186,9 @@ export function PrintSheet({ draft, onBack }: PrintSheetProps) {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="print-sheet-layout mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         {/* 左：A4 縦プレビュー＆印刷対象本体 */}
-        <div className="flex justify-center">
+        <div className="print-sheet-stage flex justify-center">
           <article className="print-only-sheet-frame relative w-full max-w-[210mm] min-h-[297mm] rounded-sm border border-slate-300 bg-white p-6 shadow-md sm:p-[12mm]">
             {/* 画面上だけの改ページ目安線（印刷時は非表示） */}
             {pageBreakLines.map((topPx, idx) => (
@@ -599,7 +608,11 @@ export function PrintSheet({ draft, onBack }: PrintSheetProps) {
             <ul className="list-disc space-y-1 pl-4">
               <li>原文ログ・実コード・機密データが含まれていないか</li>
               <li>未実行の検査を「確認済み」と誤解させる記述がないか</li>
-              <li>ページを再読込・消去すると入力内容はすべて破棄されます</li>
+              <li>
+                {isStudio
+                  ? 'ページの再読込・消去・リポジトリ切替で入力内容はすべて破棄されます'
+                  : 'ページを再読込・消去すると入力内容はすべて破棄されます'}
+              </li>
             </ul>
           </div>
         </aside>

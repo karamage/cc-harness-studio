@@ -1,0 +1,79 @@
+/* PRレビュー診断 共通ライト面・A4印刷レイアウト */
+
+.review-surface {
+  color-scheme: light;
+}
+
+/* 印刷用 A4 縦レイアウト: 長文は切り捨てず自然に改ページする */
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+.review-sheet-section-heading {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.review-sheet-row {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    color-scheme: light !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    width: auto !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* Studio 統合時の外側シェル・スクロール領域の影響を印刷時に閉じ込める */
+  .studio-print-reset,
+  .review-surface,
+  .print-sheet-layout,
+  .print-sheet-stage {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    width: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .print-only-sheet-frame {
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .print-sheet-content {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+}

@@ -14,6 +14,7 @@ import {
   formatPrManualWork,
   hasAnyInput,
   removePrCase,
+  summarizeReviewForConsole,
   textOrUnverified,
 } from '../ui/src/review/model.ts';
 
@@ -124,18 +125,100 @@ test('A3: 案件切替・消去で前の状態が残らず、必要なセクシ�
   assert.doesNotMatch(partialMd, /## 次のPRで試す検査/);
 });
 
+test('Phase2: コンソール連携は空欄と架空例から候補を作らず、入力状態と未実行検査を正確に分類する', () => {
+  // 空欄からは候補を作らない
+  const blank = createBlankDiagnosis();
+  assert.equal(summarizeReviewForConsole(blank), null);
+
+  // 架空例からは未合意でも合意済みでも候補を作らない
+  const sample = createInvoiceCsvSample();
+  assert.equal(summarizeReviewForConsole(sample), null);
+  assert.equal(summarizeReviewForConsole({ ...sample, agreed: true }), null);
+
+  // 実案件で途中まで記入した状態 → 「次に未記入の項目を開く」
+  const partial = {
+    ...blank,
+    stopManualAction: '取消済み請求を除いた合計を電卓で確認する',
+  };
+  const partialSummary = summarizeReviewForConsole(partial);
+  assert.ok(partialSummary);
+  assert.equal(partialSummary.actionKind, 'missing_field');
+  assert.equal(partialSummary.isUnverifiedCheck, false);
+  assert.equal(partialSummary.targetFieldId, 'field-pr-0-title');
+
+  // 実案件で3件中2件が手確認あり・必須項目は揃っているが未合意 → 「PR診断を続ける」
+  const realUnagreed = {
+    ...sample,
+    isSample: false,
+    agreed: false,
+  };
+  const unagreedSummary = summarizeReviewForConsole(realUnagreed);
+  assert.ok(unagreedSummary);
+  assert.equal(unagreedSummary.actionKind, 'continue');
+  assert.equal(unagreedSummary.isUnverifiedCheck, false);
+  assert.equal(unagreedSummary.targetFieldId, 'section-review-agreement');
+  assert.equal(unagreedSummary.prCount, 3);
+  assert.equal(unagreedSummary.manualCheckedCount, 2);
+
+  // 合意後も未実行の検査があれば要確認に載せ、「合意した検査の実行記録を確認する」を返す
+  const realAgreedNotRun = {
+    ...realUnagreed,
+    agreed: true,
+  };
+  const notRunSummary = summarizeReviewForConsole(realAgreedNotRun);
+  assert.ok(notRunSummary);
+  assert.equal(notRunSummary.actionKind, 'verify_execution');
+  assert.equal(notRunSummary.isUnverifiedCheck, true);
+  assert.equal(notRunSummary.targetFieldId, 'section-review-verification');
+  assert.equal(notRunSummary.prCount, 3);
+  assert.equal(notRunSummary.manualCheckedCount, 2);
+
+  // 片方が確認済みでも、もう片方が未確認（記録なし・0件・起動失敗）なら要確認のまま
+  const realPartiallyUnverified = {
+    ...realAgreedNotRun,
+    buggyCheck: { ...realAgreedNotRun.buggyCheck, status: 'observed_expected' },
+    fixedCheck: { ...realAgreedNotRun.fixedCheck, status: 'unverified' },
+  };
+  const partialUnverifiedSummary = summarizeReviewForConsole(realPartiallyUnverified);
+  assert.ok(partialUnverifiedSummary);
+  assert.equal(partialUnverifiedSummary.actionKind, 'verify_execution');
+  assert.equal(partialUnverifiedSummary.isUnverifiedCheck, true);
+
+  // 不具合版・修正版の両方で期待どおりの確認が記録されたら要確認から外れる
+  const realBothVerified = {
+    ...realAgreedNotRun,
+    buggyCheck: { ...realAgreedNotRun.buggyCheck, status: 'observed_expected' },
+    fixedCheck: { ...realAgreedNotRun.fixedCheck, status: 'observed_expected' },
+  };
+  const verifiedSummary = summarizeReviewForConsole(realBothVerified);
+  assert.ok(verifiedSummary);
+  assert.equal(verifiedSummary.actionKind, 'continue');
+  assert.equal(verifiedSummary.isUnverifiedCheck, false);
+});
+
 test('A3: ビルド済み review.html バンドルに外部通信・API・WS・ブラウザ保存が含まれない', () => {
   const distDir = path.resolve(import.meta.dirname, '../ui/dist');
   const reviewHtmlPath = path.join(distDir, 'review.html');
   assert.ok(fs.existsSync(reviewHtmlPath), 'ui/dist/review.html must exist after UI build');
 
   const html = fs.readFileSync(reviewHtmlPath, 'utf8');
-  const assetRefs = [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]);
-  assert.ok(assetRefs.length >= 2, 'review.html should reference built JS and CSS assets');
+  const directRefs = [...html.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(directRefs.length >= 2, 'review.html should reference built JS and CSS assets');
 
-  for (const rel of assetRefs) {
-    if (!rel.endsWith('.js')) continue;
+  // 共有チャンクも含めて review.html から辿れるすべての JS を検査する
+  const visited = new Set(directRefs);
+  const queue = [...directRefs];
+  while (queue.length > 0) {
+    const rel = queue.pop();
+    if (!rel || !rel.endsWith('.js')) continue;
     const code = fs.readFileSync(path.join(distDir, rel), 'utf8');
+    for (const match of code.matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)) {
+      const next = `assets/${match[1]}`;
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
+      }
+    }
     assert.doesNotMatch(code, /\bfetch\s*\(/, `${rel} must not call fetch()`);
     assert.doesNotMatch(code, /new\s+WebSocket\s*\(/, `${rel} must not open WebSocket`);
     assert.doesNotMatch(code, /\blocalStorage\b/, `${rel} must not access localStorage`);
