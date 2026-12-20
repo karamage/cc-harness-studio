@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
+import { copyText } from '../clipboard';
 import type { HarnessGraph, Improvement, StudioView, TransactionPlan } from '../types';
 import { doctorApi } from '../doctor/api';
 import { DoctorCodeEditor, type DoctorLineMarker } from '../doctor/DoctorCodeEditor';
@@ -424,8 +425,8 @@ export function DoctorView({
 
   const handleCopyFullPrompt = async () => {
     try {
-      const out = await doctorApi.exportReport('prompt', diagnoseReq);
-      await navigator.clipboard.writeText(out.content);
+      // クリック直後に書き込みを始めないと WebKit が NotAllowedError を返す
+      await copyText(doctorApi.exportReport('prompt', diagnoseReq).then((out) => out.content));
       setCopiedPrompt(true);
       notify(
         'ok',
@@ -442,8 +443,8 @@ export function DoctorView({
 
   const handleCopyRulePrompt = async (ruleId: string) => {
     try {
-      const res = await doctorApi.rulePrompt(ruleId);
-      await navigator.clipboard.writeText(res.prompt);
+      // クリック直後に書き込みを始めないと WebKit が NotAllowedError を返す
+      await copyText(doctorApi.rulePrompt(ruleId).then((res) => res.prompt));
       setCopiedRulePrompt(true);
       notify(
         'ok',
