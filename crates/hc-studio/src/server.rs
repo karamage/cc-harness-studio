@@ -160,8 +160,18 @@ async fn api_overview(
     let repo = st.repo_root.read().await.clone();
     let repo_gen = st.repo_generation();
     let scan_gen = st.next_scan_generation();
-    let runs = st.runs_for_repo(&repo).await;
     let base_only = query.stage.as_deref() == Some("base");
+
+    // 連続したファイル変更やリロードで複数スキャンが同時に走るのを防ぎ、
+    // 待機中に新しい世代が来ていたらスキャンを実行せず 409 で即座に間引く。
+    let _scan_guard = st.overview_scan_lock.lock().await;
+    if st.repo_generation() != repo_gen || st.latest_scan_generation() != scan_gen {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            "superseded by a newer scan or repository switch",
+        ));
+    }
+    let runs = st.runs_for_repo(&repo).await;
 
     if base_only {
         let (overview, cache) = tokio::task::spawn_blocking(move || {
@@ -179,8 +189,11 @@ async fn api_overview(
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
-        if st.repo_generation() != repo_gen {
-            return Err(err_resp(StatusCode::CONFLICT, "superseded by repository switch"));
+        if st.repo_generation() != repo_gen || st.latest_scan_generation() != scan_gen {
+            return Err(err_resp(
+                StatusCode::CONFLICT,
+                "superseded by a newer scan or repository switch",
+            ));
         }
         st.store_base_scan(cache).await;
         return Ok(Json(overview));
@@ -201,8 +214,11 @@ async fn api_overview(
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
-    if st.repo_generation() != repo_gen {
-        return Err(err_resp(StatusCode::CONFLICT, "superseded by repository switch"));
+    if st.repo_generation() != repo_gen || st.latest_scan_generation() != scan_gen {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            "superseded by a newer scan or repository switch",
+        ));
     }
     Ok(Json(overview))
 }
@@ -325,6 +341,17 @@ async fn api_open_project(
             tr_loc(locale, "path を指定してください", "Please specify a path"),
         ));
     };
+
+    if crate::state::is_unsafe_repo_root(&target) {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            tr_loc(
+                locale,
+                "ルートディレクトリやシステムディレクトリ、ホームディレクトリ直下はスキャン対象が広すぎるため開けません。個別のリポジトリフォルダを選択してください。",
+                "Cannot open the filesystem root, a system directory, or your home directory directly. Please select a project repository folder.",
+            ),
+        ));
+    }
 
     let canonical = st
         .set_repo(target)
@@ -891,7 +918,76 @@ pub fn find_sample_repo() -> Option<PathBuf> {
             }
         }
     }
+    // 配布用 `.app` バンドル内の同梱サンプルを書き込み可能なデータ領域へ展開して返す
+    if let Some(bundled) = bundled_sample_source() {
+        return materialize_sample_repo(&bundled);
+    }
     None
+}
+
+fn bundled_sample_source() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let resources = exe.parent()?.join("../Resources/examples/pocket-ledger");
+    resources.is_dir().then_some(resources)
+}
+
+/// `.app/Contents/Resources` 配下の同梱サンプルを、署名済みバンドル外（書き込み可能領域）へ一度だけ複製する。
+fn materialize_sample_repo(source: &std::path::Path) -> Option<PathBuf> {
+    let target = crate::state::studio_data_dir()?
+        .join("samples")
+        .join("pocket-ledger");
+    materialize_sample_repo_into(source, &target)
+}
+
+fn materialize_sample_repo_into(source: &std::path::Path, target: &std::path::Path) -> Option<PathBuf> {
+    static COPY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = COPY_LOCK.lock().ok()?;
+    if target.join("AGENTS.md").is_file() {
+        return Some(target.canonicalize().unwrap_or_else(|_| target.to_path_buf()));
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).ok()?;
+    }
+    let staging = target.with_extension(format!("staging-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    if copy_dir_recursive(source, &staging).is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return None;
+    }
+    if target.exists() {
+        let _ = std::fs::remove_dir_all(target);
+    }
+    if std::fs::rename(&staging, target).is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return None;
+    }
+    Some(target.canonicalize().unwrap_or_else(|_| target.to_path_buf()))
+}
+
+fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name == ".DS_Store" {
+            continue;
+        }
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(name);
+        if file_type.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if file_type.is_file() {
+            std::fs::copy(&from, &to)?;
+            if let Ok(meta) = std::fs::metadata(&from) {
+                let _ = std::fs::set_permissions(&to, meta.permissions());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1021,5 +1117,28 @@ mod tests {
             std::fs::read_to_string(repo.join("AGENTS.md")).unwrap(),
             "# After\n# External\n"
         );
+    }
+
+    #[test]
+    fn materialize_sample_repo_copies_once_to_writable_target() {
+        let src = tempdir().unwrap();
+        std::fs::create_dir_all(src.path().join(".claude")).unwrap();
+        std::fs::write(src.path().join("AGENTS.md"), "# Sample\n").unwrap();
+        std::fs::write(src.path().join(".claude/settings.json"), "{}\n").unwrap();
+        std::fs::write(src.path().join(".DS_Store"), "ignore").unwrap();
+
+        let dst_parent = tempdir().unwrap();
+        let target = dst_parent.path().join("samples/pocket-ledger");
+
+        let first = materialize_sample_repo_into(src.path(), &target).unwrap();
+        assert_eq!(std::fs::read_to_string(first.join("AGENTS.md")).unwrap(), "# Sample\n");
+        assert!(first.join(".claude/settings.json").is_file());
+        assert!(!first.join(".DS_Store").exists());
+
+        // 2 回目は既存コピーを上書きせずそのまま返す
+        std::fs::write(first.join("AGENTS.md"), "# Edited\n").unwrap();
+        let second = materialize_sample_repo_into(src.path(), &target).unwrap();
+        assert_eq!(second, first);
+        assert_eq!(std::fs::read_to_string(second.join("AGENTS.md")).unwrap(), "# Edited\n");
     }
 }

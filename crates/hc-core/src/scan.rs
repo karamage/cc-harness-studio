@@ -22,6 +22,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 const DEFAULT_TOKEN_BUDGET: usize = 12_000;
+/// 意図せず巨大なディレクトリを開いた場合でもメモリ・CPU 枯渇を防ぐための走査上限。
+const MAX_WALK_DEPTH: usize = 24;
+const MAX_DISCOVERED_FILES: usize = 100_000;
 
 fn at_import_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -72,6 +75,7 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
     // `.gitignore` を尊重しつつ `.claude`, `.harness`, `.mcp.json`, `.github`, `.cursor` の隠しディレクトリは必ず辿る
     let walker = WalkBuilder::new(&canonical)
         .hidden(false)
+        .max_depth(Some(MAX_WALK_DEPTH))
         .git_ignore(true)
         .git_global(false)
         .git_exclude(true)
@@ -79,13 +83,32 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
             let name = entry.file_name().to_string_lossy();
             !matches!(
                 name.as_ref(),
-                ".git" | "node_modules" | "target" | "dist" | ".next" | ".turbo" | ".venv" | "__pycache__"
+                ".git"
+                    | "node_modules"
+                    | "target"
+                    | "dist"
+                    | ".next"
+                    | ".turbo"
+                    | ".venv"
+                    | "__pycache__"
+                    | ".cache"
+                    | "build"
+                    | "out"
+                    | "coverage"
+                    | ".nuxt"
+                    | ".svelte-kit"
+                    | "Pods"
+                    | "DerivedData"
+                    | ".gradle"
             )
         })
         .build();
 
     let mut discovered_files: Vec<String> = Vec::new();
     for entry in walker.flatten() {
+        if discovered_files.len() >= MAX_DISCOVERED_FILES {
+            break;
+        }
         let is_file = match entry.file_type() {
             Some(ft) if ft.is_file() => true,
             Some(ft) if ft.is_symlink() => entry

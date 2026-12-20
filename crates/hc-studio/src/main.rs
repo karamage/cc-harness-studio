@@ -142,24 +142,69 @@ fn main() -> Result<()> {
 }
 
 /// 初期リポジトリを決定する。
-/// 優先順位: 明示パス → カレントディレクトリ（ハーネス資産あり）→ 前回開いていたフォルダ（GUI のみ）→ サンプル → カレントディレクトリ。
+/// 優先順位: 明示パス → カレントディレクトリ（安全かつハーネス資産あり）→ 前回開いていたフォルダ（GUI のみ）→ サンプル → 安全なカレントディレクトリ → 空ワークスペース。
+/// Finder から起動した `.app` ではカレントディレクトリが `/` になるため、`/` やホーム直下を誤って開かないよう遮断する。
 fn resolve_initial_repo(explicit: Option<PathBuf>, restore_last: bool) -> PathBuf {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    resolve_initial_repo_with(
+        explicit,
+        restore_last,
+        &cwd,
+        || state::last_opened_repo(),
+        || server::find_sample_repo(),
+        || state::fallback_workspace_dir(),
+    )
+}
+
+fn resolve_initial_repo_with<FLast, FSample, FFallback>(
+    explicit: Option<PathBuf>,
+    restore_last: bool,
+    cwd: &std::path::Path,
+    last_opened: FLast,
+    sample_repo: FSample,
+    fallback_workspace: FFallback,
+) -> PathBuf
+where
+    FLast: FnOnce() -> Option<PathBuf>,
+    FSample: FnOnce() -> Option<PathBuf>,
+    FFallback: FnOnce() -> PathBuf,
+{
     if let Some(p) = explicit {
         if p.is_dir() {
-            return p.canonicalize().unwrap_or(p);
+            let canon = p.canonicalize().unwrap_or(p);
+            if !state::is_unsafe_repo_root(&canon) {
+                return canon;
+            }
+            tracing::warn!(
+                "指定されたパス ({}) は広範囲すぎるため初期リポジトリとして使用しません",
+                canon.display()
+            );
         }
     }
-    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    if hc_core::mcp::Client::ALL.iter().any(|c| cwd.join(c.path()).is_file())
-        || cwd.join("AGENTS.md").exists() || cwd.join(".claude").exists() || cwd.join(".harness").exists() {
-        return cwd;
+    let cwd_safe = !state::is_unsafe_repo_root(cwd);
+    if cwd_safe
+        && (hc_core::mcp::Client::ALL.iter().any(|c| cwd.join(c.path()).is_file())
+            || cwd.join("AGENTS.md").exists()
+            || cwd.join(".claude").exists()
+            || cwd.join(".harness").exists())
+    {
+        return cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     }
     if restore_last {
-        if let Some(last) = state::last_opened_repo() {
-            return last;
+        if let Some(last) = last_opened() {
+            if !state::is_unsafe_repo_root(&last) {
+                return last;
+            }
         }
     }
-    server::find_sample_repo().unwrap_or(cwd)
+    if let Some(sample) = sample_repo() {
+        return sample;
+    }
+    if cwd_safe {
+        cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf())
+    } else {
+        fallback_workspace()
+    }
 }
 
 fn run_desktop(repo: PathBuf) -> Result<()> {
@@ -276,4 +321,63 @@ async fn run_cli_workflow(repo: PathBuf, workflow_name: String, execute_gates: b
         println!("  [{}] {}: {}", evt.phase, evt.title, evt.detail);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_initial_repo_never_opens_root_or_home() {
+        let fallback = tempfile::tempdir().unwrap();
+        let sample = tempfile::tempdir().unwrap();
+
+        // Finder 起動時は cwd = "/"。履歴もサンプルも無い場合、"/" ではなく安全なワークスペースへフォールバックする
+        let resolved = resolve_initial_repo_with(
+            None,
+            true,
+            std::path::Path::new("/"),
+            || None,
+            || None,
+            || fallback.path().to_path_buf(),
+        );
+        assert_eq!(resolved, fallback.path());
+
+        // サンプルが同梱されていれば "/" ではなくサンプルを開く
+        let with_sample = resolve_initial_repo_with(
+            None,
+            true,
+            std::path::Path::new("/"),
+            || None,
+            || Some(sample.path().to_path_buf()),
+            || fallback.path().to_path_buf(),
+        );
+        assert_eq!(with_sample, sample.path());
+
+        // ホームディレクトリ直下（~/.claude が存在しても）は自動で開かない
+        if let Some(home) = dirs::home_dir() {
+            let from_home = resolve_initial_repo_with(
+                None,
+                true,
+                &home,
+                || None,
+                || Some(sample.path().to_path_buf()),
+                || fallback.path().to_path_buf(),
+            );
+            assert_eq!(from_home, sample.path());
+        }
+
+        // ハーネス資産がある通常のプロジェクトディレクトリならそのまま開く
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("AGENTS.md"), "# Demo\n").unwrap();
+        let from_project = resolve_initial_repo_with(
+            None,
+            true,
+            project.path(),
+            || None,
+            || Some(sample.path().to_path_buf()),
+            || fallback.path().to_path_buf(),
+        );
+        assert_eq!(from_project, project.path().canonicalize().unwrap());
+    }
 }

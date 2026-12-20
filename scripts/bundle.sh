@@ -25,10 +25,14 @@ cargo build --release -p cc-harness-studio --offline --target "$RUST_TARGET"
 echo "[3/3] Packaging target/CC Harness Studio.app..."
 APP="target/CC Harness Studio.app"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/examples"
 cp "$BIN" "$APP/Contents/MacOS/"
 cp crates/hc-studio/assets/Info.plist "$APP/Contents/Info.plist"
 cp crates/hc-studio/assets/AppIcon.icns "$APP/Contents/Resources/"
+# 配布先 Mac でも初回起動時に安全なサンプルを開けるよう同梱する
+cp -R examples/pocket-ledger "$APP/Contents/Resources/examples/pocket-ledger"
+find "$APP/Contents/Resources/examples/pocket-ledger" -name ".DS_Store" -delete
+rm -rf "$APP/Contents/Resources/examples/pocket-ledger/.harness/.snapshots"
 
 if [ "$SIGN_IDENTITY" = "-" ]; then
   codesign --force --sign - "$APP" 2>/dev/null || true
