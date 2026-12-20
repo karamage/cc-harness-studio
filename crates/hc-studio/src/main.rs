@@ -15,6 +15,8 @@ mod pr_create;
 mod pr_review;
 mod prose_api;
 mod server;
+mod settings;
+mod settings_api;
 mod shell_env;
 mod spec_api;
 mod state;

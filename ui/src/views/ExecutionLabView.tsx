@@ -22,6 +22,8 @@ import type {
   TransactionPlan,
 } from '../types';
 import { useI18n } from '../i18n';
+import { useSettings } from '../settings/SettingsContext';
+import { ModelPicker } from '../settings/ModelPicker';
 
 interface ExecutionLabViewProps {
   graph: HarnessGraph;
@@ -42,10 +44,13 @@ export function ExecutionLabView({
   onRunAiTask,
   onOpenPlanInDiff,
 }: ExecutionLabViewProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { settings } = useSettings();
   const [filterSev, setFilterSev] = useState<'all' | DiagnosticSeverity>('all');
   const [aiMode, setAiMode] = useState<'audit' | 'improve' | 'design_workflow'>('audit');
-  const [aiModel, setAiModel] = useState<string>('default');
+  // null の間は設定画面の既定値を使う（その回だけ変えても設定は書き換えない）
+  const [aiModelOverride, setAiModel] = useState<string | null>(null);
+  const aiModel = aiModelOverride ?? settings?.models.exec_lab ?? 'default';
   const [aiGoal, setAiGoal] = useState<string>('');
   const [aiBusy, setAiBusy] = useState(false);
 
@@ -251,16 +256,13 @@ export function ExecutionLabView({
               className="w-full px-3 py-2 rounded-lg bg-[#090d15] border border-[#242f47] text-xs text-slate-100 resize-none"
             />
             <div className="flex items-center gap-2">
-              <select
+              <ModelPicker
                 value={aiModel}
-                onChange={(e) => setAiModel(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg bg-[#090d15] border border-[#242f47] text-xs text-slate-200"
-              >
-                <option value="default">Model: Default</option>
-                <option value="sonnet">Model: Sonnet</option>
-                <option value="opus">Model: Opus</option>
-                <option value="haiku">Model: Haiku</option>
-              </select>
+                onChange={setAiModel}
+                en={locale === 'en'}
+                optionPrefix="Model: "
+                className="min-w-0"
+              />
               <button
                 disabled={aiBusy || !aiPreflight?.available}
                 onClick={launchAi}

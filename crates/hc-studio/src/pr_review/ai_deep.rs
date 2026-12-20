@@ -77,7 +77,7 @@ struct RawAiFinding {
 pub async fn run_ai_deep_analysis(
     repo_root: &Path,
     state: &PrReviewWorkspaceState,
-    model: ModelChoice,
+    model: &ModelChoice,
 ) -> Result<AiDeepAnalysis> {
     if state.prs.is_empty() {
         bail!("先に PR 調査を実行してから AI 深掘り分析を行ってください。");
@@ -98,7 +98,7 @@ pub async fn run_ai_deep_analysis(
 
     Ok(AiDeepAnalysis {
         generated_at: Utc::now().to_rfc3339(),
-        model: format!("{model:?}"),
+        model: model.as_str().to_string(),
         executive_summary: parsed.executive_summary,
         findings: parsed
             .findings
@@ -124,7 +124,7 @@ pub(super) async fn run_readonly_claude_json(
     repo_root: &Path,
     prompt: &str,
     schema: &str,
-    model: ModelChoice,
+    model: &ModelChoice,
     timeout: Duration,
     label: &str,
 ) -> Result<String> {

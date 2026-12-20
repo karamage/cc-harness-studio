@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::{Mutex, RwLock, broadcast};
 
+use crate::settings::{self, StudioSettings};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum WsEvent {
@@ -24,6 +26,8 @@ pub enum WsEvent {
     SpecChanged { paths: Vec<String> },
     /// Markdown 仕様書がディスク上で変更された（Prose Studio の外部変更検知用）
     ProseChanged { paths: Vec<String> },
+    /// ユーザー設定が保存された（UI の追従・ネイティブメニューの言語切替用）
+    SettingsChanged { settings: StudioSettings },
 }
 
 const MAX_RECENT: usize = 8;
@@ -98,6 +102,10 @@ pub struct StudioState {
     pub write_lock: Mutex<()>,
     pub ws_tx: broadcast::Sender<WsEvent>,
     pub trace_tx: broadcast::Sender<TraceEvent>,
+    /// ユーザー設定の現在値
+    pub settings: RwLock<StudioSettings>,
+    /// 設定の保存先（`None` なら保存しない。テスト用）
+    settings_path: Option<PathBuf>,
     persist_recent: bool,
     repo_generation: AtomicU64,
     scan_generation: AtomicU64,
@@ -152,6 +160,16 @@ impl StudioState {
         if persist_recent {
             save_recent_repos(&recent);
         }
+        // テストではユーザーの実設定を読み書きしない
+        let settings_path = if persist_recent {
+            settings::store_path()
+        } else {
+            None
+        };
+        let initial_settings = settings_path
+            .as_deref()
+            .map(settings::load_from)
+            .unwrap_or_default();
         let state = Arc::new(Self {
             repo_root: RwLock::new(initial_repo.clone()),
             recent_repos: RwLock::new(recent),
@@ -161,6 +179,8 @@ impl StudioState {
             write_lock: Mutex::new(()),
             ws_tx,
             trace_tx,
+            settings: RwLock::new(initial_settings),
+            settings_path,
             persist_recent,
             repo_generation: AtomicU64::new(1),
             scan_generation: AtomicU64::new(0),
@@ -264,6 +284,23 @@ impl StudioState {
         if self.persist_recent {
             save_recent_repos(&rec);
         }
+    }
+
+    /// 設定を保存し、WebSocket へ変更を配信する。保存に失敗した場合はメモリ上の値も変えない。
+    pub async fn update_settings(&self, mut next: StudioSettings) -> Result<StudioSettings> {
+        next.version = settings::SETTINGS_VERSION;
+        {
+            let mut cur = self.settings.write().await;
+            if let Some(path) = self.settings_path.clone() {
+                let to_save = next.clone();
+                tokio::task::spawn_blocking(move || settings::save_to(&path, &to_save)).await??;
+            }
+            *cur = next.clone();
+        }
+        let _ = self.ws_tx.send(WsEvent::SettingsChanged {
+            settings: next.clone(),
+        });
+        Ok(next)
     }
 
     pub async fn record_run(

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { en } from './locales/en';
 import { ja, type MessageKey, type Messages } from './locales/ja';
 import { SUPPORTED_LOCALES, type Locale, type MessageParams } from './types';
@@ -21,9 +21,14 @@ function parseLocale(raw: string | null | undefined): Locale | null {
   return null;
 }
 
+function queryLocale(): Locale | null {
+  if (typeof window === 'undefined') return null;
+  return parseLocale(new URLSearchParams(window.location.search).get('lang'));
+}
+
 export function detectInitialLocale(): Locale {
   if (typeof window !== 'undefined') {
-    const queryLang = parseLocale(new URLSearchParams(window.location.search).get('lang'));
+    const queryLang = queryLocale();
     if (queryLang) return queryLang;
 
     try {
@@ -64,18 +69,45 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
+interface I18nProviderProps {
+  children: React.ReactNode;
+  /** サーバー側に保存された言語（未保存・未読み込みは null）。localStorage より優先する。 */
+  persistedLocale?: Locale | null;
+  /** ユーザーが言語を切り替えたときに呼ばれる（設定への保存用） */
+  onLocaleChange?: (next: Locale) => void;
+}
+
+export function I18nProvider({ children, persistedLocale = null, onLocaleChange }: I18nProviderProps) {
   const [locale, setLocaleState] = useState<Locale>(() => detectInitialLocale());
 
-  const setLocale = useCallback((next: Locale) => {
+  const applyLocale = useCallback((next: Locale) => {
     activeLocale = next;
     setLocaleState(next);
+    // デスクトップ版はポートが毎回変わり localStorage が引き継がれないが、初回描画のちらつき防止に書いておく
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // ignore
     }
   }, []);
+
+  // 保存済みの言語を反映する。`?lang=` 指定で開いた直後だけはクエリを優先する。
+  const lastPersisted = useRef<Locale | null>(null);
+  useEffect(() => {
+    if (!persistedLocale || persistedLocale === lastPersisted.current) return;
+    const isFirst = lastPersisted.current === null;
+    lastPersisted.current = persistedLocale;
+    if (isFirst && queryLocale()) return;
+    applyLocale(persistedLocale);
+  }, [persistedLocale, applyLocale]);
+
+  const setLocale = useCallback(
+    (next: Locale) => {
+      applyLocale(next);
+      onLocaleChange?.(next);
+    },
+    [applyLocale, onLocaleChange],
+  );
 
   useEffect(() => {
     activeLocale = locale;

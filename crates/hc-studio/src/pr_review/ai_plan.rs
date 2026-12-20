@@ -121,7 +121,7 @@ pub async fn run_ai_plan(
     repo_root: &Path,
     state: &PrReviewWorkspaceState,
     improvement_id: &str,
-    model: ModelChoice,
+    model: &ModelChoice,
 ) -> Result<AiPlanResult> {
     let item = state
         .improvements
@@ -145,7 +145,7 @@ pub async fn run_ai_plan(
 
     let repo_root = repo_root.to_path_buf();
     let item = item.clone();
-    let model_label = format!("{model:?}");
+    let model_label = model.as_str().to_string();
     tokio::task::spawn_blocking(move || assemble_plan(&repo_root, &item, raw, model_label))
         .await
         .map_err(|e| anyhow!("修正案の組み立てに失敗しました: {e}"))?
