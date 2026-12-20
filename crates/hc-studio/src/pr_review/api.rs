@@ -6,7 +6,7 @@ use super::model::{
 };
 use super::plan_gen::ApplyTargetKind;
 use super::{
-    CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, collector,
+    CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, ai_plan, collector,
     create_improvement, delete_improvement, load_or_init_state, plan_gen, run_import_scan,
     run_scan, store, update_improvement,
 };
@@ -41,6 +41,7 @@ pub fn routes() -> Router<Arc<StudioState>> {
             "/api/pr-review/improvements/preview-plan",
             post(api_preview_plan),
         )
+        .route("/api/pr-review/improvements/ai-plan", post(api_ai_plan))
         .route("/api/pr-review/export", get(api_export_markdown))
         .route("/api/pr-review/reset", post(api_reset_state))
 }
@@ -275,6 +276,33 @@ async fn api_preview_plan(
         plan_gen::build_improvement_plan(&repo, item, pattern, body.target)
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct AiPlanBody {
+    improvement_id: String,
+    #[serde(default)]
+    model: ModelChoice,
+}
+
+/// 読み取り専用の `claude -p` に改善アイテムの修正案を作らせる。
+/// 返すのは Diff プレビュー用の計画だけで、ここではファイルを書き込まない。
+async fn api_ai_plan(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<AiPlanBody>,
+) -> ApiResult<ai_plan::AiPlanResult> {
+    let repo = repo_of(&st).await;
+    let state = tokio::task::spawn_blocking({
+        let repo = repo.clone();
+        move || load_or_init_state(&repo)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    ai_plan::run_ai_plan(&repo, &state, &body.improvement_id, body.model)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
 #[derive(Serialize)]

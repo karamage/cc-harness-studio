@@ -84,7 +84,51 @@ pub async fn run_ai_deep_analysis(
     }
 
     let prompt = build_prompt(state);
-    let args = build_readonly_claude_args(&prompt, AI_DEEP_SCHEMA, Some(repo_root), model);
+    let json_text = run_readonly_claude_json(
+        repo_root,
+        &prompt,
+        AI_DEEP_SCHEMA,
+        model,
+        Duration::from_secs(180),
+        "AI 深掘り分析",
+    )
+    .await?;
+    let parsed: RawAiResponse =
+        serde_json::from_str(&json_text).context("AI 応答の JSON 解析に失敗しました")?;
+
+    Ok(AiDeepAnalysis {
+        generated_at: Utc::now().to_rfc3339(),
+        model: format!("{model:?}"),
+        executive_summary: parsed.executive_summary,
+        findings: parsed
+            .findings
+            .into_iter()
+            .map(|f| AiDeepFinding {
+                title: f.title,
+                category: f.category,
+                mechanizability: f.mechanizability,
+                mechanism: f.mechanism,
+                rationale: f.rationale,
+                suggested_check: f.suggested_check,
+                related_prs: f.related_prs,
+            })
+            .collect(),
+    })
+}
+
+/// 読み取り専用の `claude -p`（Read / Grep / Glob のみ + `LOCKDOWN_SETTINGS`）を起動し、
+/// `--json-schema` に従った最終応答の JSON 文字列を返す。
+///
+/// 作業ディレクトリは使い捨ての一時ディレクトリにし、対象リポジトリは `--add-dir` で読み取りのみ許可する。
+pub(super) async fn run_readonly_claude_json(
+    repo_root: &Path,
+    prompt: &str,
+    schema: &str,
+    model: ModelChoice,
+    timeout: Duration,
+    label: &str,
+) -> Result<String> {
+    let args = build_readonly_claude_args(prompt, schema, Some(repo_root), model);
     let sandbox_cwd = tempfile::tempdir()?;
 
     let mut child = Command::new("claude")
@@ -93,6 +137,8 @@ pub async fn run_ai_deep_analysis(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // HTTP リクエストが中断されたら子プロセスも止める
+        .kill_on_drop(true)
         .spawn()
         .context("`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）")?;
 
@@ -100,6 +146,21 @@ pub async fn run_ai_deep_analysis(
         .stdout
         .take()
         .ok_or_else(|| anyhow!("stdout の取得に失敗"))?;
+    // stderr を読み続けないとパイプが詰まるため、別タスクで末尾だけ保持する
+    let stderr_task = child.stderr.take().map(|stderr| {
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stderr).lines();
+            let mut tail: Vec<String> = Vec::new();
+            while let Ok(Some(line)) = lines.next_line().await {
+                tail.push(line);
+                if tail.len() > 20 {
+                    tail.remove(0);
+                }
+            }
+            tail.join("\n")
+        })
+    });
+
     let mut reader = BufReader::new(stdout).lines();
     let mut final_json_text: Option<String> = None;
 
@@ -121,42 +182,27 @@ pub async fn run_ai_deep_analysis(
         }
     };
 
-    if tokio::time::timeout(Duration::from_secs(180), stream_fut)
-        .await
-        .is_err()
-    {
+    if tokio::time::timeout(timeout, stream_fut).await.is_err() {
         let _ = child.kill().await;
-        bail!("AI 深掘り分析がタイムアウト（180秒）しました");
+        bail!("{label}がタイムアウト（{}秒）しました", timeout.as_secs());
     }
 
     let status = child.wait().await?;
+    let stderr_tail = match stderr_task {
+        Some(task) => task.await.unwrap_or_default(),
+        None => String::new(),
+    };
     if !status.success() {
-        bail!("`claude` CLI が異常終了しました (code: {:?})", status.code());
+        let detail = if stderr_tail.trim().is_empty() {
+            String::new()
+        } else {
+            format!(": {}", stderr_tail.trim())
+        };
+        bail!("`claude` CLI が異常終了しました (code: {:?}){detail}", status.code());
     }
 
     let raw = final_json_text.ok_or_else(|| anyhow!("AI からの構造化応答が空でした"))?;
-    let json_slice = extract_json_object(&raw).unwrap_or(&raw);
-    let parsed: RawAiResponse =
-        serde_json::from_str(json_slice).context("AI 応答の JSON 解析に失敗しました")?;
-
-    Ok(AiDeepAnalysis {
-        generated_at: Utc::now().to_rfc3339(),
-        model: format!("{model:?}"),
-        executive_summary: parsed.executive_summary,
-        findings: parsed
-            .findings
-            .into_iter()
-            .map(|f| AiDeepFinding {
-                title: f.title,
-                category: f.category,
-                mechanizability: f.mechanizability,
-                mechanism: f.mechanism,
-                rationale: f.rationale,
-                suggested_check: f.suggested_check,
-                related_prs: f.related_prs,
-            })
-            .collect(),
-    })
+    Ok(extract_json_object(&raw).unwrap_or(&raw).to_string())
 }
 
 fn build_prompt(state: &PrReviewWorkspaceState) -> String {

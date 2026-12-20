@@ -1,6 +1,7 @@
 import { request } from '../api';
 import type { TransactionPlan } from '../types';
 import type {
+  AiPlanResult,
   ApplyTargetKind,
   ImprovementStatus,
   Mechanizability,
@@ -84,6 +85,12 @@ export const prReviewApi = {
     request<TransactionPlan>('/api/pr-review/improvements/preview-plan', {
       method: 'POST',
       body: JSON.stringify({ improvement_id, target }),
+    }),
+
+  aiPlan: (improvement_id: string, model = 'sonnet') =>
+    request<AiPlanResult>('/api/pr-review/improvements/ai-plan', {
+      method: 'POST',
+      body: JSON.stringify({ improvement_id, model }),
     }),
 
   exportMarkdown: () =>

@@ -240,7 +240,7 @@ fi"#
     )
 }
 
-fn merge_stop_hook_into_settings(existing_raw: Option<&str>, script_rel: &str) -> Result<String> {
+pub(super) fn merge_stop_hook_into_settings(existing_raw: Option<&str>, script_rel: &str) -> Result<String> {
     let mut root: serde_json::Value = existing_raw
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_else(|| serde_json::json!({}));
