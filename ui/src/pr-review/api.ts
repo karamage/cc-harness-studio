@@ -95,6 +95,12 @@ export const prReviewApi = {
       body: JSON.stringify({ improvement_id, model }),
     }),
 
+  fixPrompt: (payload: { improvement_id?: string; pattern_id?: string } = {}) =>
+    request<{ prompt: string }>('/api/pr-review/prompt', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   exportMarkdown: () =>
     request<{ markdown: string; filename: string }>('/api/pr-review/export'),
 

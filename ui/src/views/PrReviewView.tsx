@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCopy,
+  Copy,
   Download,
   ExternalLink,
   FileCheck2,
@@ -28,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { copyText as writeClipboard } from '../clipboard';
 import type { HarnessGraph, StudioView, TransactionPlan } from '../types';
 import { prReviewApi } from '../pr-review/api';
 import {
@@ -168,6 +171,18 @@ export function PrReviewView({
   // AI 修正案（claude -p 読み取り専用）の実行中 ID と、改善アイテムごとの結果
   const [aiPlanningId, setAiPlanningId] = useState<string | null>(null);
   const [aiPlans, setAiPlans] = useState<Record<string, AiPlanResult>>({});
+  // 修正プロンプトのコピー完了表示キー
+  const [copiedPromptKey, setCopiedPromptKey] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    },
+    [],
+  );
 
   // モーダル: 手動追加 / レポート出力 / JSONインポート
   const [showAddForm, setShowAddForm] = useState(false);
@@ -435,10 +450,37 @@ export function PrReviewView({
 
   const copyText = async (text: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboard(text);
       notify('ok', `${label}をコピーしました`);
     } catch {
       notify('err', 'クリップボードへのコピーに失敗しました');
+    }
+  };
+
+  const handleCopyFixPrompt = async (
+    key: string,
+    payload: { improvement_id?: string; pattern_id?: string },
+    labelEn: string,
+    labelJa: string,
+  ) => {
+    try {
+      // クリック直後に書き込みを始めないと WebKit が NotAllowedError を返す
+      await writeClipboard(prReviewApi.fixPrompt(payload).then((res) => res.prompt));
+      setCopiedPromptKey(key);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedPromptKey((cur) => (cur === key ? null : cur));
+      }, 1800);
+      notify(
+        'ok',
+        en
+          ? `Copied fix prompt for ${labelEn} (ready for Claude Code / Codex)`
+          : `${labelJa}の修正プロンプトをコピーしました（Claude Code / Codex へそのまま貼り付けできます）`,
+      );
+    } catch (e) {
+      notify('err', String(e));
     }
   };
 
@@ -502,6 +544,13 @@ export function PrReviewView({
 
   const summary = state?.summary;
   const hasScanned = Boolean(state?.last_scanned_at);
+  const actionableImprovementCount = useMemo(
+    () =>
+      (state?.improvements ?? []).filter(
+        (i) => i.status === 'open' || i.status === 'in_progress' || i.recurrence_alert,
+      ).length,
+    [state?.improvements],
+  );
   const completedCount = (summary?.implemented_count ?? 0) + (summary?.verified_count ?? 0);
   const activeBacklogTotal =
     (summary?.open_count ?? 0) +
@@ -544,6 +593,43 @@ export function PrReviewView({
             <div className="flex flex-wrap items-center gap-2">
               {hasScanned && (
                 <>
+                  <button
+                    type="button"
+                    disabled={actionableImprovementCount === 0}
+                    onClick={() =>
+                      void handleCopyFixPrompt(
+                        'all',
+                        {},
+                        'all open findings',
+                        '未対応の指摘一覧',
+                      )
+                    }
+                    title={
+                      actionableImprovementCount > 0
+                        ? en
+                          ? 'Copy an LLM-ready fix prompt for all open or recurring findings'
+                          : '未着手・対応中・再発中の全指摘をまとめた AI 修正プロンプトをクリップボードにコピー'
+                        : en
+                          ? 'No open or recurring findings'
+                          : '未対応または再発中の指摘がありません'
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition"
+                  >
+                    {copiedPromptKey === 'all' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {copiedPromptKey === 'all'
+                        ? en
+                          ? 'Copied!'
+                          : 'コピー完了'
+                        : en
+                          ? 'Copy Fix Prompt'
+                          : 'AI 修正プロンプト'}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     disabled={aiRunning || !preflight?.claude_available}
@@ -1370,6 +1456,38 @@ export function PrReviewView({
                                         </button>
                                         <button
                                           type="button"
+                                          onClick={() =>
+                                            void handleCopyFixPrompt(
+                                              `imp:${item.id}`,
+                                              { improvement_id: item.id },
+                                              'this finding',
+                                              'この指摘',
+                                            )
+                                          }
+                                          title={
+                                            en
+                                              ? 'Copy an LLM-ready fix prompt for this finding (ready for Claude Code / Codex)'
+                                              : 'この指摘の AI 修正プロンプトをコピー（Claude Code / Codex へそのまま貼り付けできます）'
+                                          }
+                                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#283552] bg-[#151e30] hover:bg-[#1e2a42] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 transition"
+                                        >
+                                          {copiedPromptKey === `imp:${item.id}` ? (
+                                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                          ) : (
+                                            <Copy className="w-3.5 h-3.5 text-indigo-300" />
+                                          )}
+                                          <span>
+                                            {copiedPromptKey === `imp:${item.id}`
+                                              ? en
+                                                ? 'Copied!'
+                                                : 'コピー完了'
+                                              : en
+                                                ? 'Copy Fix Prompt'
+                                                : 'この指摘の修正プロンプト'}
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
                                           disabled={previewingKey !== null}
                                           onClick={() =>
                                             void handlePreviewPlan(item.id, 'harness_rule')
@@ -1670,9 +1788,43 @@ export function PrReviewView({
                               <h3 className="text-sm font-bold text-white">{pat.title}</h3>
                               <p className="text-xs text-slate-300">{pat.rationale}</p>
                             </div>
-                            <span className="font-mono text-xs px-2 py-1 rounded bg-[#131b2c] text-indigo-300">
-                              Score {pat.priority_score}
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyFixPrompt(
+                                    `pat:${pat.id}`,
+                                    { pattern_id: pat.id },
+                                    'this pattern',
+                                    'この指摘',
+                                  )
+                                }
+                                title={
+                                  en
+                                    ? 'Copy an LLM-ready fix prompt for this recurring pattern'
+                                    : 'この反復指摘の AI 修正プロンプトをコピー（Claude Code / Codex へそのまま貼り付けできます）'
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#283552] bg-[#151e30] hover:bg-[#1e2a42] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition"
+                              >
+                                {copiedPromptKey === `pat:${pat.id}` ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5 text-indigo-300" />
+                                )}
+                                <span>
+                                  {copiedPromptKey === `pat:${pat.id}`
+                                    ? en
+                                      ? 'Copied!'
+                                      : 'コピー完了'
+                                    : en
+                                      ? 'Copy Fix Prompt'
+                                      : 'この指摘の修正プロンプト'}
+                                </span>
+                              </button>
+                              <span className="font-mono text-xs px-2 py-1 rounded bg-[#131b2c] text-indigo-300">
+                                Score {pat.priority_score}
+                              </span>
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">

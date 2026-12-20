@@ -42,6 +42,7 @@ pub fn routes() -> Router<Arc<StudioState>> {
             post(api_preview_plan),
         )
         .route("/api/pr-review/improvements/ai-plan", post(api_ai_plan))
+        .route("/api/pr-review/prompt", post(api_fix_prompt))
         .route("/api/pr-review/export", get(api_export_markdown))
         .route("/api/pr-review/reset", post(api_reset_state))
 }
@@ -313,6 +314,47 @@ async fn api_ai_plan(
         .await
         .map(Json)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+#[derive(Deserialize)]
+struct FixPromptBody {
+    #[serde(default)]
+    improvement_id: Option<String>,
+    #[serde(default)]
+    pattern_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FixPromptResp {
+    prompt: String,
+}
+
+/// 改善項目・反復パターン・未対応一覧から、Claude Code / Codex へそのまま貼れる修正プロンプトを返す。
+async fn api_fix_prompt(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<FixPromptBody>,
+) -> ApiResult<FixPromptResp> {
+    let repo = repo_of(&st).await;
+    blocking(move || {
+        let state = load_or_init_state(&repo);
+        let imp_id = body
+            .improvement_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let pat_id = body
+            .pattern_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let prompt = match (imp_id, pat_id) {
+            (Some(id), _) => plan_gen::build_improvement_fix_prompt(&state, id)?,
+            (None, Some(id)) => plan_gen::build_pattern_fix_prompt(&state, id)?,
+            (None, None) => plan_gen::build_workspace_fix_prompt(&state)?,
+        };
+        Ok(FixPromptResp { prompt })
+    })
+    .await
 }
 
 #[derive(Serialize)]
