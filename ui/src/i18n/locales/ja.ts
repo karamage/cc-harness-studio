@@ -287,6 +287,8 @@ export const ja = {
     '保留中の変更トランザクションはありません。ノード配線・コンパイル・編集・Quick Fix を行うとここに Hunk Diff が表示されます。',
   'drawer.diff.dismiss': '破棄',
   'drawer.diff.applying': '適用中...',
+  'drawer.diff.createPr': 'PR を作成…',
+  'drawer.diff.createPrHint': 'ローカルには適用せず、ベースブランチからブランチを切って PR を作ります',
   'drawer.diff.apply': 'スナップショット保存して適用 ({selected}/{total})',
   'drawer.snapshots.empty':
     'まだスナップショットはありません。変更を適用すると自動で復元ポイントが作成されます。',

@@ -39,6 +39,7 @@ import { SpecStudioView } from './views/SpecStudioView';
 import { ProseStudioView } from './views/ProseStudioView';
 import { NodeInspector } from './components/NodeInspector';
 import { DiffDrawer } from './components/DiffDrawer';
+import { CreatePrDialog } from './components/CreatePrDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { RepoSwitcher, isDesktopHost } from './components/RepoSwitcher';
 import { PrReviewView } from './views/PrReviewView';
@@ -109,6 +110,8 @@ export default function App() {
   const pendingPlanPathsRef = useRef<string[]>([]);
   pendingPlanPathsRef.current = pendingPlan ? pendingPlan.changes.map((c) => c.rel_path) : [];
   const [applying, setApplying] = useState(false);
+  // ローカルに適用せず PR として出す対象（Diff ドロワーの「PR を作成」）
+  const [prDialog, setPrDialog] = useState<{ plan: TransactionPlan; selectedPaths: string[] } | null>(null);
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -226,6 +229,7 @@ export default function App() {
     setFocusWorkflow(null);
     setFocusContextId(null);
     setPendingPlan(null);
+    setPrDialog(null);
     pendingPlanPathsRef.current = [];
     void refreshAll();
   }, [refreshAll]);
@@ -1073,12 +1077,26 @@ export default function App() {
             pendingPlan={pendingPlan}
             onDismissPlan={() => setPendingPlan(null)}
             onApplyPlan={handleApplyPlan}
+            onCreatePr={(plan, selectedPaths) => setPrDialog({ plan, selectedPaths })}
             snapshots={snapshots}
             onRollback={handleRollback}
             applying={applying}
           />
         </div>
       </div>
+
+      {prDialog && (
+        <CreatePrDialog
+          plan={prDialog.plan}
+          selectedPaths={prDialog.selectedPaths}
+          onClose={() => setPrDialog(null)}
+          onCreated={() => {
+            // PR に出した変更案はローカルに適用しないので、保留中の Diff から外す
+            setPendingPlan((cur) => (cur?.id === prDialog.plan.id ? null : cur));
+          }}
+          notify={notify}
+        />
+      )}
 
       {/* Cmd+K コマンド＆クイック作成パレット */}
       <CommandPalette

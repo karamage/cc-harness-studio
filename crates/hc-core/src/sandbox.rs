@@ -590,43 +590,7 @@ pub(crate) fn apply_scoped(
         for change in &active_changes {
             ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
             verify_expected_before_apply(&canonical_root, change)?;
-            let target = canonical_root.join(&change.rel_path);
-            match change.operation {
-                FileOperation::Delete => {
-                    if target.exists() {
-                        fs::remove_file(&target)?;
-                    }
-                }
-                FileOperation::Create | FileOperation::Update => {
-                    let parent = target
-                        .parent()
-                        .ok_or_else(|| anyhow!("無効なターゲットパス: {}", change.rel_path))?;
-                    fs::create_dir_all(parent)?;
-                    let tmp = tempfile::NamedTempFile::new_in(parent)?;
-                    fs::write(tmp.path(), &change.new_content)?;
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        if target.exists() {
-                            let mut perms = fs::metadata(&target)?.permissions();
-                            if change.executable || should_be_executable(&change.rel_path) {
-                                perms.set_mode(perms.mode() | 0o111);
-                            }
-                            fs::set_permissions(tmp.path(), perms)?;
-                        } else if change.executable || should_be_executable(&change.rel_path) {
-                            let mut perms = fs::metadata(tmp.path())?.permissions();
-                            perms.set_mode(perms.mode() | 0o111);
-                            fs::set_permissions(tmp.path(), perms)?;
-                        }
-                    }
-                    if change.old_content.is_some() {
-                        tmp.persist(&target)?;
-                    } else {
-                        tmp.persist_noclobber(&target)
-                            .map_err(|e| anyhow!("{}: {}", change.rel_path, e.error))?;
-                    }
-                }
-            }
+            write_planned_change(&canonical_root, change)?;
         }
     }
 
@@ -639,6 +603,119 @@ pub(crate) fn apply_scoped(
 }
 
 /// 通常ファイルの適用前に、計画生成時とディスク上の状態が一致するか照合する。
+/// 計画の 1 ファイルを一時ファイル経由で原子的に書き込む（削除も扱う）。
+/// 呼び出し側で許可スコープ・シンボリックリンク脱出・適用前照合を済ませておくこと。
+fn write_planned_change(canonical_root: &Path, change: &PlannedFileChange) -> Result<()> {
+    let target = canonical_root.join(&change.rel_path);
+    match change.operation {
+        FileOperation::Delete => {
+            if target.exists() {
+                fs::remove_file(&target)?;
+            }
+        }
+        FileOperation::Create | FileOperation::Update => {
+            let parent = target
+                .parent()
+                .ok_or_else(|| anyhow!("無効なターゲットパス: {}", change.rel_path))?;
+            fs::create_dir_all(parent)?;
+            let tmp = tempfile::NamedTempFile::new_in(parent)?;
+            fs::write(tmp.path(), &change.new_content)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if target.exists() {
+                    let mut perms = fs::metadata(&target)?.permissions();
+                    if change.executable || should_be_executable(&change.rel_path) {
+                        perms.set_mode(perms.mode() | 0o111);
+                    }
+                    fs::set_permissions(tmp.path(), perms)?;
+                } else if change.executable || should_be_executable(&change.rel_path) {
+                    let mut perms = fs::metadata(tmp.path())?.permissions();
+                    perms.set_mode(perms.mode() | 0o111);
+                    fs::set_permissions(tmp.path(), perms)?;
+                }
+            }
+            if change.old_content.is_some() {
+                tmp.persist(&target)?;
+            } else {
+                tmp.persist_noclobber(&target)
+                    .map_err(|e| anyhow!("{}: {}", change.rel_path, e.error))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// PR 作成用の一時チェックアウト（git worktree）へ計画を書き込む。
+///
+/// 開いているリポジトリには触れないため、スナップショットは作らない。
+/// 許可スコープ・シンボリックリンク脱出・内容検証は通常の適用と同じ基準で行い、
+/// チェックアウト側のファイル内容が Diff の元（`old_content`）と一致しない場合は
+/// 1 件も書き込まずに中止する。書き込んだファイルの相対パスを返す。
+pub fn write_plan_into_checkout(
+    checkout_root: &Path,
+    plan: &TransactionPlan,
+    selected_paths: Option<&[String]>,
+) -> Result<Vec<String>> {
+    if plan.id.starts_with("mcp-") {
+        bail!("MCP Sync の変更案は PR 作成の対象外です");
+    }
+    let canonical_root = checkout_root
+        .canonicalize()
+        .with_context(|| format!("チェックアウトが見つかりません: {}", checkout_root.display()))?;
+
+    let active_changes: Vec<&PlannedFileChange> = plan
+        .changes
+        .iter()
+        .filter(|c| match selected_paths {
+            Some(sel) => sel.iter().any(|p| p == &c.rel_path),
+            None => true,
+        })
+        .collect();
+    if active_changes.is_empty() {
+        bail!("適用対象のファイルが選択されていません");
+    }
+
+    // 事前全件検証（1 件でも問題があれば一切書き込まない）
+    let mut mismatched = Vec::new();
+    for change in &active_changes {
+        if !is_allowed_path(&change.rel_path) {
+            bail!("安全境界エラー: '{}' は書き込み禁止です", change.rel_path);
+        }
+        ensure_no_symlink_escape(&canonical_root, &change.rel_path)?;
+        if change.operation != FileOperation::Delete {
+            validate_file_content(&change.rel_path, &change.new_content)?;
+        }
+        let target = canonical_root.join(&change.rel_path);
+        let actual = if target.try_exists()? {
+            Some(
+                fs::read_to_string(&target)
+                    .with_context(|| format!("{} の読み込み失敗", change.rel_path))?,
+            )
+        } else {
+            None
+        };
+        if actual != change.old_content {
+            mismatched.push(change.rel_path.clone());
+        }
+    }
+    if !mismatched.is_empty() {
+        bail!(
+            "PR のベースブランチ上の内容が Diff の元と異なるため中止しました: {}。\
+             ローカルの未コミット変更か、ベースブランチ側の更新が原因です。\
+             ローカルの変更を先にコミット・push するか、Diff を作り直してください。",
+            mismatched.join(", ")
+        );
+    }
+
+    let mut written = Vec::new();
+    for change in &active_changes {
+        write_planned_change(&canonical_root, change)?;
+        written.push(change.rel_path.clone());
+    }
+    Ok(written)
+}
+
 fn verify_expected_before_apply(canonical_root: &Path, change: &PlannedFileChange) -> Result<()> {
     let target = canonical_root.join(&change.rel_path);
     match &change.old_content {
@@ -1089,5 +1166,61 @@ mod tests {
         );
         // rollback_snapshot もエラーで上書きを防ぐこと
         assert!(rollback_snapshot(tmp.path(), &snap.id).is_err());
+    }
+
+    #[test]
+    fn write_plan_into_checkout_writes_files_without_snapshot() {
+        let repo = TempDir::new().unwrap();
+        let checkout = TempDir::new().unwrap();
+        fs::write(repo.path().join("CLAUDE.md"), "# 旧\n").unwrap();
+        fs::write(checkout.path().join("CLAUDE.md"), "# 旧\n").unwrap();
+        let plan = build_transaction_plan(
+            repo.path(),
+            "t",
+            "d",
+            vec![
+                ("CLAUDE.md".into(), "# 新\n".into()),
+                (".harness/hooks/check.sh".into(), "#!/bin/sh\nexit 0\n".into()),
+            ],
+        )
+        .unwrap();
+        let written = write_plan_into_checkout(checkout.path(), &plan, None).unwrap();
+        assert_eq!(written.len(), 2);
+        assert_eq!(fs::read_to_string(checkout.path().join("CLAUDE.md")).unwrap(), "# 新\n");
+        // 開いているリポジトリ側は変わらない
+        assert_eq!(fs::read_to_string(repo.path().join("CLAUDE.md")).unwrap(), "# 旧\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(checkout.path().join(".harness/hooks/check.sh"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert!(mode & 0o111 != 0);
+        }
+    }
+
+    #[test]
+    fn write_plan_into_checkout_rejects_base_mismatch() {
+        let repo = TempDir::new().unwrap();
+        let checkout = TempDir::new().unwrap();
+        // ローカルに未コミットの変更がある状態を再現する
+        fs::write(repo.path().join("CLAUDE.md"), "# ローカル編集\n").unwrap();
+        fs::write(checkout.path().join("CLAUDE.md"), "# ベース\n").unwrap();
+        let plan = build_transaction_plan(
+            repo.path(),
+            "t",
+            "d",
+            vec![
+                ("CLAUDE.md".into(), "# 新\n".into()),
+                (".claude/rules/a.md".into(), "# a\n".into()),
+            ],
+        )
+        .unwrap();
+        let err = write_plan_into_checkout(checkout.path(), &plan, None).unwrap_err();
+        assert!(err.to_string().contains("CLAUDE.md"));
+        // 1 件も書き込まない
+        assert!(!checkout.path().join(".claude/rules/a.md").exists());
+        assert_eq!(fs::read_to_string(checkout.path().join("CLAUDE.md")).unwrap(), "# ベース\n");
     }
 }
