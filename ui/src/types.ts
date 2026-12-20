@@ -557,6 +557,14 @@ export interface TransactionPlan {
   changes: PlannedFileChange[];
 }
 
+/** Diff プレビューから作成した PR の結果。 */
+export interface CreatePrResult {
+  url: string;
+  branch: string;
+  base: string;
+  committed_files: string[];
+}
+
 export interface SnapshotMeta {
   id: string;
   created_at: string;

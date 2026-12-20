@@ -88,6 +88,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::prose_api::routes())
         .merge(crate::doctor_api::routes())
         .merge(crate::pr_review::api::routes())
+        .merge(crate::pr_create::routes())
         .merge(crate::auto::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)

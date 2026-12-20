@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileDiff,
+  GitPullRequest,
   History,
   RotateCcw,
   ShieldCheck,
@@ -27,6 +28,8 @@ interface DiffDrawerProps {
   pendingPlan: TransactionPlan | null;
   onDismissPlan: () => void;
   onApplyPlan: (plan: TransactionPlan, selectedPaths: string[]) => Promise<void>;
+  /** ローカルに適用せず PR として出す（MCP Sync の変更案では使わない）。 */
+  onCreatePr?: (plan: TransactionPlan, selectedPaths: string[]) => void;
   snapshots: SnapshotMeta[];
   onRollback: (snapshotId: string) => Promise<void>;
   applying: boolean;
@@ -42,6 +45,7 @@ export function DiffDrawer({
   pendingPlan,
   onDismissPlan,
   onApplyPlan,
+  onCreatePr,
   snapshots,
   onRollback,
   applying,
@@ -253,6 +257,17 @@ export function DiffDrawer({
                         <X className="w-3.5 h-3.5" />
                         {t('drawer.diff.dismiss')}
                       </button>
+                      {onCreatePr && !pendingPlan.mcp && !pendingPlan.id.startsWith('mcp-') && (
+                        <button
+                          disabled={applying || selectedPaths.length === 0}
+                          onClick={() => onCreatePr(pendingPlan, selectedPaths)}
+                          title={t('drawer.diff.createPrHint')}
+                          className="px-3 py-1 rounded-md text-xs font-medium border border-violet-500/50 bg-violet-500/15 hover:bg-violet-500/25 disabled:opacity-40 text-violet-100 flex items-center gap-1.5"
+                        >
+                          <GitPullRequest className="w-3.5 h-3.5" />
+                          {t('drawer.diff.createPr')}
+                        </button>
+                      )}
                       <button
                         disabled={applying || selectedPaths.length === 0}
                         onClick={() => onApplyPlan(pendingPlan, selectedPaths)}

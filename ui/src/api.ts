@@ -5,6 +5,7 @@ import type {
   AutoRunRecord,
   AutoStatusResponse,
   ContextSimulationResult,
+  CreatePrResult,
   ExecutionRun,
   HarnessGraph,
   McpSelection,
@@ -17,6 +18,7 @@ import type {
   ToolPermissionMatrix,
   TransactionPlan,
 } from './types';
+import type { PrReviewPreflight } from './pr-review/types';
 
 export class ApiHttpError extends Error {
   status: number;
@@ -194,6 +196,22 @@ export const api = {
     request<{ snapshot: SnapshotMeta; graph: HarnessGraph }>('/api/transactions/apply', {
       method: 'POST',
       body: JSON.stringify({ plan, selected_paths, mcp: plan.mcp }),
+    }),
+
+  prPreflight: () => request<PrReviewPreflight>('/api/transactions/pr-preflight'),
+
+  createPr: (payload: {
+    plan: TransactionPlan;
+    selected_paths: string[];
+    branch: string;
+    base: string;
+    title: string;
+    body: string;
+    draft: boolean;
+  }) =>
+    request<CreatePrResult>('/api/transactions/create-pr', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   getSnapshots: () => request<SnapshotMeta[]>('/api/snapshots'),

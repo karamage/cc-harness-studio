@@ -290,6 +290,8 @@ export const en: Messages = {
     'No pending change transactions. Wire nodes, compile loops, edit files, or run a Quick Fix to review hunk diffs here.',
   'drawer.diff.dismiss': 'Discard',
   'drawer.diff.applying': 'Applying...',
+  'drawer.diff.createPr': 'Create PR…',
+  'drawer.diff.createPrHint': 'Open a pull request from a new branch off the base branch without applying locally',
   'drawer.diff.apply': 'Save Snapshot & Apply ({selected}/{total})',
   'drawer.snapshots.empty':
     'No snapshots yet. A restore point is created automatically whenever you apply changes.',
