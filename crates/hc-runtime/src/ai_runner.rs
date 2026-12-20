@@ -125,7 +125,7 @@ pub fn build_readonly_claude_args(
     prompt: &str,
     schema: &str,
     repo: Option<&Path>,
-    model: ModelChoice,
+    model: &ModelChoice,
 ) -> Vec<String> {
     let tools = if repo.is_some() { "Read,Grep,Glob" } else { "" };
     let mut args: Vec<String> = vec![
@@ -225,7 +225,7 @@ pub async fn run_ai_harness_task_with_locale(
     );
 
     let prompt = build_task_prompt(graph, req, locale);
-    let args = build_readonly_claude_args(&prompt, PROPOSAL_SCHEMA, Some(repo_root), req.model);
+    let args = build_readonly_claude_args(&prompt, PROPOSAL_SCHEMA, Some(repo_root), &req.model);
 
     // 作業ディレクトリは空の一時ディレクトリにして隔離を徹底する
     let sandbox_cwd = tempfile::tempdir()?;
@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn claude_args_strictly_enforce_readonly_boundary() {
-        let args = build_readonly_claude_args("audit", "{}", Some(Path::new("/repo")), ModelChoice::Sonnet);
+        let args = build_readonly_claude_args("audit", "{}", Some(Path::new("/repo")), &ModelChoice::Sonnet);
         let joined = args.join(" ");
         assert!(joined.contains("--restricted --strict-mcp-config"));
         assert!(joined.contains("--tools Read,Grep,Glob"));
@@ -564,5 +564,16 @@ mod tests {
         for banned in ["Write", "Edit", "Bash", "WebFetch"] {
             assert!(!non_settings.iter().any(|a| a.contains(banned)), "banned tool found: {banned}");
         }
+    }
+
+    #[test]
+    fn model_flag_follows_choice() {
+        let custom = ModelChoice::Custom("claude-opus-5-5".into());
+        let args = build_readonly_claude_args("audit", "{}", None, &custom);
+        let pos = args.iter().position(|a| a == "--model").expect("--model がない");
+        assert_eq!(args[pos + 1], "claude-opus-5-5");
+
+        let args = build_readonly_claude_args("audit", "{}", None, &ModelChoice::Default);
+        assert!(!args.iter().any(|a| a == "--model"));
     }
 }

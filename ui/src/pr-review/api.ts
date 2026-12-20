@@ -39,7 +39,8 @@ export const prReviewApi = {
       body: JSON.stringify(payload),
     }),
 
-  aiAnalyze: (model = 'sonnet') =>
+  /** model を省略するとサーバーが設定画面の値を使う */
+  aiAnalyze: (model?: string) =>
     request<PrReviewWorkspaceState>('/api/pr-review/ai-analyze', {
       method: 'POST',
       body: JSON.stringify({ model }),
@@ -87,7 +88,8 @@ export const prReviewApi = {
       body: JSON.stringify({ improvement_id, target }),
     }),
 
-  aiPlan: (improvement_id: string, model = 'sonnet') =>
+  /** model を省略するとサーバーが設定画面の値を使う */
+  aiPlan: (improvement_id: string, model?: string) =>
     request<AiPlanResult>('/api/pr-review/improvements/ai-plan', {
       method: 'POST',
       body: JSON.stringify({ improvement_id, model }),

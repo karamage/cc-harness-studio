@@ -258,7 +258,7 @@ export function PrReviewView({
     setAiRunning(true);
     setError('');
     try {
-      const next = await prReviewApi.aiAnalyze('sonnet');
+      const next = await prReviewApi.aiAnalyze();
       applyState(next);
       setTab('patterns');
       notify(
@@ -363,7 +363,7 @@ export function PrReviewView({
   const handleAiPlan = async (improvementId: string) => {
     setAiPlanningId(improvementId);
     try {
-      const res = await prReviewApi.aiPlan(improvementId, 'sonnet');
+      const res = await prReviewApi.aiPlan(improvementId);
       setAiPlans((prev) => ({ ...prev, [improvementId]: res }));
       if (res.plan) {
         onStagePlan(res.plan);

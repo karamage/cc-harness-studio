@@ -133,8 +133,9 @@ async fn api_import(
 
 #[derive(Deserialize)]
 struct AiAnalyzeBody {
+    /// 省略時は設定画面の `pr_review_deep` を使う
     #[serde(default)]
-    model: ModelChoice,
+    model: Option<ModelChoice>,
 }
 
 async fn api_ai_analyze(
@@ -149,7 +150,11 @@ async fn api_ai_analyze(
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    let insights = ai_deep::run_ai_deep_analysis(&repo, &state, body.model)
+    let model = match body.model {
+        Some(m) => m,
+        None => st.settings.read().await.models.pr_review_deep.clone(),
+    };
+    let insights = ai_deep::run_ai_deep_analysis(&repo, &state, &model)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
@@ -281,8 +286,9 @@ async fn api_preview_plan(
 #[derive(Deserialize)]
 struct AiPlanBody {
     improvement_id: String,
+    /// 省略時は設定画面の `pr_review_plan` を使う
     #[serde(default)]
-    model: ModelChoice,
+    model: Option<ModelChoice>,
 }
 
 /// 読み取り専用の `claude -p` に改善アイテムの修正案を作らせる。
@@ -299,7 +305,11 @@ async fn api_ai_plan(
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    ai_plan::run_ai_plan(&repo, &state, &body.improvement_id, body.model)
+    let model = match body.model {
+        Some(m) => m,
+        None => st.settings.read().await.models.pr_review_plan.clone(),
+    };
+    ai_plan::run_ai_plan(&repo, &state, &body.improvement_id, &model)
         .await
         .map(Json)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))

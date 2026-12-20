@@ -563,23 +563,115 @@ pub struct TraceEvent {
 }
 
 /// AI モデル選択。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+///
+/// JSON 上は文字列で表す。`"default"` / `"sonnet"` / `"opus"` / `"haiku"` はエイリアス、
+/// それ以外は `claude --model` にそのまま渡す任意のモデル ID（`Custom`）として扱う。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ModelChoice {
     #[default]
     Default,
     Sonnet,
     Opus,
     Haiku,
+    Custom(String),
 }
 
+/// 任意モデル ID の最大長。
+pub const MODEL_ID_MAX_LEN: usize = 100;
+
 impl ModelChoice {
-    pub fn cli_alias(self) -> Option<&'static str> {
+    /// 文字列からモデル選択を解釈する。任意 ID は CLI 引数として安全な文字だけを許す。
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw {
+            "default" => return Ok(ModelChoice::Default),
+            "sonnet" => return Ok(ModelChoice::Sonnet),
+            "opus" => return Ok(ModelChoice::Opus),
+            "haiku" => return Ok(ModelChoice::Haiku),
+            _ => {}
+        }
+        if raw.is_empty() || raw.len() > MODEL_ID_MAX_LEN {
+            return Err(format!("モデル ID は 1〜{MODEL_ID_MAX_LEN} 文字で指定してください"));
+        }
+        // 先頭が `-` だと claude の別オプションとして解釈されるため拒否する
+        if raw.starts_with('-') {
+            return Err("モデル ID の先頭に `-` は使えません".into());
+        }
+        let ok = raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '[' | ']' | '-'));
+        if !ok {
+            return Err(format!("モデル ID に使えない文字が含まれています: {raw}"));
+        }
+        Ok(ModelChoice::Custom(raw.to_string()))
+    }
+
+    /// JSON・表示用の文字列。
+    pub fn as_str(&self) -> &str {
+        match self {
+            ModelChoice::Default => "default",
+            ModelChoice::Sonnet => "sonnet",
+            ModelChoice::Opus => "opus",
+            ModelChoice::Haiku => "haiku",
+            ModelChoice::Custom(id) => id,
+        }
+    }
+
+    /// `claude --model` に渡す値。`Default` は `--model` を付けない。
+    pub fn cli_alias(&self) -> Option<&str> {
         match self {
             ModelChoice::Default => None,
-            ModelChoice::Sonnet => Some("sonnet"),
-            ModelChoice::Opus => Some("opus"),
-            ModelChoice::Haiku => Some("haiku"),
+            other => Some(other.as_str()),
+        }
+    }
+}
+
+impl Serialize for ModelChoice {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ModelChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        ModelChoice::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod model_choice_tests {
+    use super::*;
+
+    #[test]
+    fn aliases_round_trip_as_plain_strings() {
+        for (raw, expected) in [
+            ("default", ModelChoice::Default),
+            ("sonnet", ModelChoice::Sonnet),
+            ("opus", ModelChoice::Opus),
+            ("haiku", ModelChoice::Haiku),
+        ] {
+            let parsed: ModelChoice = serde_json::from_str(&format!("\"{raw}\"")).unwrap();
+            assert_eq!(parsed, expected);
+            assert_eq!(serde_json::to_string(&parsed).unwrap(), format!("\"{raw}\""));
+        }
+    }
+
+    #[test]
+    fn custom_ids_are_accepted_and_passed_to_cli() {
+        for raw in ["claude-opus-5-5", "claude-sonnet-5-5[1m]", "us.anthropic.claude:1"] {
+            let parsed: ModelChoice = serde_json::from_str(&format!("\"{raw}\"")).unwrap();
+            assert_eq!(parsed, ModelChoice::Custom(raw.into()));
+            assert_eq!(parsed.cli_alias(), Some(raw));
+        }
+        assert_eq!(ModelChoice::Default.cli_alias(), None);
+    }
+
+    #[test]
+    fn unsafe_custom_ids_are_rejected() {
+        let too_long = "a".repeat(MODEL_ID_MAX_LEN + 1);
+        for raw in ["", "-p", "--model", "a b", "x;y", "$(rm)", too_long.as_str()] {
+            assert!(ModelChoice::parse(raw).is_err(), "should reject {raw:?}");
+            assert!(serde_json::from_str::<ModelChoice>(&serde_json::to_string(raw).unwrap()).is_err());
         }
     }
 }

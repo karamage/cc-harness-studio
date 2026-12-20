@@ -22,17 +22,22 @@ const ID_OPEN_SAMPLE: &str = "file.open_sample";
 const ID_REVEAL: &str = "file.reveal_in_finder";
 const ID_CLEAR_RECENT: &str = "file.clear_recent";
 const ID_RELOAD: &str = "view.reload";
+const ID_SETTINGS: &str = "app.settings";
 const RECENT_PREFIX: &str = "file.recent.";
 
 /// イベントループへ届けるユーザーイベント。
 enum UserEvent {
     Menu(MenuEvent),
     RepoChanged(String),
+    /// 設定画面で表示言語が保存された（`None` は OS 言語に戻す）
+    LocaleChanged(Option<Locale>),
 }
 
 /// ローカル Axum スタジオサーバーの URL を表示するネイティブデスクトップウィンドウを起動する。
 pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> Result<()> {
-    let locale = system_locale();
+    // 保存済みの言語設定を優先し、未設定なら OS の言語に従う
+    let saved_locale = rt.block_on(async { state.settings.read().await.locale });
+    let mut locale = saved_locale.map(|l| l.to_locale()).unwrap_or_else(system_locale);
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
 
     let initial_repo = rt.block_on(async { state.repo_root.read().await.clone() });
@@ -67,6 +72,138 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
         .build(&window)?;
 
     // ── メニューバー構築 ──
+    let mut menu_parts = build_menu(locale)?;
+
+    // 「最近使ったフォルダ」の中身（メニュー ID のインデックス → パス）
+    let mut recent_paths: Vec<String> = Vec::new();
+    rebuild_recent_menu(&menu_parts.recent_menu, &mut recent_paths, &rt, &state, locale);
+
+    // ── 外部イベントの橋渡し ──
+    let proxy = Mutex::new(event_loop.create_proxy());
+    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        if let Ok(p) = proxy.lock() {
+            let _ = p.send_event(UserEvent::Menu(e));
+        }
+    }));
+    {
+        // UI 側からフォルダを切り替えた場合もメニュー・タイトルを追従させる
+        let proxy = event_loop.create_proxy();
+        let mut rx = state.ws_tx.subscribe();
+        rt.spawn(async move {
+            loop {
+                match rx.recv().await {
+                    Ok(WsEvent::RepoChanged { repo_root }) => {
+                        if proxy.send_event(UserEvent::RepoChanged(repo_root)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(WsEvent::SettingsChanged { settings }) => {
+                        let next = settings.locale.map(|l| l.to_locale());
+                        if proxy.send_event(UserEvent::LocaleChanged(next)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+    }
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => *control_flow = ControlFlow::Exit,
+            Event::UserEvent(UserEvent::RepoChanged(repo_root)) => {
+                window.set_title(&window_title(Path::new(&repo_root)));
+                rebuild_recent_menu(&menu_parts.recent_menu, &mut recent_paths, &rt, &state, locale);
+            }
+            Event::UserEvent(UserEvent::LocaleChanged(next)) => {
+                let next = next.unwrap_or_else(system_locale);
+                if next != locale {
+                    match build_menu(next) {
+                        Ok(parts) => {
+                            locale = next;
+                            menu_parts = parts;
+                            rebuild_recent_menu(
+                                &menu_parts.recent_menu,
+                                &mut recent_paths,
+                                &rt,
+                                &state,
+                                locale,
+                            );
+                        }
+                        Err(e) => tracing::warn!("メニューの再構築に失敗しました: {e}"),
+                    }
+                }
+            }
+            Event::UserEvent(UserEvent::Menu(e)) => {
+                let id = e.id().as_ref();
+                match id {
+                    ID_OPEN_FOLDER => {
+                        let picked = rfd::FileDialog::new()
+                            .set_title(tr_loc(
+                                locale,
+                                "ハーネスを開くリポジトリフォルダを選択",
+                                "Select a repository folder to open",
+                            ))
+                            .pick_folder();
+                        if let Some(p) = picked {
+                            open_repo(&rt, &state, p);
+                        }
+                    }
+                    ID_OPEN_SAMPLE => {
+                        if let Some(p) = find_sample_repo() {
+                            open_repo(&rt, &state, p);
+                        }
+                    }
+                    ID_REVEAL => {
+                        let cur = rt.block_on(async { state.repo_root.read().await.clone() });
+                        let _ = open::that(cur);
+                    }
+                    ID_CLEAR_RECENT => {
+                        rt.block_on(state.clear_recent_repos());
+                        rebuild_recent_menu(&menu_parts.recent_menu, &mut recent_paths, &rt, &state, locale);
+                    }
+                    ID_RELOAD => {
+                        let _ = webview.reload();
+                    }
+                    ID_SETTINGS => {
+                        // ⌘, はネイティブメニューが先に受け取るため、UI へイベントで知らせて設定モーダルを開かせる
+                        let _ = webview.evaluate_script(
+                            "window.dispatchEvent(new CustomEvent('hc:open-settings'))",
+                        );
+                    }
+                    other => {
+                        if let Some(idx) = other
+                            .strip_prefix(RECENT_PREFIX)
+                            .and_then(|s| s.parse::<usize>().ok())
+                        {
+                            if let Some(p) = recent_paths.get(idx) {
+                                open_repo(&rt, &state, PathBuf::from(p));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+/// 作成したメニューのうち、後から操作するもの。
+struct MenuParts {
+    /// ドロップされるとメニューが消えるため保持しておく
+    _menu: Menu,
+    recent_menu: Submenu,
+}
+
+/// 指定言語でメニューバーを作り、アプリへ設定する（言語変更時は作り直す）。
+fn build_menu(locale: Locale) -> Result<MenuParts> {
     let menu = Menu::new();
     let app_menu = Submenu::with_items(
         APP_NAME,
@@ -83,6 +220,13 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
                     version: Some(env!("CARGO_PKG_VERSION").into()),
                     ..Default::default()
                 }),
+            ),
+            &PredefinedMenuItem::separator(),
+            &MenuItem::with_id(
+                ID_SETTINGS,
+                tr_loc(locale, "設定…", "Settings…"),
+                true,
+                Some("CmdOrCtrl+Comma".parse::<Accelerator>()?),
             ),
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::services(None),
@@ -164,95 +308,11 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
         menu.init_for_nsapp();
         window_menu.set_as_windows_menu_for_nsapp();
     }
+    Ok(MenuParts {
+        _menu: menu,
+        recent_menu,
+    })
 
-    // 「最近使ったフォルダ」の中身（メニュー ID のインデックス → パス）
-    let mut recent_paths: Vec<String> = Vec::new();
-    rebuild_recent_menu(&recent_menu, &mut recent_paths, &rt, &state, locale);
-
-    // ── 外部イベントの橋渡し ──
-    let proxy = Mutex::new(event_loop.create_proxy());
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
-        if let Ok(p) = proxy.lock() {
-            let _ = p.send_event(UserEvent::Menu(e));
-        }
-    }));
-    {
-        // UI 側からフォルダを切り替えた場合もメニュー・タイトルを追従させる
-        let proxy = event_loop.create_proxy();
-        let mut rx = state.ws_tx.subscribe();
-        rt.spawn(async move {
-            loop {
-                match rx.recv().await {
-                    Ok(WsEvent::RepoChanged { repo_root }) => {
-                        if proxy.send_event(UserEvent::RepoChanged(repo_root)).is_err() {
-                            break;
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(_) => break,
-                }
-            }
-        });
-    }
-
-    event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        match event {
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => *control_flow = ControlFlow::Exit,
-            Event::UserEvent(UserEvent::RepoChanged(repo_root)) => {
-                window.set_title(&window_title(Path::new(&repo_root)));
-                rebuild_recent_menu(&recent_menu, &mut recent_paths, &rt, &state, locale);
-            }
-            Event::UserEvent(UserEvent::Menu(e)) => {
-                let id = e.id().as_ref();
-                match id {
-                    ID_OPEN_FOLDER => {
-                        let picked = rfd::FileDialog::new()
-                            .set_title(tr_loc(
-                                locale,
-                                "ハーネスを開くリポジトリフォルダを選択",
-                                "Select a repository folder to open",
-                            ))
-                            .pick_folder();
-                        if let Some(p) = picked {
-                            open_repo(&rt, &state, p);
-                        }
-                    }
-                    ID_OPEN_SAMPLE => {
-                        if let Some(p) = find_sample_repo() {
-                            open_repo(&rt, &state, p);
-                        }
-                    }
-                    ID_REVEAL => {
-                        let cur = rt.block_on(async { state.repo_root.read().await.clone() });
-                        let _ = open::that(cur);
-                    }
-                    ID_CLEAR_RECENT => {
-                        rt.block_on(state.clear_recent_repos());
-                        rebuild_recent_menu(&recent_menu, &mut recent_paths, &rt, &state, locale);
-                    }
-                    ID_RELOAD => {
-                        let _ = webview.reload();
-                    }
-                    other => {
-                        if let Some(idx) = other
-                            .strip_prefix(RECENT_PREFIX)
-                            .and_then(|s| s.parse::<usize>().ok())
-                        {
-                            if let Some(p) = recent_paths.get(idx) {
-                                open_repo(&rt, &state, PathBuf::from(p));
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    });
 }
 
 /// `http(s)://host[:port]` の形をした URL かどうか。

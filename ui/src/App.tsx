@@ -7,6 +7,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Settings,
   Square,
   Stethoscope,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import { ProseStudioView } from './views/ProseStudioView';
 import { NodeInspector } from './components/NodeInspector';
 import { DiffDrawer } from './components/DiffDrawer';
 import { CreatePrDialog } from './components/CreatePrDialog';
+import { SettingsModal } from './settings/SettingsModal';
 import { CommandPalette } from './components/CommandPalette';
 import { RepoSwitcher, isDesktopHost } from './components/RepoSwitcher';
 import { PrReviewView } from './views/PrReviewView';
@@ -115,6 +117,7 @@ export default function App() {
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteMode, setPaletteMode] = useState<'search' | 'create'>('search');
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -255,6 +258,9 @@ export default function App() {
           } else if (parsed.type === 'prose_changed') {
             // Prose Studio へ Markdown 仕様書の変更を通知する
             window.dispatchEvent(new CustomEvent('hc:prose-changed', { detail: parsed.payload }));
+          } else if (parsed.type === 'settings_changed') {
+            // 設定の保存を SettingsProvider へ伝える（別ウィンドウでの変更にも追従する）
+            window.dispatchEvent(new CustomEvent('hc:settings-changed', { detail: parsed.payload }));
           } else if (parsed.type === 'graph_changed') {
             window.clearTimeout(refreshTimer);
             refreshTimer = window.setTimeout(() => void refreshAll(), 180);
@@ -297,9 +303,19 @@ export default function App() {
         setPaletteMode('search');
         setPaletteOpen((v) => !v);
       }
+      // ⌘, で設定を開く（デスクトップ版はネイティブメニューが受けて hc:open-settings を送る）
+      if ((e.metaKey || e.ctrlKey) && e.key === ',') {
+        e.preventDefault();
+        setSettingsOpen(true);
+      }
     };
+    const onOpenSettings = () => setSettingsOpen(true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('hc:open-settings', onOpenSettings);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('hc:open-settings', onOpenSettings);
+    };
   }, []);
 
   const stagePlan = useCallback((plan: TransactionPlan) => {
@@ -632,6 +648,15 @@ export default function App() {
               </button>
             ))}
           </div>
+
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="p-1.5 rounded-md hover:bg-[#1a2235] text-slate-400 hover:text-slate-100"
+            title={locale === 'en' ? 'Settings (⌘,)' : '設定 (⌘,)'}
+            aria-label={locale === 'en' ? 'Settings' : '設定'}
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
 
           {view !== 'console' && <button
             onClick={() => void refreshAll()}
@@ -1097,6 +1122,8 @@ export default function App() {
           notify={notify}
         />
       )}
+
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
 
       {/* Cmd+K コマンド＆クイック作成パレット */}
       <CommandPalette
