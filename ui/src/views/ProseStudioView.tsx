@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { ProseEditor, type ProseEditorHandle } from "../prose/ProseEditor";
 import { proseApi } from "../prose/api";
+import { copyText } from "../clipboard";
 import {
   coverageMarksOf,
   proseSnippets,
@@ -357,14 +358,12 @@ export function ProseStudioView({
 
   const copyAgentReport = useCallback(async () => {
     try {
-      const out = await proseApi.scene(
-        stateRef.current.text,
-        stateRef.current.path,
-        "agent",
-        null,
-        options,
+      // クリック直後に書き込みを始めないと WebKit が NotAllowedError を返す
+      await copyText(
+        proseApi
+          .scene(stateRef.current.text, stateRef.current.path, "agent", null, options)
+          .then((out) => out.text),
       );
-      await navigator.clipboard.writeText(out.text);
       notify(
         "ok",
         tx(
