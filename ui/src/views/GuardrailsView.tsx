@@ -128,7 +128,10 @@ export function GuardrailsView({
     }
   };
 
-  const unprotectedRules = graph.soft_rules.filter((r) => !r.enforced && r.kind !== 'convention');
+  // フックで強制できる対象を持たない手動運用ルールは、未保護の母数に含めない
+  const hookableRules = graph.soft_rules.filter((r) => r.kind !== 'convention');
+  const manualRuleCount = graph.soft_rules.length - hookableRules.length;
+  const unprotectedRules = hookableRules.filter((r) => !r.enforced);
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
@@ -499,12 +502,19 @@ export function GuardrailsView({
                   {t('guardrails.softRules.title')}
                 </span>
               </div>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300">
-                {t('guardrails.softRules.unprotected', {
-                  unprotected: unprotectedRules.length,
-                  total: graph.soft_rules.length,
-                })}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-300">
+                  {t('guardrails.softRules.unprotected', {
+                    unprotected: unprotectedRules.length,
+                    total: hookableRules.length,
+                  })}
+                </span>
+                {manualRuleCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-500/15 text-slate-300">
+                    {t('guardrails.softRules.manualCount', { count: manualRuleCount })}
+                  </span>
+                )}
+              </div>
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
               {t('guardrails.softRules.desc')}
@@ -516,45 +526,58 @@ export function GuardrailsView({
                   {t('guardrails.softRules.empty')}
                 </div>
               ) : (
-                graph.soft_rules.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className={`p-3 rounded-lg border space-y-2 ${
-                      rule.enforced
-                        ? 'bg-emerald-500/5 border-emerald-500/30'
-                        : 'bg-amber-500/8 border-amber-500/35'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-mono text-slate-400">
-                        {rule.source_path}:{rule.line_number}
-                      </span>
-                      {rule.enforced ? (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-medium">
-                          {t('guardrails.softRules.enforced')}
+                graph.soft_rules.map((rule) => {
+                  const manual = rule.kind === 'convention';
+                  return (
+                    <div
+                      key={rule.id}
+                      className={`p-3 rounded-lg border space-y-2 ${
+                        manual
+                          ? 'bg-slate-500/5 border-slate-500/30'
+                          : rule.enforced
+                            ? 'bg-emerald-500/5 border-emerald-500/30'
+                            : 'bg-amber-500/8 border-amber-500/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-mono text-slate-400">
+                          {rule.source_path}:{rule.line_number}
                         </span>
+                        {manual ? (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-300 text-[10px] font-medium">
+                            {t('guardrails.softRules.manual')}
+                          </span>
+                        ) : rule.enforced ? (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-medium">
+                            {t('guardrails.softRules.enforced')}
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-medium">
+                            {t('guardrails.softRules.softOnly')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-100 leading-snug">{rule.text}</div>
+                      {manual ? (
+                        <div className="text-[10.5px] text-slate-400 leading-relaxed">
+                          {t('guardrails.softRules.manualHint')}
+                        </div>
+                      ) : rule.enforced ? (
+                        <div className="text-[10.5px] font-mono text-emerald-300/90">
+                          {t('guardrails.softRules.enforcedBy', { by: rule.enforced_by ?? '' })}
+                        </div>
                       ) : (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-medium">
-                          {t('guardrails.softRules.softOnly')}
-                        </span>
+                        <button
+                          onClick={() => onCompileSoftRule(rule.id)}
+                          className="w-full py-1.5 px-2.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
+                        >
+                          <span>{t('guardrails.softRules.generate', { stage: rule.suggested_stage })}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
-                    <div className="text-xs text-slate-100 leading-snug">{rule.text}</div>
-                    {rule.enforced ? (
-                      <div className="text-[10.5px] font-mono text-emerald-300/90">
-                        {t('guardrails.softRules.enforcedBy', { by: rule.enforced_by ?? '' })}
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => onCompileSoftRule(rule.id)}
-                        className="w-full py-1.5 px-2.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-medium flex items-center justify-center gap-1.5 transition"
-                      >
-                        <span>{t('guardrails.softRules.generate', { stage: rule.suggested_stage })}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
