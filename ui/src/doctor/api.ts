@@ -1,6 +1,7 @@
 import { request } from '../api';
 import type { TransactionPlan } from '../types';
 import type {
+  DoctorAiFixResult,
   DoctorDiagnoseRequest,
   DoctorEvidenceFile,
   DoctorExportFormat,
@@ -47,6 +48,12 @@ export const doctorApi = {
     request<TransactionPlan>('/api/doctor/quickfix-all', {
       method: 'POST',
       body: JSON.stringify(diagnose),
+    }),
+
+  aiFix: (rule_id: string, diagnose: DoctorDiagnoseRequest = {}) =>
+    request<DoctorAiFixResult>('/api/doctor/ai-fix', {
+      method: 'POST',
+      body: JSON.stringify({ rule_id, diagnose }),
     }),
 
   saveBaseline: (diagnose: DoctorDiagnoseRequest = {}) =>

@@ -17,7 +17,7 @@ pub mod quickfix;
 
 use anyhow::{Result, anyhow, bail};
 use harness_doctor::render::{self, HumanOptions};
-use harness_doctor::report::{Category, Evidence, Report, RuleResult, Severity, Status, Summary};
+use harness_doctor::report::{Category, Report, RuleResult, Severity, Status, Summary};
 use harness_doctor::{Baseline, Options};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -25,6 +25,7 @@ use std::fs;
 use std::path::Path;
 
 pub use catalog::{CategoryMeta, RuleCatalogItem, RuleExplanation};
+pub use harness_doctor::report::Evidence;
 pub use inspector::EvidenceFileView;
 pub use quickfix::{BASELINE_REL_PATH, QuickFixMeta};
 

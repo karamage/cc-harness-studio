@@ -5,13 +5,13 @@
 //! スコープ外（Linter 設定・CI ワークフロー・アプリ本体など）は「手動で適用する提案」として返す。
 //! `.claude/settings.json` は Claude に丸ごと書かせず、`stop_hooks` の指定を既存設定へマージする。
 
-use super::ai_deep::run_readonly_claude_json;
 use super::model::{ImprovementActionItem, PrReviewWorkspaceState, ReviewSignal};
 use super::plan_gen::merge_stop_hook_into_settings;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
 use hc_core::ir::{ModelChoice, TransactionPlan};
 use hc_core::sandbox::{build_transaction_plan, is_allowed_path, validate_file_content};
+use hc_runtime::ai_runner::run_readonly_claude_json;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;

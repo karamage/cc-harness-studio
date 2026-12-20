@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCopy,
   Copy,
   ExternalLink,
   EyeOff,
@@ -16,6 +17,7 @@ import {
   HelpCircle,
   Info,
   Lightbulb,
+  Loader2,
   Lock,
   Maximize2,
   Minimize2,
@@ -41,6 +43,7 @@ import { doctorApi } from '../doctor/api';
 import { DoctorCodeEditor, type DoctorLineMarker } from '../doctor/DoctorCodeEditor';
 import { DoctorExportModal } from '../doctor/DoctorExportModal';
 import type {
+  DoctorAiFixResult,
   DoctorCategoryId,
   DoctorDiagnoseRequest,
   DoctorEvidence,
@@ -186,6 +189,26 @@ export function DoctorView({
   const [fixingRule, setFixingRule] = useState<string | null>(null);
   const [fixingAll, setFixingAll] = useState(false);
 
+  // AI 修正案（claude -p 読み取り専用）の利用可否・実行中ルール・ルールごとの結果
+  const [claudeAvailable, setClaudeAvailable] = useState<boolean | null>(null);
+  const [aiFixingRule, setAiFixingRule] = useState<string | null>(null);
+  const [aiFixes, setAiFixes] = useState<Record<string, DoctorAiFixResult>>({});
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .getAiPreflight()
+      .then((pf) => {
+        if (alive) setClaudeAvailable(pf.available);
+      })
+      .catch(() => {
+        if (alive) setClaudeAvailable(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const diagnoseReq = useMemo<DoctorDiagnoseRequest>(
     () => ({
       scope: activeScopes,
@@ -208,6 +231,8 @@ export function DoctorView({
       setFileDraft('');
       setExplanation(null);
       setExplainOpen(false);
+      setAiFixes({});
+      setAiFixingRule(null);
     }
   }, [graph.repo_root]);
 
@@ -477,6 +502,48 @@ export function DoctorView({
       notify('err', String(e));
     } finally {
       setFixingAll(false);
+    }
+  };
+
+  const handleAiFix = async (ruleId: string) => {
+    setAiFixingRule(ruleId);
+    try {
+      const res = await doctorApi.aiFix(ruleId, diagnoseReq);
+      setAiFixes((prev) => ({ ...prev, [ruleId]: res }));
+      if (res.plan) {
+        onStagePlan(res.plan);
+        notify(
+          'ok',
+          tr(
+            `AI fix for ${ruleId} is ready. Review the diff before applying.`,
+            `${ruleId} の AI 修正案を作成しました。Diff を確認してから適用してください`,
+          ),
+        );
+      } else {
+        notify(
+          'ok',
+          tr(
+            `AI proposed no applicable diff for ${ruleId}. See the details below.`,
+            `${ruleId} について Diff にできる変更はありませんでした。結果を確認してください`,
+          ),
+        );
+      }
+    } catch (e) {
+      notify('err', String(e));
+    } finally {
+      setAiFixingRule(null);
+    }
+  };
+
+  const handleCopyManualSuggestion = async (content: string, label: string) => {
+    try {
+      await copyText(content);
+      notify(
+        'ok',
+        tr(`Copied ${label} to clipboard`, `${label} をコピーしました`),
+      );
+    } catch (e) {
+      notify('err', String(e));
     }
   };
 
@@ -1212,6 +1279,40 @@ export function DoctorView({
 
                     {(selectedRule.status === 'fail' || selectedRule.status === 'unknown') && (
                       <button
+                        onClick={() => void handleAiFix(selectedRule.id)}
+                        disabled={
+                          aiFixingRule !== null ||
+                          fixingRule !== null ||
+                          claudeAvailable === false
+                        }
+                        title={
+                          claudeAvailable === false
+                            ? tr(
+                                'claude CLI is not available in this environment',
+                                'claude CLI が見つからないため利用できません',
+                              )
+                            : tr(
+                                'Run read-only claude -p to inspect this repo and draft a fix (reviewed via Diff Preview)',
+                                'claude -p（読み取り専用）がリポジトリを確認して修正案を作成します（Diff 確認後に適用）',
+                              )
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-violet-600/90 hover:bg-violet-500 disabled:opacity-45 disabled:hover:bg-violet-600/90 text-xs font-medium text-white flex items-center gap-1.5 shadow-sm transition"
+                      >
+                        {aiFixingRule === selectedRule.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {aiFixingRule === selectedRule.id
+                            ? tr('Drafting AI fix…', 'AI が修正案を作成中…')
+                            : tr('Fix with AI (claude -p)', 'AI で修正案を作る')}
+                        </span>
+                      </button>
+                    )}
+
+                    {(selectedRule.status === 'fail' || selectedRule.status === 'unknown') && (
+                      <button
                         onClick={() => void handleCopyRulePrompt(selectedRule.id)}
                         className="px-2.5 py-1.5 rounded-lg bg-[#151e30] hover:bg-[#1e2a42] border border-[#283552] text-xs text-slate-200 flex items-center gap-1.5 transition"
                       >
@@ -1260,6 +1361,23 @@ export function DoctorView({
                       )}
                     </button>
                   </div>
+
+                  {/* AI 修正案（claude -p）の結果パネル */}
+                  {aiFixes[selectedRule.id] && (
+                    <DoctorAiFixPanel
+                      result={aiFixes[selectedRule.id]}
+                      locale={locale}
+                      onShowDiff={onStagePlan}
+                      onCopy={(text, label) => void handleCopyManualSuggestion(text, label)}
+                      onClose={() =>
+                        setAiFixes((prev) => {
+                          const next = { ...prev };
+                          delete next[selectedRule.id];
+                          return next;
+                        })
+                      }
+                    />
+                  )}
 
                   {/* オフライン判定条件リファレンス（harness explain） */}
                   {explainOpen && (
@@ -1449,17 +1567,39 @@ export function DoctorView({
                               'このルールには参照ファイルが紐付いていません。上の改善案または AI 修正プロンプトを利用してください。',
                             )}
                       </p>
-                      {selectedRule.quick_fix && (
-                        <button
-                          onClick={() => void handleQuickFix(selectedRule.id)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1.5"
-                        >
-                          <Save className="w-3.5 h-3.5" />
-                          {locale === 'ja'
-                            ? selectedRule.quick_fix.label_ja
-                            : selectedRule.quick_fix.label_en}
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {selectedRule.quick_fix && (
+                          <button
+                            onClick={() => void handleQuickFix(selectedRule.id)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1.5"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            {locale === 'ja'
+                              ? selectedRule.quick_fix.label_ja
+                              : selectedRule.quick_fix.label_en}
+                          </button>
+                        )}
+                        {(selectedRule.status === 'fail' || selectedRule.status === 'unknown') && (
+                          <button
+                            onClick={() => void handleAiFix(selectedRule.id)}
+                            disabled={
+                              aiFixingRule !== null ||
+                              fixingRule !== null ||
+                              claudeAvailable === false
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-violet-600/90 hover:bg-violet-500 disabled:opacity-45 text-xs font-medium text-white flex items-center gap-1.5"
+                          >
+                            {aiFixingRule === selectedRule.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3.5 h-3.5" />
+                            )}
+                            {aiFixingRule === selectedRule.id
+                              ? tr('Drafting AI fix…', 'AI が修正案を作成中…')
+                              : tr('Fix with AI (claude -p)', 'AI で修正案を作る')}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : !fileView.exists ? (
                     <div className="h-full flex flex-col items-center justify-center p-6 text-center gap-2 text-slate-400">
@@ -1497,6 +1637,127 @@ export function DoctorView({
         diagnoseReq={diagnoseReq}
         initialTab={exportInitialTab}
       />
+    </div>
+  );
+}
+
+interface DoctorAiFixPanelProps {
+  result: DoctorAiFixResult;
+  locale: 'ja' | 'en';
+  onShowDiff: (plan: TransactionPlan) => void;
+  onCopy: (text: string, label: string) => void;
+  onClose: () => void;
+}
+
+/** Harness Doctor の AI 修正案結果（Diff 対象・変更不要の理由・手動で適用する提案）を表示する。 */
+function DoctorAiFixPanel({ result, locale, onShowDiff, onCopy, onClose }: DoctorAiFixPanelProps) {
+  const tr = (en: string, ja: string) => (locale === 'ja' ? ja : en);
+  const plan = result.plan;
+
+  return (
+    <div className="rounded-lg border border-violet-500/35 bg-violet-500/8 p-3 space-y-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[11px] font-semibold text-violet-200 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>{tr('AI Fix Proposal', 'AI 修正案')}</span>
+          <span className="font-normal text-slate-400">
+            （{result.model} / {new Date(result.generated_at).toLocaleString()}）
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-slate-500 hover:text-slate-300"
+          aria-label={tr('Close', '閉じる')}
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {result.summary && (
+        <p className="text-xs leading-relaxed text-slate-200 whitespace-pre-wrap">
+          {result.summary}
+        </p>
+      )}
+
+      {result.no_change_reason && (
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200 whitespace-pre-wrap">
+          {tr('No change needed: ', '変更不要と判断: ')}
+          {result.no_change_reason}
+        </div>
+      )}
+
+      {plan && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-300">
+              {tr(
+                `Applicable Diff changes (${plan.changes.length})`,
+                `Diff で適用できる変更（${plan.changes.length} 件）`,
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => onShowDiff(plan)}
+              className="inline-flex items-center gap-1 rounded-md bg-violet-600/85 hover:bg-violet-500 px-2.5 py-1 text-[11px] font-semibold text-white transition"
+            >
+              <FileDiff className="w-3 h-3" />
+              {tr('View Diff', 'Diff を表示')}
+            </button>
+          </div>
+          <ul className="space-y-0.5">
+            {plan.changes.map((c) => (
+              <li key={c.rel_path} className="font-mono text-[11px] text-slate-300">
+                {c.operation === 'create' ? '+ ' : '~ '}
+                {c.rel_path}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result.manual_suggestions.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold text-slate-300">
+            {tr(
+              'Manual suggestions (outside Harness Sandbox)',
+              '手動で適用する提案（Diff の対象外）',
+            )}
+          </div>
+          {result.manual_suggestions.map((m, idx) => (
+            <div
+              key={`${m.rel_path}-${idx}`}
+              className="rounded-md border border-[#1d273b] bg-[#0b101b] p-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] text-slate-200 break-all">
+                  {m.rel_path || tr('(no path specified)', '(パス指定なし)')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCopy(m.content, m.rel_path || tr('suggestion', '提案'))}
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200"
+                >
+                  <ClipboardCopy className="w-3 h-3" />
+                  {tr('Copy', 'コピー')}
+                </button>
+              </div>
+              {m.blocked_reason && (
+                <div className="text-[11px] text-rose-300">
+                  {tr('Not included in Diff: ', 'Diff にしなかった理由: ')}
+                  {m.blocked_reason}
+                </div>
+              )}
+              {m.rationale && (
+                <div className="text-[11px] text-slate-400 whitespace-pre-wrap">{m.rationale}</div>
+              )}
+              <pre className="rounded border border-[#1d273b] bg-[#070a12] p-2 text-[11px] font-mono text-emerald-200/90 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-64">
+                {m.content}
+              </pre>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

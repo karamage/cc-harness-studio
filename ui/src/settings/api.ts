@@ -2,7 +2,7 @@ import { request } from '../api';
 import type { Locale } from '../i18n/types';
 
 /** `claude -p` を使う機能。サーバーの `ModelSettings` のキーと一致させる。 */
-export type ModelFeature = 'exec_lab' | 'pr_review_deep' | 'pr_review_plan';
+export type ModelFeature = 'exec_lab' | 'pr_review_deep' | 'pr_review_plan' | 'doctor_fix';
 
 export interface StudioSettings {
   version: number;
