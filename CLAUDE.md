@@ -36,3 +36,9 @@ scripts/bundle.sh                            # ui/dist + Release バイナリ + 
 - すべての変更操作は事前に `TransactionPlan`（ユニファイド Diff）として提示し、適用時に自動スナップショットを作成する。
 - Spec Studio・Prose Studio のゲート実行では `run` / `cases` / `forall` / `bind` など外部コマンドを起動するチェックを必ず除外する（`hc_spec::gate::run_static_gate` / `hc_prose::gate::run_static_gate`）。
 - コメントは日本語で書く。
+
+## リリース手順
+
+- バージョン更新対象: `Cargo.toml`、`Cargo.lock`、`crates/hc-studio/assets/Info.plist`（`CFBundleShortVersionString` と `CFBundleVersion`）、`ui/package.json`、`ui/package-lock.json`、`docs/index.html`、`docs/ja/index.html`。
+- 公証用の `xcrun notarytool` キーチェーンプロファイル名は `cc-harness-notary`（識別名のみで認証情報本体ではない）。`SIGN_IDENTITY` は `security find-identity -v -p codesigning` の `Developer ID Application` を使う。
+- `ARCH=arm64` と `ARCH=x86_64` の両方で `SIGN_IDENTITY="..." NOTARY_PROFILE=cc-harness-notary scripts/release.sh` を実行し、`target/dist` の該当バージョン成果物 6 ファイルと `SHA256SUMS.txt` を `gh release create vX.Y.Z` で公開する。

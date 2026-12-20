@@ -69,6 +69,6 @@ spctl -a -vv -t open --context context:primary-signature "$DIST/${NAME}.dmg"
 xcrun stapler validate "$APP"
 xcrun stapler validate "$DIST/${NAME}.dmg"
 
-(cd "$DIST" && shasum -a 256 -- *.dmg *.zip *.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt)
+(cd "$DIST" && shasum -a 256 -- *"${VERSION}"*.dmg *"${VERSION}"*.zip *"${VERSION}"*.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt)
 rm -rf "$WORK"
 echo "Done: $DIST"
