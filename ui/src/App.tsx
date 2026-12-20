@@ -73,6 +73,7 @@ export default function App() {
   const focusedItem = overview?.items.find((item) => item.key === focusKey);
   const [sampleRepo, setSampleRepo] = useState<string | null>(null);
   const [recentRepos, setRecentRepos] = useState<string[]>([]);
+  const [activeRepoPath, setActiveRepoPath] = useState<string | null>(null);
 
   const [view, changeView] = useState<StudioView>(currentView);
   const setView = useCallback((next: StudioView) => {
@@ -142,11 +143,19 @@ export default function App() {
     setLoading(true);
     setEnriching(false);
     setScanError('');
+    // フォルダ切替メニュー（現在パス・履歴・サンプル）はスキャン完了を待たず即時取得する
+    void api.getProjects().then((projects) => {
+      if (current !== generation.current) return;
+      setActiveRepoPath(projects.current);
+      setSampleRepo(projects.sample_repo);
+      setRecentRepos(projects.recent);
+    }).catch((e) => notify('err', String(e)));
     try {
       const base = await api.getOverviewBase();
       if (current !== generation.current) return;
       if (expectedRepo && base.graph.repo_root !== expectedRepo) return;
       repoRoot.current = base.graph.repo_root;
+      setActiveRepoPath(base.graph.repo_root);
       setOverview(base);
       setLoading(false);
 
@@ -170,11 +179,6 @@ export default function App() {
         if (current === generation.current && repoRoot.current === status.repo_root) {
           setAutoStatus(status);
         }
-      }).catch((e) => notify('err', String(e)));
-      void api.getProjects().then((projects) => {
-        if (current !== generation.current) return;
-        setSampleRepo(projects.sample_repo);
-        setRecentRepos(projects.recent);
       }).catch((e) => notify('err', String(e)));
 
       // Stage 2: MCP比較・Spec/Prose静的検査・Auto試算を同一世代で取り込む
@@ -219,6 +223,7 @@ export default function App() {
     // 同じ切替の API 応答と WebSocket 通知が届いても初期化は一度だけ行う。
     if (root === repoRoot.current) return;
     repoRoot.current = root;
+    setActiveRepoPath(root);
     setPrReviewState(null);
     setOverview(null);
     setSnapshots([]);
@@ -493,8 +498,13 @@ export default function App() {
           </div>
 
           <RepoSwitcher
-            repoName={graph?.repo_name ?? null}
-            repoRoot={graph?.repo_root ?? null}
+            repoName={
+              graph?.repo_name ??
+              (activeRepoPath
+                ? activeRepoPath.split(/[\\/]/).filter(Boolean).pop() ?? activeRepoPath
+                : null)
+            }
+            repoRoot={graph?.repo_root ?? activeRepoPath}
             recent={recentRepos}
             sampleRepo={sampleRepo}
             onPickFolder={() => void handleOpenRepoDialog()}
