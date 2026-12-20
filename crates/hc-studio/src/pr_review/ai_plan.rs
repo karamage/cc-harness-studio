@@ -153,7 +153,7 @@ pub async fn run_ai_plan(
 
 /// 改善アイテムの根拠となる指摘を集める。
 /// パターン由来ならそのパターンの指摘、手動・AI 登録なら根拠 PR に紐づく指摘を使う。
-fn collect_signals<'a>(
+pub(super) fn collect_signals<'a>(
     state: &'a PrReviewWorkspaceState,
     item: &ImprovementActionItem,
 ) -> Vec<&'a ReviewSignal> {
@@ -175,7 +175,7 @@ fn collect_signals<'a>(
         .collect()
 }
 
-fn truncate_chars(s: &str, max: usize) -> String {
+pub(super) fn truncate_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_string()
     } else {
@@ -184,7 +184,7 @@ fn truncate_chars(s: &str, max: usize) -> String {
     }
 }
 
-fn or_none(list: &[String]) -> String {
+pub(super) fn or_none(list: &[String]) -> String {
     if list.is_empty() {
         "なし".to_string()
     } else {
