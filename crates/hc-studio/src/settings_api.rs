@@ -64,12 +64,14 @@ mod tests {
             "models": {
                 "exec_lab": "opus",
                 "pr_review_deep": "claude-opus-5-5",
-                "pr_review_plan": "haiku"
+                "pr_review_plan": "haiku",
+                "doctor_fix": "opus"
             }
         });
         let Json(saved) = api_put_settings(State(st.clone()), Json(body)).await.unwrap();
         assert_eq!(saved.locale, Some(SettingsLocale::En));
         assert_eq!(saved.models.pr_review_deep, ModelChoice::Custom("claude-opus-5-5".into()));
+        assert_eq!(saved.models.doctor_fix, ModelChoice::Opus);
 
         let Json(got) = api_get_settings(State(st.clone())).await.unwrap();
         assert_eq!(got, saved);

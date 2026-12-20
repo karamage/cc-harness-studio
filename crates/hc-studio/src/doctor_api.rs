@@ -3,6 +3,7 @@
 //! 診断・ルール解説・各種エクスポート・証拠ファイル読み取りは完全に読み取り専用で実行し、
 //! Quick Fix とベースライン保存のみ `hc_core::sandbox` の `TransactionPlan` として返す。
 
+use crate::doctor_ai::{DoctorAiFixResult, run_doctor_ai_fix};
 use crate::server::{ApiResult, err_resp, extract_locale};
 use crate::state::StudioState;
 use axum::extract::{Path as AxumPath, State};
@@ -10,7 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use hc_core::i18n::with_locale;
-use hc_core::ir::TransactionPlan;
+use hc_core::ir::{ModelChoice, TransactionPlan};
 use hc_doctor::{
     DiagnoseRequest, DoctorReport, EvidenceFileView, ExportFormat, ExportOutput, RuleCatalogItem,
     RuleExplanation,
@@ -29,6 +30,7 @@ pub fn routes() -> Router<Arc<StudioState>> {
         .route("/api/doctor/file", post(api_read_file))
         .route("/api/doctor/quickfix", post(api_quickfix))
         .route("/api/doctor/quickfix-all", post(api_quickfix_all))
+        .route("/api/doctor/ai-fix", post(api_ai_fix))
         .route("/api/doctor/baseline/save", post(api_save_baseline))
 }
 
@@ -167,6 +169,35 @@ async fn api_quickfix_all(
         })
     })
     .await
+}
+
+#[derive(Deserialize)]
+struct AiFixReq {
+    rule_id: String,
+    #[serde(default)]
+    diagnose: DiagnoseRequest,
+    /// 省略時は設定画面の `doctor_fix` を使う
+    #[serde(default)]
+    model: Option<ModelChoice>,
+}
+
+/// 読み取り専用の `claude -p` に Doctor 指摘の修正案を作らせる。
+/// 返すのは Diff プレビュー用の計画と手動提案だけで、ここではファイルを書き込まない。
+async fn api_ai_fix(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+    Json(req): Json<AiFixReq>,
+) -> ApiResult<DoctorAiFixResult> {
+    let locale = extract_locale(&headers);
+    let repo = repo_of(&st).await;
+    let model = match req.model {
+        Some(m) => m,
+        None => st.settings.read().await.models.doctor_fix.clone(),
+    };
+    run_doctor_ai_fix(&repo, &req.diagnose, &req.rule_id, &model, locale)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
 async fn api_save_baseline(

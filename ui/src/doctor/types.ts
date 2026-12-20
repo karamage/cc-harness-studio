@@ -1,3 +1,5 @@
+import type { TransactionPlan } from '../types';
+
 export type DoctorStatus = 'fail' | 'unknown' | 'pass' | 'na';
 export type DoctorSeverity = 'critical' | 'warning' | 'info';
 export type DoctorExportFormat = 'prompt' | 'json' | 'markdown' | 'sarif' | 'github' | 'human';
@@ -131,4 +133,24 @@ export interface DoctorExportOutput {
   format: DoctorExportFormat;
   filename: string;
   content: string;
+}
+
+/** Diff にできず、人が手で適用する AI の提案。 */
+export interface DoctorAiManualSuggestion {
+  rel_path: string;
+  content: string;
+  rationale: string;
+  /** AI がハーネスファイルとして出したが Studio が受け付けなかった理由。 */
+  blocked_reason: string | null;
+}
+
+/** Harness Doctor 指摘ごとの AI 修正案（`claude -p` 読み取り専用）。 */
+export interface DoctorAiFixResult {
+  rule_id: string;
+  generated_at: string;
+  model: string;
+  summary: string;
+  no_change_reason: string | null;
+  plan: TransactionPlan | null;
+  manual_suggestions: DoctorAiManualSuggestion[];
 }

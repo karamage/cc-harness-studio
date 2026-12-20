@@ -9,6 +9,7 @@
 
 mod auto;
 mod desktop;
+mod doctor_ai;
 mod doctor_api;
 mod improvements;
 mod pr_create;

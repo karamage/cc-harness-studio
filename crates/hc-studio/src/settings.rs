@@ -39,15 +39,23 @@ pub struct ModelSettings {
     pub pr_review_deep: ModelChoice,
     /// PR レビューの改善案生成
     pub pr_review_plan: ModelChoice,
+    /// Harness Doctor の指摘に対する AI 修正案生成
+    #[serde(default = "default_sonnet")]
+    pub doctor_fix: ModelChoice,
+}
+
+fn default_sonnet() -> ModelChoice {
+    ModelChoice::Sonnet
 }
 
 impl Default for ModelSettings {
     fn default() -> Self {
-        // 既存の挙動（Execution Lab は default、PR レビューは sonnet 固定）に合わせる
+        // 既存の挙動（Execution Lab は default、PR レビュー / Doctor は sonnet 既定）に合わせる
         Self {
             exec_lab: ModelChoice::Default,
             pr_review_deep: ModelChoice::Sonnet,
             pr_review_plan: ModelChoice::Sonnet,
+            doctor_fix: ModelChoice::Sonnet,
         }
     }
 }
@@ -111,6 +119,7 @@ fn from_value_lenient(value: &Value) -> StudioSettings {
             exec_lab: pick("exec_lab", d.exec_lab),
             pr_review_deep: pick("pr_review_deep", d.pr_review_deep),
             pr_review_plan: pick("pr_review_plan", d.pr_review_plan),
+            doctor_fix: pick("doctor_fix", d.doctor_fix),
         };
     }
     out
@@ -139,6 +148,7 @@ mod tests {
         assert_eq!(s.models.exec_lab, ModelChoice::Default);
         assert_eq!(s.models.pr_review_deep, ModelChoice::Sonnet);
         assert_eq!(s.models.pr_review_plan, ModelChoice::Sonnet);
+        assert_eq!(s.models.doctor_fix, ModelChoice::Sonnet);
         assert_eq!(s.locale, None);
     }
 
@@ -153,6 +163,7 @@ mod tests {
                 exec_lab: ModelChoice::Opus,
                 pr_review_deep: ModelChoice::Custom("claude-opus-5-5".into()),
                 pr_review_plan: ModelChoice::Haiku,
+                doctor_fix: ModelChoice::Opus,
             },
         };
         save_to(&path, &s).unwrap();

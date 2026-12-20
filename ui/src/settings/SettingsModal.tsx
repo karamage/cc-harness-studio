@@ -21,6 +21,11 @@ const FEATURES: { id: ModelFeature; en: [string, string]; ja: [string, string] }
     en: ['PR Review — AI fix plan', 'Used when drafting a fix for an improvement item.'],
     ja: ['PR レビュー — AI 修正案の生成', '改善項目の修正案を作るときに使います。'],
   },
+  {
+    id: 'doctor_fix',
+    en: ['Harness Doctor — AI fix plan', 'Used when drafting a fix for a Doctor finding.'],
+    ja: ['Harness Doctor — AI 修正案の生成', 'Doctor の指摘に対する修正案を作るときに使います。'],
+  },
 ];
 
 type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string };

@@ -8,16 +8,13 @@ use super::model::{
     AiDeepAnalysis, AiDeepFinding, Mechanizability, MechanismKind, PatternCategory,
     PrReviewWorkspaceState,
 };
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use chrono::Utc;
 use hc_core::ir::ModelChoice;
-use hc_runtime::ai_runner::build_readonly_claude_args;
+use hc_runtime::ai_runner::run_readonly_claude_json;
 use serde::Deserialize;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
 
 const AI_DEEP_SCHEMA: &str = r#"{
   "type": "object",
@@ -116,95 +113,6 @@ pub async fn run_ai_deep_analysis(
     })
 }
 
-/// 読み取り専用の `claude -p`（Read / Grep / Glob のみ + `LOCKDOWN_SETTINGS`）を起動し、
-/// `--json-schema` に従った最終応答の JSON 文字列を返す。
-///
-/// 作業ディレクトリは使い捨ての一時ディレクトリにし、対象リポジトリは `--add-dir` で読み取りのみ許可する。
-pub(super) async fn run_readonly_claude_json(
-    repo_root: &Path,
-    prompt: &str,
-    schema: &str,
-    model: &ModelChoice,
-    timeout: Duration,
-    label: &str,
-) -> Result<String> {
-    let args = build_readonly_claude_args(prompt, schema, Some(repo_root), model);
-    let sandbox_cwd = tempfile::tempdir()?;
-
-    let mut child = Command::new("claude")
-        .args(&args)
-        .current_dir(sandbox_cwd.path())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // HTTP リクエストが中断されたら子プロセスも止める
-        .kill_on_drop(true)
-        .spawn()
-        .context("`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）")?;
-
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow!("stdout の取得に失敗"))?;
-    // stderr を読み続けないとパイプが詰まるため、別タスクで末尾だけ保持する
-    let stderr_task = child.stderr.take().map(|stderr| {
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            let mut tail: Vec<String> = Vec::new();
-            while let Ok(Some(line)) = lines.next_line().await {
-                tail.push(line);
-                if tail.len() > 20 {
-                    tail.remove(0);
-                }
-            }
-            tail.join("\n")
-        })
-    });
-
-    let mut reader = BufReader::new(stdout).lines();
-    let mut final_json_text: Option<String> = None;
-
-    let stream_fut = async {
-        while let Ok(Some(line)) = reader.next_line().await {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                if val.get("type").and_then(|v| v.as_str()) == Some("result") {
-                    if let Some(structured) = val.get("structured_output") {
-                        final_json_text = Some(structured.to_string());
-                    } else if let Some(res_str) = val.get("result").and_then(|v| v.as_str()) {
-                        final_json_text = Some(res_str.to_string());
-                    }
-                }
-            }
-        }
-    };
-
-    if tokio::time::timeout(timeout, stream_fut).await.is_err() {
-        let _ = child.kill().await;
-        bail!("{label}がタイムアウト（{}秒）しました", timeout.as_secs());
-    }
-
-    let status = child.wait().await?;
-    let stderr_tail = match stderr_task {
-        Some(task) => task.await.unwrap_or_default(),
-        None => String::new(),
-    };
-    if !status.success() {
-        let detail = if stderr_tail.trim().is_empty() {
-            String::new()
-        } else {
-            format!(": {}", stderr_tail.trim())
-        };
-        bail!("`claude` CLI が異常終了しました (code: {:?}){detail}", status.code());
-    }
-
-    let raw = final_json_text.ok_or_else(|| anyhow!("AI からの構造化応答が空でした"))?;
-    Ok(extract_json_object(&raw).unwrap_or(&raw).to_string())
-}
-
 fn build_prompt(state: &PrReviewWorkspaceState) -> String {
     let mut comments_digest = String::new();
     let mut count = 0usize;
@@ -251,14 +159,4 @@ fn build_prompt(state: &PrReviewWorkspaceState) -> String {
         state.inventory.harness_hooks.join(", "),
         comments_digest,
     )
-}
-
-fn extract_json_object(s: &str) -> Option<&str> {
-    let start = s.find('{')?;
-    let end = s.rfind('}')?;
-    if end >= start {
-        Some(&s[start..=end])
-    } else {
-        None
-    }
 }
