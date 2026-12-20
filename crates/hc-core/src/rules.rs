@@ -67,88 +67,173 @@ pub fn extract_soft_rules(
     rules
 }
 
+/// 節の区切りとみなす文字。
+const CLAUSE_BOUNDARIES: [char; 5] = ['、', '。', '；', ';', '，'];
+
+/// `pos` を含む節（区切り文字で挟まれた範囲）のバイト範囲を返す。
+/// バッククォート内の区切り文字は無視する。
+fn clause_bounds(text: &str, pos: usize, spans: &[(usize, usize)]) -> (usize, usize) {
+    let in_code = |i: usize| spans.iter().any(|&(s, e)| s <= i && i < e);
+    let mut start = 0;
+    let mut end = text.len();
+    for (i, ch) in text.char_indices() {
+        if !CLAUSE_BOUNDARIES.contains(&ch) || in_code(i) {
+            continue;
+        }
+        if i < pos {
+            start = i + ch.len_utf8();
+        } else {
+            end = i;
+            break;
+        }
+    }
+    (start, end)
+}
+
+/// バッククォート内の文字列が、テスト・Lint・ビルドなどの検証コマンドに見えるか。
+fn is_verification_command(code: &str) -> bool {
+    const RUNNERS: &[&str] = &[
+        "pnpm", "npm", "yarn", "bun", "npx", "deno", "cargo", "make", "just", "go", "pytest",
+        "python", "python3", "uv", "poetry", "tox", "ruff", "mypy", "tsc", "eslint", "biome",
+        "mvn", "gradle", "./gradlew", "bundle", "rake", "rspec", "mix", "dotnet", "swift",
+        "xcodebuild", "flutter", "dart", "composer", "phpunit",
+    ];
+    const VERIFY_WORDS: &[&str] = &[
+        "test", "lint", "check", "build", "typecheck", "type-check", "clippy", "fmt", "format",
+        "vet", "verify", "pytest", "ruff", "mypy", "tsc", "eslint", "biome", "rspec", "phpunit",
+    ];
+    let lower = code.to_ascii_lowercase();
+    let Some(first) = lower.split_whitespace().next() else {
+        return false;
+    };
+    let runner_ok = RUNNERS.contains(&first) || first.starts_with("scripts/") || first.starts_with("./scripts/");
+    runner_ok && VERIFY_WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// 1 行の自然言語ルールを分類する。
+///
+/// 決定論的ガードレールへ変換できるだけの具体的な対象（ファイル・パス・検証コマンド）が
+/// 本文から取れない場合は `None` を返す。対象を既定値で補うと、ルールと無関係なフックを
+/// 生成してしまうため。
 fn classify_soft_rule(
     text: &str,
     lower: &str,
 ) -> Option<(SoftRuleKind, Option<String>, HookStage)> {
-    let backticks: Vec<String> = backtick_re()
+    let codes: Vec<(usize, usize, String)> = backtick_re()
         .captures_iter(text)
-        .map(|c| c[1].trim().to_string())
+        .map(|c| {
+            let m = c.get(0).unwrap();
+            (m.start(), m.end(), c[1].trim().to_string())
+        })
         .collect();
+    let spans: Vec<(usize, usize)> = codes.iter().map(|(s, e, _)| (*s, *e)).collect();
+    let looks_like_path = |b: &str| b.contains('/') || b.contains('*') || b.contains('.');
 
     // 1. 秘密ファイル・.env の読み取り／コミット禁止
-    if (lower.contains(".env") || lower.contains("secret") || text.contains("秘密鍵") || text.contains("シークレット"))
-        && (lower.contains("never")
-            || lower.contains("do not")
-            || lower.contains("don't")
-            || text.contains("禁止")
-            || text.contains("しない")
-            || text.contains("触らない"))
-    {
-        let pat = backticks
+    //    読み取りを拒否する具体的なファイルが書かれている場合だけ対象にする
+    let negated = lower.contains("never")
+        || lower.contains("do not")
+        || lower.contains("don't")
+        || text.contains("禁止")
+        || text.contains("しない")
+        || text.contains("触らない");
+    if negated {
+        let secret_file = codes
             .iter()
-            .find(|b| b.contains(".env") || b.contains("secret") || b.contains(".key"))
+            .map(|(_, _, b)| b)
+            .find(|b| {
+                let bl = b.to_ascii_lowercase();
+                bl.contains(".env") || bl.contains("secret") || bl.ends_with(".key") || bl.ends_with(".pem")
+            })
             .cloned()
-            .unwrap_or_else(|| ".env".to_string());
-        return Some((SoftRuleKind::ForbidReadSecret, Some(pat), HookStage::PreToolUse));
+            .or_else(|| lower.contains(".env").then(|| ".env".to_string()));
+        if let Some(pat) = secret_file {
+            return Some((SoftRuleKind::ForbidReadSecret, Some(pat), HookStage::PreToolUse));
+        }
     }
 
     // 2. 特定ディレクトリ・生成ファイルの手編集禁止
-    let is_forbid_edit = (lower.contains("never edit")
-        || lower.contains("do not edit")
-        || lower.contains("don't edit")
-        || lower.contains("never modify")
-        || text.contains("手編集")
-        || text.contains("直接編集")
-        || text.contains("編集禁止")
-        || text.contains("書き換えない"))
-        && !backticks.is_empty();
-    if is_forbid_edit {
-        let pat = backticks
-            .iter()
-            .find(|b| b.contains('/') || b.contains('*') || b.contains('.'))
-            .or_else(|| backticks.first())
-            .cloned();
-        return Some((SoftRuleKind::ForbidEditPath, pat, HookStage::PreToolUse));
+    //    禁止語と同じ節にあるパスを対象にする（前の節の「〜を変更したら」の対象を拾わない）
+    const EN_FORBID: [&str; 4] = ["never edit", "do not edit", "don't edit", "never modify"];
+    const JA_FORBID: [&str; 4] = ["手編集", "直接編集", "編集禁止", "書き換えない"];
+    const JA_NEGATION: [&str; 6] = ["しない", "禁止", "不可", "ないこと", "避け", "ないで"];
+    let forbid_pos = EN_FORBID
+        .iter()
+        .filter_map(|k| lower.find(k))
+        .chain(JA_FORBID.iter().filter_map(|k| text.find(k)))
+        .min();
+    if let Some(pos) = forbid_pos {
+        let (cs, ce) = clause_bounds(text, pos, &spans);
+        let clause = &text[cs..ce];
+        let is_en = EN_FORBID.iter().any(|k| clause.to_ascii_lowercase().contains(k));
+        let is_ja = JA_NEGATION.iter().any(|n| clause.contains(n));
+        if is_en || is_ja {
+            let in_clause: Vec<&str> = codes
+                .iter()
+                .filter(|(s, _, _)| cs <= *s && *s < ce)
+                .map(|(_, _, b)| b.as_str())
+                .collect();
+            let pat = in_clause
+                .iter()
+                .find(|b| looks_like_path(b))
+                .or_else(|| in_clause.iter().find(|b| !b.contains(char::is_whitespace)))
+                .map(|b| b.to_string());
+            if let Some(pat) = pat {
+                return Some((SoftRuleKind::ForbidEditPath, Some(pat), HookStage::PreToolUse));
+            }
+        }
     }
 
-    // 3. 完了前・コミット前のテスト／Lint 必須ルール
-    let is_require_cmd = (lower.contains("must pass")
-        || lower.contains("always run")
-        || lower.contains("before commit")
-        || lower.contains("before every commit")
-        || lower.contains("before stopping")
+    // 3. 完了前・コミット前の検証コマンド必須ルール
+    //    本文に検証コマンドが書かれている場合だけ対象にし、書かれたコマンドをすべて実行する
+    let is_require = lower.contains("must")
+        || lower.contains("always")
+        || lower.contains("before")
         || text.contains("必ず")
-        || text.contains("テストを通"))
-        && (lower.contains("test")
-            || lower.contains("lint")
-            || lower.contains("check")
-            || lower.contains("build")
-            || !backticks.is_empty());
-    if is_require_cmd {
-        let cmd = backticks
-            .iter()
-            .find(|b| {
-                b.starts_with("pnpm ")
-                    || b.starts_with("npm ")
-                    || b.starts_with("cargo ")
-                    || b.starts_with("pytest")
-                    || b.starts_with("go test")
-            })
-            .cloned()
-            .or_else(|| {
-                if lower.contains("pnpm test") {
-                    Some("pnpm test".to_string())
-                } else if lower.contains("cargo test") {
-                    Some("cargo test".to_string())
-                } else {
-                    None
+        || text.contains("前に")
+        || text.contains("通す")
+        || text.contains("通して")
+        || text.contains("通過");
+    if is_require {
+        let mut cmds: Vec<String> = Vec::new();
+        for (_, _, b) in &codes {
+            if is_verification_command(b) && !cmds.contains(b) {
+                cmds.push(b.clone());
+            }
+        }
+        if cmds.is_empty() {
+            // バッククォートなしで書かれた代表的なコマンド
+            for plain in ["pnpm test", "npm test", "cargo test", "make test", "go test"] {
+                if lower.contains(plain) {
+                    cmds.push(plain.to_string());
                 }
-            });
-        return Some((SoftRuleKind::RequireCommandBeforeStop, cmd, HookStage::Stop));
+            }
+        }
+        if !cmds.is_empty() {
+            return Some((
+                SoftRuleKind::RequireCommandBeforeStop,
+                Some(cmds.join(" && ")),
+                HookStage::Stop,
+            ));
+        }
+    }
+
+    // 4. 義務・禁止の言い回しはあるが、フックで強制できる対象が本文にないルール。
+    //    自動変換はせず、レビューや運用で守る手動ルールとして一覧に残す
+    if is_obligation(text, lower) {
+        return Some((SoftRuleKind::Convention, None, HookStage::PreToolUse));
     }
 
     None
+}
+
+/// 義務・禁止を表す言い回しを含むか。
+fn is_obligation(text: &str, lower: &str) -> bool {
+    const JA: &[&str] = &[
+        "必ず", "禁止", "しない", "してはいけない", "てはならない", "ないこと", "べき", "厳守",
+    ];
+    const EN: &[&str] = &["never", "must", "always", "do not", "don't", "should not", "shouldn't"];
+    JA.iter().any(|k| text.contains(k)) || EN.iter().any(|k| lower.contains(k))
 }
 
 fn find_enforcement(
@@ -222,15 +307,20 @@ fn find_enforcement(
             None
         }
         SoftRuleKind::RequireCommandBeforeStop => {
-            if let Some(h) = hooks.iter().find(|h| {
-                h.stage == HookStage::Stop
-                    && (target.is_empty()
-                        || hook_matches_target(h, target)
-                        || h.command.contains("test"))
-            }) {
-                return Some(format!("Stop Hook ({})", h.command));
+            // 複数コマンドのルールは、各コマンドがいずれかの Stop フックで実行されていれば保護済み
+            let mut found: Vec<&str> = Vec::new();
+            for part in target.split(" && ").map(str::trim) {
+                let hook = hooks.iter().find(|h| {
+                    h.stage == HookStage::Stop
+                        && (part.is_empty()
+                            || hook_matches_target(h, part)
+                            || h.command.contains("test"))
+                })?;
+                if !found.contains(&hook.command.as_str()) {
+                    found.push(&hook.command);
+                }
             }
-            None
+            Some(format!("Stop Hook ({})", found.join(", ")))
         }
         SoftRuleKind::Convention => None,
     }
@@ -252,12 +342,7 @@ pub fn compile_soft_rule_to_guardrail(
 
     match rule.kind {
         SoftRuleKind::ForbidEditPath => {
-            let pattern = rule
-                .target_pattern
-                .as_deref()
-                .unwrap_or("generated/")
-                .trim()
-                .to_string();
+            let pattern = required_target(rule)?.to_string();
             let slug = slugify_pattern(&pattern);
             let script_rel = format!(".harness/hooks/block-edit-{slug}.sh");
             let script_content = format!(
@@ -310,7 +395,7 @@ exit 0
             writes.push((settings_path.to_string(), merged));
         }
         SoftRuleKind::ForbidReadSecret => {
-            let pattern = rule.target_pattern.as_deref().unwrap_or(".env");
+            let pattern = required_target(rule)?;
             let mut perms_map = root_val
                 .get("permissions")
                 .and_then(|v| v.as_object())
@@ -338,11 +423,7 @@ exit 0
             writes.push((settings_path.to_string(), merged));
         }
         SoftRuleKind::RequireCommandBeforeStop => {
-            let cmd = rule
-                .target_pattern
-                .as_deref()
-                .unwrap_or("pnpm test")
-                .to_string();
+            let cmd = required_target(rule)?.to_string();
             let slug = slugify_pattern(&cmd);
             let script_rel = format!(".harness/hooks/stop-verify-{slug}.sh");
             let script_content = format!(
@@ -351,16 +432,30 @@ exit 0
 # Source rule ({source}:{line}): {rule_text}
 set -eu
 
-if ! {cmd}; then
-  echo "[guardrail] Stop blocked: '{cmd}' failed. Fix failures before stopping." >&2
-  exit 2
+PAYLOAD="$(cat || true)"
+
+# 標準出力はフックの JSON 出力に使うため、コマンドの出力は標準エラーへ回す
+if ( {cmd} ) >&2; then
+  exit 0
 fi
-exit 0
+
+# Stop フックで継続中（stop_hook_active=true）なら、終了を止め続けて無限ループにならないよう許可し、
+# 失敗したことはユーザーへ警告として伝える
+if printf '%s' "$PAYLOAD" | grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true'; then
+  printf '%s\n' '{{"systemMessage": "[guardrail] {cmd_json} still fails. Stop was allowed to avoid a stop-hook loop; please check it manually."}}'
+  exit 0
+fi
+
+echo "[guardrail] Stop blocked: '{cmd_label}' failed. Fix failures before stopping." >&2
+exit 2
 "#,
                 source = rule.source_path,
                 line = rule.line_number,
                 rule_text = rule.text.replace('"', "'"),
-                cmd = cmd
+                cmd = cmd,
+                cmd_label = cmd.replace('\'', ""),
+                // シングルクォート内の JSON 文字列に埋め込むため、壊す文字を除く
+                cmd_json = cmd.replace(['\'', '"', '\\'], "")
             );
             writes.push((script_rel.clone(), script_content));
 
@@ -427,6 +522,21 @@ exit 0
     )
 }
 
+/// ガードレールの対象（パス・ファイル・コマンド）を取り出す。
+/// 取れないルールに既定値を補うと無関係なフックになるため、エラーにする。
+fn required_target(rule: &SoftRule) -> Result<&str> {
+    match rule.target_pattern.as_deref().map(str::trim) {
+        Some(t) if !t.is_empty() => Ok(t),
+        _ => bail!(
+            "{}",
+            crate::i18n::tr(
+                "ルール本文から対象のパス・ファイル・コマンドを特定できないため、フックを生成できません",
+                "Cannot generate a hook: no target path, file, or command could be identified in the rule text"
+            )
+        ),
+    }
+}
+
 fn slugify_pattern(s: &str) -> String {
     let mut out = String::new();
     for ch in s.chars() {
@@ -477,5 +587,157 @@ mod tests {
         assert_eq!(plan.changes.len(), 2);
         assert!(plan.changes[0].rel_path.starts_with(".harness/hooks/block-edit-"));
         assert!(plan.changes[0].executable);
+    }
+
+    fn classify(text: &str) -> Option<(SoftRuleKind, Option<String>)> {
+        classify_soft_rule(text, &text.to_ascii_lowercase()).map(|(k, p, _)| (k, p))
+    }
+
+    #[test]
+    fn rule_without_hookable_target_is_manual_convention() {
+        // 「必ず」とバッククォートがあるだけでは検証コマンド必須ルールにせず、手動運用ルールとして残す
+        for text in [
+            "このファイルと `docs/` を、作業中に得た知見で直接書き換えること。変更は必ず PR にする",
+            "`main` ブランチには必ず PR 経由でマージする",
+            "必ず `docs/architecture.md` を読んでから作業する",
+            "コミットメッセージは必ず `feat:` などの prefix をつける",
+            "テストは必ず `tests/` 配下に置く",
+            "`schema.prisma` を変更したら必ず `pnpm prisma generate` を実行する",
+            "シークレットをログに出力しない",
+            "API キーなどの secret をコードに直書きしない",
+            "`schema.prisma` を変更したら `pnpm prisma generate` を実行し、生成物は直接編集しない",
+            "Keep money as integer minor units (`amountMinor`), never floats.",
+        ] {
+            assert_eq!(classify(text), Some((SoftRuleKind::Convention, None)), "{text}");
+        }
+        // 義務・禁止の語がない記述はルールとして扱わない
+        assert_eq!(classify("`docs/` は直接編集してよい"), None);
+        assert_eq!(classify("Use the `/ship` command to open a PR when work is done."), None);
+    }
+
+    #[test]
+    fn extracts_every_verification_command() {
+        assert_eq!(
+            classify("PR前に必ず `pnpm lint` と `pnpm test` を通す"),
+            Some((
+                SoftRuleKind::RequireCommandBeforeStop,
+                Some("pnpm lint && pnpm test".into())
+            ))
+        );
+        assert_eq!(
+            classify("Run `make check` before commit"),
+            Some((SoftRuleKind::RequireCommandBeforeStop, Some("make check".into())))
+        );
+        assert_eq!(
+            classify("Always run `cargo test` before stopping"),
+            Some((SoftRuleKind::RequireCommandBeforeStop, Some("cargo test".into())))
+        );
+    }
+
+    #[test]
+    fn secret_rule_needs_a_concrete_file() {
+        // 読み取り対象のファイルが書かれていなければ、.env の Read 拒否は生成しない
+        assert_eq!(
+            classify("Never commit `.env.local`"),
+            Some((SoftRuleKind::ForbidReadSecret, Some(".env.local".into())))
+        );
+    }
+
+    #[test]
+    fn forbid_edit_targets_the_path_in_the_same_clause() {
+        // 「変更したら」の対象ではなく、「編集しない」と同じ節にあるパスを選ぶ
+        assert_eq!(
+            classify("依存の追加は `pnpm add` を使い、`package.json` を手編集しない"),
+            Some((SoftRuleKind::ForbidEditPath, Some("package.json".into())))
+        );
+        assert_eq!(
+            classify("`generated/` 配下は手編集しない"),
+            Some((SoftRuleKind::ForbidEditPath, Some("generated/".into())))
+        );
+    }
+
+    #[test]
+    fn compile_refuses_rule_without_target() {
+        // 対象が取れていないルールに既定値を補って、無関係なフックを生成しない
+        let rule = SoftRule {
+            id: "soft-rule-1".into(),
+            source_path: "AGENTS.md".into(),
+            line_number: 1,
+            text: "必ず PR にする".into(),
+            kind: SoftRuleKind::RequireCommandBeforeStop,
+            target_pattern: None,
+            enforced: false,
+            enforced_by: None,
+            suggested_stage: HookStage::Stop,
+        };
+        let tmp = TempDir::new().unwrap();
+        assert!(compile_soft_rule_to_guardrail(tmp.path(), &rule).is_err());
+    }
+
+    #[test]
+    fn stop_gate_runs_all_commands() {
+        let rule = SoftRule {
+            id: "soft-rule-1".into(),
+            source_path: "AGENTS.md".into(),
+            line_number: 1,
+            text: "PR前に必ず `pnpm lint` と `pnpm test` を通す".into(),
+            kind: SoftRuleKind::RequireCommandBeforeStop,
+            target_pattern: Some("pnpm lint && pnpm test".into()),
+            enforced: false,
+            enforced_by: None,
+            suggested_stage: HookStage::Stop,
+        };
+        let tmp = TempDir::new().unwrap();
+        let plan = compile_soft_rule_to_guardrail(tmp.path(), &rule).unwrap();
+        let script = &plan.changes[0].new_content;
+        assert!(script.contains("if ( pnpm lint && pnpm test ) >&2; then"), "{script}");
+    }
+
+    /// 生成した Stop ゲートを実際に sh で実行し、終了コードと標準出力を返す。
+    fn run_stop_gate(cmd: &str, payload: &str) -> (i32, String) {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let rule = SoftRule {
+            id: "soft-rule-1".into(),
+            source_path: "AGENTS.md".into(),
+            line_number: 1,
+            text: "必ず検証する".into(),
+            kind: SoftRuleKind::RequireCommandBeforeStop,
+            target_pattern: Some(cmd.into()),
+            enforced: false,
+            enforced_by: None,
+            suggested_stage: HookStage::Stop,
+        };
+        let tmp = TempDir::new().unwrap();
+        let plan = compile_soft_rule_to_guardrail(tmp.path(), &rule).unwrap();
+        let script = tmp.path().join("gate.sh");
+        fs::write(&script, &plan.changes[0].new_content).unwrap();
+        let mut child = Command::new("sh")
+            .arg(&script)
+            .current_dir(tmp.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    #[test]
+    fn stop_gate_blocks_first_failure_only() {
+        // 1回目の失敗は終了をブロックする
+        let (code, _) = run_stop_gate("false", r#"{"hook_event_name":"Stop","stop_hook_active":false}"#);
+        assert_eq!(code, 2);
+        // Stop フックによる継続中（stop_hook_active=true）は無限ループを避けて終了を許し、ユーザーへ警告を出す
+        let (code, stdout) =
+            run_stop_gate("echo noisy-test-log && false", r#"{"hook_event_name":"Stop", "stop_hook_active": true}"#);
+        assert_eq!(code, 0);
+        let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+        assert!(v["systemMessage"].as_str().unwrap().contains("false"));
+        // 成功していれば常に終了を許す
+        let (code, stdout) = run_stop_gate("true", r#"{"stop_hook_active":false}"#);
+        assert_eq!((code, stdout.as_str()), (0, ""));
     }
 }

@@ -392,6 +392,10 @@ export const en: Messages = {
   'guardrails.softRules.softOnly': 'Soft Only',
   'guardrails.softRules.enforcedBy': 'Enforced by: {by}',
   'guardrails.softRules.generate': 'Generate {stage} Guardrail',
+  'guardrails.softRules.manualCount': 'Manual {count}',
+  'guardrails.softRules.manual': 'Manual',
+  'guardrails.softRules.manualHint':
+    'No hook-enforceable target (path, file, or verification command) appears in the rule text, so it is not converted automatically. Keep it through review and team practice.',
 
   // Execution Lab View
   'lab.diag.title': 'Actionable Harness Diagnostics',

@@ -389,6 +389,10 @@ export const ja = {
   'guardrails.softRules.softOnly': 'Soft Only (お願い)',
   'guardrails.softRules.enforcedBy': '強制元: {by}',
   'guardrails.softRules.generate': '{stage} ガードレールを生成',
+  'guardrails.softRules.manualCount': '手動運用 {count}',
+  'guardrails.softRules.manual': '手動運用',
+  'guardrails.softRules.manualHint':
+    '本文にフックで強制できる対象（パス・ファイル・検証コマンド）がないため、自動変換はしません。レビューや運用で守るルールです。',
 
   // Execution Lab View
   'lab.diag.title': 'Actionable Harness Diagnostics',
