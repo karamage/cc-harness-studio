@@ -13,7 +13,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::WindowBuilder;
 use tokio::runtime::Handle;
-use wry::WebViewBuilder;
+use wry::{NewWindowResponse, WebViewBuilder};
 
 const APP_NAME: &str = "CC Harness Studio";
 
@@ -43,9 +43,26 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
         .build(&event_loop)?;
 
     // UI 側はネイティブメニューが ⌘O を処理することを知る必要がある（二重ダイアログ防止）
+    let studio_origin = origin_of(url).unwrap_or_default();
     let webview = WebViewBuilder::new()
         .with_url(url)
         .with_initialization_script("window.__HC_DESKTOP__ = true;")
+        // WKWebView は target="_blank" / window.open をハンドラなしでは黙って捨てるため、
+        // 外部 URL は既定ブラウザで開き、アプリ内には新しいウィンドウを作らない
+        .with_new_window_req_handler(|target, _features| {
+            if is_external_web_url(&target) {
+                open_in_browser(&target);
+            }
+            NewWindowResponse::Deny
+        })
+        // 同じウィンドウ内で外部サイトへ遷移するとスタジオ画面に戻れなくなるので、ブラウザへ回す
+        .with_navigation_handler(move |target| {
+            if is_external_web_url(&target) && !is_same_origin(&target, &studio_origin) {
+                open_in_browser(&target);
+                return false;
+            }
+            true
+        })
         .with_devtools(cfg!(debug_assertions))
         .build(&window)?;
 
@@ -238,6 +255,34 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
     });
 }
 
+/// `http(s)://host[:port]` の形をした URL かどうか。
+fn is_external_web_url(target: &str) -> bool {
+    let lower = target.to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// URL からオリジン（`scheme://host[:port]`）を取り出す。
+fn origin_of(target: &str) -> Option<String> {
+    let (scheme, rest) = target.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!("{}://{}", scheme.to_ascii_lowercase(), authority.to_ascii_lowercase()))
+}
+
+/// 遷移先がローカルスタジオサーバーと同じオリジンかどうか。
+fn is_same_origin(target: &str, studio_origin: &str) -> bool {
+    !studio_origin.is_empty() && origin_of(target).as_deref() == Some(studio_origin)
+}
+
+/// 既定ブラウザで URL を開く。失敗はログに残すだけにする。
+fn open_in_browser(target: &str) {
+    if let Err(e) = open::that_detached(target) {
+        tracing::warn!("ブラウザで URL を開けませんでした ({target}): {e}");
+    }
+}
+
 /// サーバー側の状態でリポジトリを切り替える（UI へは WebSocket で通知される）。
 fn open_repo(rt: &Handle, state: &Arc<StudioState>, path: PathBuf) {
     let st = state.clone();
@@ -321,4 +366,30 @@ fn system_locale() -> Locale {
         }
     }
     Locale::from_tag("ja")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 外部_url_の判定() {
+        assert!(is_external_web_url("https://github.com/o/r/pull/1"));
+        assert!(is_external_web_url("HTTP://example.com"));
+        assert!(!is_external_web_url("about:blank"));
+        assert!(!is_external_web_url("blob:http://127.0.0.1:4173/x"));
+    }
+
+    #[test]
+    fn オリジンの抽出と比較() {
+        assert_eq!(
+            origin_of("http://127.0.0.1:4173/?mode=review#x").as_deref(),
+            Some("http://127.0.0.1:4173")
+        );
+        assert_eq!(origin_of("about:blank"), None);
+        let studio = origin_of("http://127.0.0.1:4173").unwrap();
+        assert!(is_same_origin("http://127.0.0.1:4173/api/state", &studio));
+        assert!(!is_same_origin("https://github.com/o/r/pull/1", &studio));
+        assert!(!is_same_origin("http://127.0.0.1:4173/", ""));
+    }
 }
