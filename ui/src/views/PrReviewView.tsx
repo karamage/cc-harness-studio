@@ -35,6 +35,7 @@ import {
   MECHANIZABILITY_META,
   MECHANISM_LABELS,
   STATUS_META,
+  type AiPlanResult,
   type ApplyTargetKind,
   type ImprovementActionItem,
   type ImprovementStatus,
@@ -164,6 +165,9 @@ export function PrReviewView({
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [previewingKey, setPreviewingKey] = useState<string | null>(null);
+  // AI 修正案（claude -p 読み取り専用）の実行中 ID と、改善アイテムごとの結果
+  const [aiPlanningId, setAiPlanningId] = useState<string | null>(null);
+  const [aiPlans, setAiPlans] = useState<Record<string, AiPlanResult>>({});
 
   // モーダル: 手動追加 / レポート出力 / JSONインポート
   const [showAddForm, setShowAddForm] = useState(false);
@@ -353,6 +357,34 @@ export function PrReviewView({
       notify('err', String(e));
     } finally {
       setPreviewingKey(null);
+    }
+  };
+
+  const handleAiPlan = async (improvementId: string) => {
+    setAiPlanningId(improvementId);
+    try {
+      const res = await prReviewApi.aiPlan(improvementId, 'sonnet');
+      setAiPlans((prev) => ({ ...prev, [improvementId]: res }));
+      if (res.plan) {
+        onStagePlan(res.plan);
+        notify(
+          'ok',
+          en
+            ? 'AI proposal is ready. Review the diff before applying.'
+            : 'AI 修正案を作成しました。Diff を確認してから適用してください',
+        );
+      } else {
+        notify(
+          'ok',
+          en
+            ? 'AI proposed no applicable diff. See the result below.'
+            : 'AI は Diff にできる変更を提案しませんでした。結果を確認してください',
+        );
+      }
+    } catch (e) {
+      notify('err', String(e));
+    } finally {
+      setAiPlanningId(null);
     }
   };
 
@@ -1314,6 +1346,30 @@ export function PrReviewView({
                                       <div className="flex flex-wrap gap-2">
                                         <button
                                           type="button"
+                                          disabled={
+                                            aiPlanningId !== null ||
+                                            previewingKey !== null ||
+                                            !preflight?.claude_available
+                                          }
+                                          onClick={() => void handleAiPlan(item.id)}
+                                          title={
+                                            preflight?.claude_available
+                                              ? 'claude -p（読み取り専用）が指摘本文とリポジトリを読んで修正案を作ります'
+                                              : 'claude CLI が見つからないため利用できません'
+                                          }
+                                          className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600/85 hover:bg-violet-500 disabled:opacity-50 disabled:hover:bg-violet-600/85 px-2.5 py-1.5 text-[11px] font-semibold text-white transition"
+                                        >
+                                          {aiPlanningId === item.id ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                            <Sparkles className="w-3.5 h-3.5" />
+                                          )}
+                                          {aiPlanningId === item.id
+                                            ? 'AI が修正案を作成中…'
+                                            : 'AI で修正案を作る'}
+                                        </button>
+                                        <button
+                                          type="button"
                                           disabled={previewingKey !== null}
                                           onClick={() =>
                                             void handlePreviewPlan(item.id, 'harness_rule')
@@ -1363,6 +1419,20 @@ export function PrReviewView({
                                           Issue用MDコピー
                                         </button>
                                       </div>
+                                      {aiPlans[item.id] && (
+                                        <AiPlanPanel
+                                          result={aiPlans[item.id]}
+                                          onShowDiff={onStagePlan}
+                                          onCopy={(text, label) => void copyText(text, label)}
+                                          onClose={() =>
+                                            setAiPlans((prev) => {
+                                              const next = { ...prev };
+                                              delete next[item.id];
+                                              return next;
+                                            })
+                                          }
+                                        />
+                                      )}
                                       <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-400">
                                         <button
                                           type="button"
@@ -2022,6 +2092,120 @@ function InventoryPills({ inventory }: { inventory: PrReviewWorkspaceState['inve
           Spec/Prose 仕様書: {inventory.has_specs ? 'あり' : 'なし'}
         </span>
       </div>
+    </div>
+  );
+}
+
+interface AiPlanPanelProps {
+  result: AiPlanResult;
+  onShowDiff: (plan: TransactionPlan) => void;
+  onCopy: (text: string, label: string) => void;
+  onClose: () => void;
+}
+
+/** AI 修正案の結果（Diff 対象・変更不要の理由・手動で適用する提案）を表示する。 */
+function AiPlanPanel({ result, onShowDiff, onCopy, onClose }: AiPlanPanelProps) {
+  const plan = result.plan;
+  return (
+    <div className="rounded-lg border border-violet-500/30 bg-violet-500/8 p-3 space-y-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[11px] font-semibold text-violet-200 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5" />
+          AI 修正案
+          <span className="font-normal text-slate-400">
+            （{result.model} / {new Date(result.generated_at).toLocaleString()}）
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-slate-500 hover:text-slate-300"
+          aria-label="閉じる"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {result.summary && (
+        <p className="text-xs leading-relaxed text-slate-200 whitespace-pre-wrap">{result.summary}</p>
+      )}
+
+      {result.no_change_reason && (
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200 whitespace-pre-wrap">
+          変更不要と判断: {result.no_change_reason}
+        </div>
+      )}
+
+      {plan && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-300">
+              Diff で適用できる変更（{plan.changes.length} 件）
+            </span>
+            <button
+              type="button"
+              onClick={() => onShowDiff(plan)}
+              className="inline-flex items-center gap-1 rounded-md bg-violet-600/80 hover:bg-violet-500 px-2 py-1 text-[11px] font-semibold text-white"
+            >
+              <FileCode2 className="w-3 h-3" />
+              Diff を表示
+            </button>
+          </div>
+          <ul className="space-y-0.5">
+            {plan.changes.map((c) => (
+              <li key={c.rel_path} className="font-mono text-[11px] text-slate-300">
+                {c.operation === 'create' ? '+ ' : '~ '}
+                {c.rel_path}
+              </li>
+            ))}
+          </ul>
+          {result.registered_stop_hooks.length > 0 && (
+            <div className="text-[11px] text-slate-400">
+              Stop Hook に登録:{' '}
+              <span className="font-mono text-slate-300">
+                {result.registered_stop_hooks.join(', ')}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {result.manual_suggestions.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[11px] font-semibold text-slate-300">
+            手動で適用する提案（Diff の対象外）
+          </div>
+          {result.manual_suggestions.map((m, idx) => (
+            <div
+              key={`${m.rel_path}-${idx}`}
+              className="rounded-md border border-[#1d273b] bg-[#0b101b] p-2.5 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] text-slate-200 break-all">
+                  {m.rel_path || '(パス指定なし)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCopy(m.content, m.rel_path || '提案')}
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200"
+                >
+                  <ClipboardCopy className="w-3 h-3" />
+                  コピー
+                </button>
+              </div>
+              {m.blocked_reason && (
+                <div className="text-[11px] text-rose-300">Diff にしなかった理由: {m.blocked_reason}</div>
+              )}
+              {m.rationale && (
+                <div className="text-[11px] text-slate-400 whitespace-pre-wrap">{m.rationale}</div>
+              )}
+              <pre className="rounded border border-[#1d273b] bg-[#070a12] p-2 text-[11px] font-mono text-emerald-200/90 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-64">
+                {m.content}
+              </pre>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

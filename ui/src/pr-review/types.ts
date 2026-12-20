@@ -1,3 +1,5 @@
+import type { TransactionPlan } from '../types';
+
 export type SignalSource = 'review_thread' | 'review_body' | 'issue_comment' | 'pr_checklist';
 
 export type PatternCategory =
@@ -181,6 +183,27 @@ export interface AiDeepAnalysis {
   model: string;
   executive_summary: string;
   findings: AiDeepFinding[];
+}
+
+/** Diff にできず、人が手で適用する AI の提案。 */
+export interface AiManualSuggestion {
+  rel_path: string;
+  content: string;
+  rationale: string;
+  /** AI がハーネスファイルとして出したが Studio が受け付けなかった理由。 */
+  blocked_reason: string | null;
+}
+
+/** 改善アイテムごとの AI 修正案（`claude -p` 読み取り専用）。 */
+export interface AiPlanResult {
+  improvement_id: string;
+  generated_at: string;
+  model: string;
+  summary: string;
+  no_change_reason: string | null;
+  plan: TransactionPlan | null;
+  manual_suggestions: AiManualSuggestion[];
+  registered_stop_hooks: string[];
 }
 
 export interface CategoryStat {

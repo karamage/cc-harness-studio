@@ -5,6 +5,7 @@
 //! 改善バックログと時系列スナップショットで継続的に改善を回せるようにする。
 
 pub mod ai_deep;
+pub mod ai_plan;
 pub mod analyzer;
 pub mod api;
 pub mod cli;
