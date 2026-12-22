@@ -76,6 +76,7 @@ export interface SkillBundle {
   references: BundledFile[];
   examples: BundledFile[];
   referenced_by: string[];
+  auto_invocation_disabled: boolean;
 }
 
 export interface McpServer {

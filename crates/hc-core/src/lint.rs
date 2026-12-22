@@ -374,7 +374,8 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
 
     // 7. 孤立スキル＆発火条件品質チェック（Optimization）
     for skill in &graph.skills {
-        if skill.referenced_by.is_empty() {
+        // 自動発火が有効なスキルは参照がなくても発動するため、孤立の対象から外す
+        if skill.is_orphan() {
             diags.push(Diagnostic {
                 id: next_id(),
                 broken_import: None,
@@ -388,12 +389,12 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
                 },
                 detail: if en {
                     format!(
-                        "Skill `{}` is not explicitly referenced by any workflow, command, agent, or AGENTS.md.",
+                        "Skill `{}` disables auto-invocation (`disable-model-invocation: true`) and is not referenced by any workflow, command, agent, or AGENTS.md, so it only runs when a user invokes it manually.",
                         skill.name
                     )
                 } else {
                     format!(
-                        "スキル `{}` はワークフロー・コマンド・エージェント・AGENTS.md のいずれからも明示参照されていません。",
+                        "スキル `{}` は自動発火が無効（`disable-model-invocation: true`）で、ワークフロー・コマンド・エージェント・AGENTS.md のいずれからも参照されていないため、ユーザーが手動で呼び出したときしか実行されません。",
                         skill.name
                     )
                 },
@@ -404,8 +405,12 @@ pub fn run_diagnostics(graph: &HarnessGraph) -> Vec<Diagnostic> {
             });
         }
         let desc_lower = skill.description.to_ascii_lowercase();
-        if skill.description.trim().len() < 20
-            || (!desc_lower.contains("use ") && !skill.description.contains("とき") && !skill.description.contains("場合"))
+        // 自動発火が無効なスキルは description で発動しないため、発火条件の質を問わない
+        if !skill.auto_invocation_disabled
+            && (skill.description.trim().len() < 20
+                || (!desc_lower.contains("use ")
+                    && !skill.description.contains("とき")
+                    && !skill.description.contains("場合")))
         {
             diags.push(Diagnostic {
                 id: next_id(),

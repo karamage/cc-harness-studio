@@ -358,7 +358,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 |---|---|---|
 | `Blocker` | Broken or unsafe harness wiring that fails at runtime | Broken `@import`, unset `$CLAUDE_FILE_PATHS` in hook, missing hook script, unbounded feedback loop |
 | `Warning` | High-risk drift or missing deterministic enforcement | Unrestricted subagent tools, unprotected Soft Rule, `AGENTS.md`/`CLAUDE.md` duplication, context budget exceeded |
-| `Optimization` | Hygiene and discoverability improvements | Uncompiled workflow, orphan skill, weak skill `description` trigger, missing `Stop` hook |
+| `Optimization` | Hygiene and discoverability improvements | Uncompiled workflow, orphan skill (auto-invocation disabled and unreferenced), weak skill `description` trigger, missing `Stop` hook |
 
 ## 🏗 How it works
 
