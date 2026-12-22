@@ -22,7 +22,7 @@ mod shell_env;
 mod spec_api;
 mod state;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use hc_core::compiler::{CompileOptions, compile_loop_graph};
 use hc_core::ir::DiagnosticSeverity;
@@ -43,7 +43,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// 開くリポジトリパス（省略時はカレントディレクトリまたはサンプルリポジトリ）
+    /// 対象リポジトリのパス（省略時はカレントディレクトリ。desktop / studio は前回のフォルダやサンプルを開く場合あり）
     #[arg(global = true, long)]
     repo: Option<PathBuf>,
 }
@@ -110,16 +110,16 @@ fn main() -> Result<()> {
     match cli.command {
         Some(Commands::Doctor(opts)) => hc_doctor::cli::run(opts, cli.repo),
         Some(Commands::Mcp(opts)) => hc_mcp::run(opts, cli.repo),
-        None => run_desktop(resolve_initial_repo(cli.repo, true)),
-        Some(Commands::Desktop { path }) => run_desktop(resolve_initial_repo(path.or(cli.repo), true)),
+        None => run_desktop(resolve_initial_repo(cli.repo)),
+        Some(Commands::Desktop { path }) => run_desktop(resolve_initial_repo(path.or(cli.repo))),
         Some(Commands::Studio { path, port, open }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo), true);
+            let repo = resolve_initial_repo(path.or(cli.repo));
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(run_studio_server(repo, port, open))
         }
         Some(Commands::Review(opts)) => pr_review::cli::run(opts, cli.repo),
         Some(Commands::Check { path, json }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo), false);
+            let repo = resolve_cli_repo(path.or(cli.repo))?;
             run_cli_check(repo, json)
         }
         Some(Commands::Compile {
@@ -127,7 +127,7 @@ fn main() -> Result<()> {
             workflow,
             write,
         }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo), false);
+            let repo = resolve_cli_repo(path.or(cli.repo))?;
             run_cli_compile(repo, workflow, write)
         }
         Some(Commands::Run {
@@ -135,21 +135,36 @@ fn main() -> Result<()> {
             workflow,
             execute_gates,
         }) => {
-            let repo = resolve_initial_repo(path.or(cli.repo), false);
+            let repo = resolve_cli_repo(path.or(cli.repo))?;
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(run_cli_workflow(repo, workflow, execute_gates))
         }
     }
 }
 
-/// 初期リポジトリを決定する。
-/// 優先順位: 明示パス → カレントディレクトリ（安全かつハーネス資産あり）→ 前回開いていたフォルダ（GUI のみ）→ サンプル → 安全なカレントディレクトリ → 空ワークスペース。
+/// ヘッドレス CLI の対象リポジトリを決定する。
+/// 別のリポジトリを黙って診断・変更しないよう、明示パスかカレントディレクトリ以外は使わず、無効なら失敗させる。
+fn resolve_cli_repo(explicit: Option<PathBuf>) -> Result<PathBuf> {
+    let path = explicit.unwrap_or_else(|| PathBuf::from("."));
+    let repo = path
+        .canonicalize()
+        .with_context(|| format!("リポジトリを開けません: {}", path.display()))?;
+    if !repo.is_dir() {
+        bail!("リポジトリのパスがディレクトリではありません: {}", path.display());
+    }
+    if state::is_unsafe_repo_root(&repo) {
+        bail!("対象の範囲が広すぎます。リポジトリを指定してください: {}", repo.display());
+    }
+    Ok(repo)
+}
+
+/// GUI（デスクトップ・Web スタジオ）の初期リポジトリを決定する。
+/// 優先順位: 明示パス → カレントディレクトリ（安全かつハーネス資産あり）→ 前回開いていたフォルダ → サンプル → 安全なカレントディレクトリ → 空ワークスペース。
 /// Finder から起動した `.app` ではカレントディレクトリが `/` になるため、`/` やホーム直下を誤って開かないよう遮断する。
-fn resolve_initial_repo(explicit: Option<PathBuf>, restore_last: bool) -> PathBuf {
+fn resolve_initial_repo(explicit: Option<PathBuf>) -> PathBuf {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     resolve_initial_repo_with(
         explicit,
-        restore_last,
         &cwd,
         || state::last_opened_repo(),
         || server::find_sample_repo(),
@@ -159,7 +174,6 @@ fn resolve_initial_repo(explicit: Option<PathBuf>, restore_last: bool) -> PathBu
 
 fn resolve_initial_repo_with<FLast, FSample, FFallback>(
     explicit: Option<PathBuf>,
-    restore_last: bool,
     cwd: &std::path::Path,
     last_opened: FLast,
     sample_repo: FSample,
@@ -186,16 +200,15 @@ where
     if cwd_safe
         && (hc_core::mcp::Client::ALL.iter().any(|c| cwd.join(c.path()).is_file())
             || cwd.join("AGENTS.md").exists()
+            || cwd.join("CLAUDE.md").exists()
             || cwd.join(".claude").exists()
             || cwd.join(".harness").exists())
     {
         return cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     }
-    if restore_last {
-        if let Some(last) = last_opened() {
-            if !state::is_unsafe_repo_root(&last) {
-                return last;
-            }
+    if let Some(last) = last_opened() {
+        if !state::is_unsafe_repo_root(&last) {
+            return last;
         }
     }
     if let Some(sample) = sample_repo() {
@@ -336,7 +349,6 @@ mod tests {
         // Finder 起動時は cwd = "/"。履歴もサンプルも無い場合、"/" ではなく安全なワークスペースへフォールバックする
         let resolved = resolve_initial_repo_with(
             None,
-            true,
             std::path::Path::new("/"),
             || None,
             || None,
@@ -347,7 +359,6 @@ mod tests {
         // サンプルが同梱されていれば "/" ではなくサンプルを開く
         let with_sample = resolve_initial_repo_with(
             None,
-            true,
             std::path::Path::new("/"),
             || None,
             || Some(sample.path().to_path_buf()),
@@ -359,7 +370,6 @@ mod tests {
         if let Some(home) = dirs::home_dir() {
             let from_home = resolve_initial_repo_with(
                 None,
-                true,
                 &home,
                 || None,
                 || Some(sample.path().to_path_buf()),
@@ -373,12 +383,23 @@ mod tests {
         std::fs::write(project.path().join("AGENTS.md"), "# Demo\n").unwrap();
         let from_project = resolve_initial_repo_with(
             None,
-            true,
             project.path(),
             || None,
             || Some(sample.path().to_path_buf()),
             || fallback.path().to_path_buf(),
         );
         assert_eq!(from_project, project.path().canonicalize().unwrap());
+
+        // CLAUDE.md だけのプロジェクトも、前回のフォルダやサンプルより優先する
+        let claude_only = tempfile::tempdir().unwrap();
+        std::fs::write(claude_only.path().join("CLAUDE.md"), "# Demo\n").unwrap();
+        let from_claude_only = resolve_initial_repo_with(
+            None,
+            claude_only.path(),
+            || Some(project.path().to_path_buf()),
+            || Some(sample.path().to_path_buf()),
+            || fallback.path().to_path_buf(),
+        );
+        assert_eq!(from_claude_only, claude_only.path().canonicalize().unwrap());
     }
 }
