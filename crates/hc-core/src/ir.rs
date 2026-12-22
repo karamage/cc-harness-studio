@@ -94,6 +94,17 @@ pub struct SkillBundle {
     pub references: Vec<BundledFile>,
     pub examples: Vec<BundledFile>,
     pub referenced_by: Vec<String>,
+    /// `disable-model-invocation: true` により description からの自動発火が無効か。
+    #[serde(default)]
+    pub auto_invocation_disabled: bool,
+}
+
+impl SkillBundle {
+    /// 自動発火せず、どこからも明示参照されていない孤立スキルか。
+    /// 自動発火が有効なスキルは description だけで発動するため、参照がなくても孤立とみなさない。
+    pub fn is_orphan(&self) -> bool {
+        self.auto_invocation_disabled && self.referenced_by.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

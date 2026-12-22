@@ -726,6 +726,10 @@ fn parse_skill_bundle(
         t
     };
 
+    let auto_invocation_disabled = parsed
+        .get_str("disable-model-invocation")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+
     let frontmatter_tokens = estimate_tokens(parsed.raw_frontmatter.as_deref().unwrap_or(&description));
     let body_tokens = estimate_tokens(&parsed.body);
 
@@ -798,6 +802,7 @@ fn parse_skill_bundle(
         references,
         examples,
         referenced_by: Vec::new(),
+        auto_invocation_disabled,
     }
 }
 
@@ -1478,7 +1483,7 @@ fn build_topology(graph: &HarnessGraph) -> (Vec<TopologyNode>, Vec<TopologyEdge>
                 tone: "emerald".into(),
             });
         }
-        if skill.referenced_by.is_empty() {
+        if skill.is_orphan() {
             badges.push(NodeBadge {
                 text: "Orphan".into(),
                 tone: "amber".into(),
@@ -1707,6 +1712,75 @@ mod tests {
         );
         assert!(sim.total_tokens > 0);
         assert!(sim.layers.iter().any(|l| l.rel_path == "packages/api/AGENTS.md"));
+    }
+
+    #[test]
+    fn reports_orphan_only_for_unreferenced_skills_without_auto_invocation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        for (name, extra) in [
+            ("auto-default", ""),
+            ("auto-explicit", "disable-model-invocation: false\n"),
+            ("manual-unreferenced", "disable-model-invocation: true\n"),
+            ("manual-referenced", "disable-model-invocation: true\n"),
+        ] {
+            let dir = root.join(".claude/skills").join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: Use when verifying orphan detection.\n{extra}---\n\nBody.\n"),
+            )
+            .unwrap();
+        }
+        fs::write(root.join("AGENTS.md"), "# Guide\n\nRun `manual-referenced` before release.\n").unwrap();
+
+        let graph = scan_repository(root).unwrap();
+        assert_eq!(graph.skills.len(), 4);
+
+        let orphan_diags: Vec<_> = graph
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "ORPHAN_SKILL")
+            .filter_map(|d| d.target_node_id.as_deref())
+            .collect();
+        assert_eq!(orphan_diags, ["skill:manual-unreferenced"]);
+
+        // トポロジーのバッジも診断と同じ判定になること
+        let orphan_badges: Vec<_> = graph
+            .topology_nodes
+            .iter()
+            .filter(|n| n.badges.iter().any(|b| b.text == "Orphan"))
+            .map(|n| n.id.as_str())
+            .collect();
+        assert_eq!(orphan_badges, ["skill:manual-unreferenced"]);
+    }
+
+    #[test]
+    fn reports_weak_trigger_only_for_auto_invocable_skills() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        for (name, extra) in [
+            ("auto-weak", ""),
+            ("manual-weak", "disable-model-invocation: true\n"),
+        ] {
+            let dir = root.join(".claude/skills").join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: Deploys.\n{extra}---\n\nBody.\n"),
+            )
+            .unwrap();
+        }
+
+        let graph = scan_repository(root).unwrap();
+        assert_eq!(graph.skills.len(), 2);
+        let weak: Vec<_> = graph
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "WEAK_SKILL_TRIGGER")
+            .filter_map(|d| d.target_node_id.as_deref())
+            .collect();
+        assert_eq!(weak, ["skill:auto-weak"]);
     }
 
     #[test]

@@ -360,7 +360,7 @@ cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-g
 |---|---|---|
 | `Blocker` | 実行時に確実に壊れる・暴走リスクがある構造欠陥 | リンク切れ `@import`、フックの `$CLAUDE_FILE_PATHS` 誤記、フックスクリプト不在、反復上限なしループ |
 | `Warning` | 意図せぬ逸脱やガード欠如のリスク | 全ツール無制限エージェント、未保護の Soft Rule、`AGENTS.md`/`CLAUDE.md` 重複、コンテキスト予算超過 |
-| `Optimization` | 運用性・自律発火精度を高める改善提案 | 未コンパイルのワークフロー、孤立スキル、曖昧なスキル発火 `description`、`Stop` フック未設定 |
+| `Optimization` | 運用性・自律発火精度を高める改善提案 | 未コンパイルのワークフロー、孤立スキル（自動発火が無効でどこからも未参照）、曖昧なスキル発火 `description`、`Stop` フック未設定 |
 
 ## 🏗 仕組み
 
