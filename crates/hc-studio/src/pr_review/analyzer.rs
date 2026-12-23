@@ -1,6 +1,7 @@
 //! PR レビューコメント・PR チェックリストからの反復指摘抽出、
 //! 機械的チェックへの置換可能性判定、改善バックログのマージ＆再発追跡エンジン。
 
+use super::ai_scan::AI_PATTERN_PREFIX;
 use super::model::{
     CategoryStat, ImprovementActionItem, ImprovementStatus, Mechanizability, MechanismKind,
     PatternCategory, PrSummary, RawPullRequest, RecurringPattern, RepoCheckInventory,
@@ -14,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// 解析結果の一式。
 pub struct AnalysisOutput {
     pub prs: Vec<PrSummary>,
+    /// 分類前の全指摘（AI モードの入力に使う）。
+    pub signals: Vec<ReviewSignal>,
     pub patterns: Vec<RecurringPattern>,
 }
 
@@ -149,7 +152,8 @@ pub fn analyze_pull_requests(
     }
 
     // 2件以上の PR に繰り返し現れる手作業チェックリスト項目をシグナル化
-    for (_norm, entries) in checklist_occurrences {
+    for (norm, entries) in checklist_occurrences {
+        let item_key = short_hash(&norm);
         let distinct_prs: BTreeSet<u64> = entries.iter().map(|e| e.0).collect();
         if distinct_prs.len() < 2 {
             continue;
@@ -162,7 +166,8 @@ pub fn analyze_pull_requests(
                 keywords.push("manual-checklist".to_string());
             }
             let sig = ReviewSignal {
-                id: format!("pr{}-chk-{}", pr_number, idx),
+                // 同じ PR の別項目と ID が衝突しないよう、項目のハッシュを含める
+                id: format!("pr{pr_number}-chk-{item_key}-{idx}"),
                 pr_number,
                 pr_title,
                 pr_url,
@@ -238,7 +243,11 @@ pub fn analyze_pull_requests(
         })
         .collect();
 
-    AnalysisOutput { prs, patterns }
+    AnalysisOutput {
+        prs,
+        signals,
+        patterns,
+    }
 }
 
 /// 挨拶・LGTM・返答のみなどのノイズコメントを除外する。
@@ -714,14 +723,7 @@ fn cluster_into_patterns(
             guidance.mechanizability,
             category,
         );
-        let priority = if priority_score >= 70 {
-            "high"
-        } else if priority_score >= 45 {
-            "medium"
-        } else {
-            "low"
-        }
-        .to_string();
+        let priority = priority_label(priority_score).to_string();
 
         let stable_id = format!("pat-{}", short_hash(&bucket_key));
 
@@ -1129,7 +1131,15 @@ fn build_pattern_guidance(
     }
 }
 
-fn compute_priority_score(
+pub(super) fn priority_label(score: u32) -> &'static str {
+    match score {
+        70.. => "high",
+        45.. => "medium",
+        _ => "low",
+    }
+}
+
+pub(super) fn compute_priority_score(
     pr_count: usize,
     occurrence_count: usize,
     reviewer_count: usize,
@@ -1154,13 +1164,24 @@ fn compute_priority_score(
 
 /// 既存の改善バックログと最新スキャンの反復パターンをマージし、
 /// ステータス・担当者・メモを保持しつつ「再発検知」「検証可能通知」を自動計算する。
+///
+/// `fallback` は AI モードのときのルールベースの分類結果。AI が既知パターンを返さなくても、
+/// ルール由来の項目を誤って「再発 0 件」にしないための実測値として使い、新規項目は作らない。
+/// `ai_absence_known` が `false` なら、AI 由来の項目は見つからなくても未計測として前回の値を残す
+/// （ルールモードでの調査と、一部の指摘しか AI に渡せなかった調査が該当する）。
 pub fn merge_improvements(
     existing: &[ImprovementActionItem],
     patterns: &[RecurringPattern],
+    fallback: &[RecurringPattern],
+    ai_absence_known: bool,
     now_iso: &str,
 ) -> Vec<ImprovementActionItem> {
-    let pattern_map: BTreeMap<&str, &RecurringPattern> =
-        patterns.iter().map(|p| (p.id.as_str(), p)).collect();
+    // 同じ ID があれば後から入れる `patterns` を優先する
+    let pattern_map: BTreeMap<&str, &RecurringPattern> = fallback
+        .iter()
+        .chain(patterns)
+        .map(|p| (p.id.as_str(), p))
+        .collect();
     let mut seen_pattern_ids = BTreeSet::new();
     let mut merged = Vec::new();
 
@@ -1197,7 +1218,7 @@ pub fn merge_improvements(
                     next.recurrence_alert = false;
                     next.ready_to_verify = false;
                 }
-            } else {
+            } else if ai_absence_known || !pid.starts_with(AI_PATTERN_PREFIX) {
                 // 最新スキャンでこのパターンが 0 件になった！
                 next.latest_pr_count = 0;
                 next.latest_occurrence_count = 0;
@@ -1405,7 +1426,7 @@ pub fn build_snapshot(
     }
 }
 
-fn short_hash(input: &str) -> String {
+pub(super) fn short_hash(input: &str) -> String {
     let mut h = Sha256::new();
     h.update(input.as_bytes());
     format!("{:x}", h.finalize())[..10].to_string()
@@ -1436,6 +1457,8 @@ mod tests {
 
         let out = analyze_pull_requests(&raw, &inv, false);
         assert_eq!(out.prs.len(), raw.len());
+        let ids: BTreeSet<&str> = out.signals.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids.len(), out.signals.len(), "指摘 ID が重複している");
         assert!(
             out.patterns.len() >= 5,
             "expected at least 5 recurring patterns, got {}",
@@ -1457,20 +1480,32 @@ mod tests {
             .any(|p| p.signals.iter().any(|s| s.source == SignalSource::PrChecklist)));
 
         let now = Utc::now().to_rfc3339();
-        let mut items = merge_improvements(&[], &out.patterns, &now);
+        let mut items = merge_improvements(&[], &out.patterns, &[], true, &now);
         assert_eq!(items.len(), out.patterns.len());
 
         // 1件を「導入済み（過去時刻）」にして再スキャンすると再発アラートが立つ
         items[0].status = ImprovementStatus::Implemented;
         items[0].implemented_at = Some("2020-01-01T00:00:00Z".into());
-        let remapped = merge_improvements(&items, &out.patterns, &now);
+        let remapped = merge_improvements(&items, &out.patterns, &[], true, &now);
         assert!(remapped.iter().any(|i| i.recurrence_alert));
 
         // パターンが消滅した再スキャンでは ready_to_verify が立つ
-        let cleared = merge_improvements(&items, &[], &now);
+        let cleared = merge_improvements(&items, &[], &[], true, &now);
         let target = cleared.iter().find(|i| i.id == items[0].id).unwrap();
         assert!(!target.recurrence_alert);
         assert!(target.ready_to_verify);
+
+        // AI モードで AI が返さなくても、ルール側で見つかっていれば再発として扱う
+        let ai_missed = merge_improvements(&items, &[], &out.patterns, true, &now);
+        assert_eq!(ai_missed.len(), items.len());
+        assert!(ai_missed.iter().any(|i| i.recurrence_alert));
+
+        // AI 由来の項目は、ルールモードの調査では「再発 0 件」と判定しない
+        items[0].pattern_id = Some(format!("{AI_PATTERN_PREFIX}x"));
+        let id = items[0].id.clone();
+        let find = |list: Vec<ImprovementActionItem>| list.into_iter().find(|i| i.id == id).unwrap();
+        assert!(!find(merge_improvements(&items, &[], &[], false, &now)).ready_to_verify);
+        assert!(find(merge_improvements(&items, &[], &[], true, &now)).ready_to_verify);
     }
 
     #[test]

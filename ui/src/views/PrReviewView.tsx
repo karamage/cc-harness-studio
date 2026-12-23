@@ -39,6 +39,7 @@ import {
   MECHANISM_LABELS,
   STATUS_META,
   type AiPlanResult,
+  type AiPreflightReport,
   type ApplyTargetKind,
   type ImprovementActionItem,
   type ImprovementStatus,
@@ -48,6 +49,7 @@ import {
   type PrReviewPreflight,
   type PrReviewWorkspaceState,
   type RecurringPattern,
+  type ScanEngine,
 } from '../pr-review/types';
 
 type TabId = 'improvements' | 'patterns' | 'prs' | 'history';
@@ -153,6 +155,9 @@ export function PrReviewView({
   const [repoSlugInput, setRepoSlugInput] = useState('');
   const [days, setDays] = useState(30);
   const [includeBots, setIncludeBots] = useState(false);
+  const [engine, setEngine] = useState<ScanEngine>('rules');
+  const [aiChecking, setAiChecking] = useState(false);
+  const [aiCheckError, setAiCheckError] = useState('');
 
   // タブ & フィルタ
   const [tab, setTab] = useState<TabId>('improvements');
@@ -219,6 +224,8 @@ export function PrReviewView({
       setRepoSlugInput(st.repo_slug ?? pf.detected_repo ?? '');
       setDays(st.days || 30);
       setIncludeBots(st.include_bots);
+      setEngine(pf.claude_available ? st.scan_engine : 'rules');
+      setAiCheckError('');
       if (st.improvements.length > 0) {
         setExpandedIds({ [st.improvements[0].id]: true });
       }
@@ -242,6 +249,7 @@ export function PrReviewView({
         days,
         include_bots: includeBots,
         demo_mode: demoMode,
+        engine,
       });
       applyState(next);
       if (next.repo_slug && !repoSlugInput.trim()) {
@@ -266,6 +274,21 @@ export function PrReviewView({
       notify('err', msg);
     } finally {
       setScanning(false);
+    }
+  };
+
+  const handleAiPreflight = async () => {
+    setAiChecking(true);
+    setAiCheckError('');
+    try {
+      applyState(await prReviewApi.aiPreflight());
+      notify('ok', en ? 'AI environment check completed' : 'AI 環境チェックが完了しました');
+    } catch (e) {
+      const msg = String(e);
+      setAiCheckError(msg);
+      notify('err', msg);
+    } finally {
+      setAiChecking(false);
     }
   };
 
@@ -426,6 +449,7 @@ export function PrReviewView({
         days,
         include_bots: includeBots,
         prs,
+        engine,
       });
       applyState(next);
       setShowImportModal(false);
@@ -731,6 +755,29 @@ export function PrReviewView({
               Botコメントも含める
             </label>
 
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="pr-engine-select" className="text-[11px] font-medium text-slate-400">
+                {en ? 'Engine' : '分類方法'}
+              </label>
+              <select
+                id="pr-engine-select"
+                value={engine}
+                disabled={scanning}
+                onChange={(e) => setEngine(e.target.value as ScanEngine)}
+                title={
+                  en
+                    ? 'AI mode sends review comments to claude -p (read-only) and can take several minutes'
+                    : 'AI はレビュー指摘を claude -p（読み取り専用）に渡して分類します。数分かかることがあります'
+                }
+                className="rounded-lg border border-slate-700/80 bg-[#090d16] px-2.5 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="rules">{en ? 'Rules (fast)' : 'ルールベース（高速）'}</option>
+                <option value="ai" disabled={!preflight?.claude_available}>
+                  {en ? 'AI (claude -p)' : 'AI（claude -p）'}
+                </option>
+              </select>
+            </div>
+
             <button
               type="button"
               disabled={scanning}
@@ -743,7 +790,9 @@ export function PrReviewView({
                 <RefreshCw className="w-3.5 h-3.5" />
               )}
               {scanning
-                ? 'PRを調査中…'
+                ? engine === 'ai'
+                  ? 'AIでPRを調査中…'
+                  : 'PRを調査中…'
                 : hasScanned
                   ? `直近${days}日のPRを再調査`
                   : `直近${days}日のPRを調査`}
@@ -790,8 +839,48 @@ export function PrReviewView({
                   {preflight.claude_available ? '利用可能' : '未導入（静的エンジンで動作）'}
                 </strong>
               </span>
+              <button
+                type="button"
+                disabled={aiChecking || !preflight.claude_available}
+                onClick={() => void handleAiPreflight()}
+                title={
+                  preflight.claude_available
+                    ? en
+                      ? 'Runs claude -p once (read-only) to verify login and inspect CI, linters and hooks'
+                      : 'claude -p を読み取り専用で 1 回実行し、ログイン状態と CI・Linter・フックの設定を確認します'
+                    : en
+                      ? 'claude CLI not found'
+                      : 'claude CLI が見つからないため無効'
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 px-2.5 py-1 text-[11px] font-medium text-violet-200 disabled:opacity-45 transition"
+              >
+                {aiChecking ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Shield className="w-3 h-3" />
+                )}
+                {aiChecking
+                  ? en
+                    ? 'Checking…'
+                    : 'AIで環境を確認中…'
+                  : en
+                    ? 'AI environment check'
+                    : 'AIで環境チェック'}
+              </button>
             </div>
           )}
+
+          {aiCheckError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200 break-words"
+            >
+              {en ? 'AI environment check failed: ' : 'AI 環境チェックに失敗しました: '}
+              {aiCheckError}
+            </div>
+          )}
+
+          {state?.ai_preflight && <AiPreflightPanel report={state.ai_preflight} en={en} />}
 
           {preflight && preflight.warnings.length > 0 && !hasScanned && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs text-amber-200/90 space-y-1">
@@ -868,6 +957,28 @@ export function PrReviewView({
           state &&
           summary && (
             <>
+              {state.ai_scan && (
+                <section className="rounded-xl border border-violet-500/35 bg-violet-950/15 px-4 py-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-violet-200">
+                    <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+                    {en ? 'Classified by claude -p' : 'claude -p による分類'}
+                    <span className="font-normal text-[11px] text-slate-400">
+                      {en
+                        ? `model: ${state.ai_scan.model} / ${state.ai_scan.analyzed_signals} of ${state.ai_scan.total_signals} comments`
+                        : `モデル: ${state.ai_scan.model} / 指摘 ${state.ai_scan.total_signals} 件中 ${state.ai_scan.analyzed_signals} 件を分析`}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-200 leading-relaxed">{state.ai_scan.summary}</p>
+                  {state.ai_scan.analyzed_signals < state.ai_scan.total_signals && (
+                    <p className="text-[11px] text-amber-300">
+                      {en
+                        ? 'Older comments exceeded the input limit and were not analyzed. Try a shorter period.'
+                        : '入力上限を超えた古い指摘は分析していません。すべて分析するには期間を短くしてください。'}
+                    </p>
+                  )}
+                </section>
+              )}
+
               {/* 2. KPI サマリカード（4枚） */}
               <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="rounded-xl border border-[#1d2638] bg-[#0d1320] p-4 space-y-1.5">
@@ -2185,6 +2296,63 @@ export function PrReviewView({
         </div>
       )}
     </div>
+  );
+}
+
+function AiPreflightPanel({ report, en }: { report: AiPreflightReport; en: boolean }) {
+  const readiness = {
+    ready: { ja: '準備完了', en: 'Ready', cls: 'text-emerald-300' },
+    needs_attention: { ja: '要確認', en: 'Needs attention', cls: 'text-amber-300' },
+    blocked: { ja: '診断不可', en: 'Blocked', cls: 'text-rose-300' },
+  }[report.readiness];
+  const statusMeta = {
+    ok: { ja: 'OK', en: 'OK', cls: 'text-emerald-300' },
+    warning: { ja: '注意', en: 'Warning', cls: 'text-amber-300' },
+    missing: { ja: 'なし', en: 'Missing', cls: 'text-rose-300' },
+  };
+  return (
+    <details
+      open
+      className="rounded-xl border border-violet-500/30 bg-violet-950/10 px-3.5 py-2.5 text-xs text-slate-200"
+    >
+      <summary className="cursor-pointer select-none">
+        <strong>{en ? 'AI environment check' : 'AI 環境チェック'}</strong>{' '}
+        <strong className={readiness.cls}>{en ? readiness.en : readiness.ja}</strong>
+        <span className="ml-2 text-[11px] text-slate-400">
+          {formatDateTime(report.generated_at)} / {report.model}
+        </span>
+      </summary>
+      <div className="mt-2 space-y-2 leading-relaxed">
+        <p>{report.summary}</p>
+        <ul className="space-y-1.5">
+          {report.checks.map((c, i) => (
+            <li key={i} className="flex items-start gap-2">
+              <span className={`w-14 shrink-0 font-semibold ${statusMeta[c.status].cls}`}>
+                {en ? statusMeta[c.status].en : statusMeta[c.status].ja}
+              </span>
+              <span className="min-w-0 break-words">
+                <strong>{c.area}</strong>: {c.detail}
+                {c.evidence_paths.length > 0 && (
+                  <span className="block font-mono text-[10.5px] text-slate-400 break-all">
+                    {c.evidence_paths.join(', ')}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {report.recommendations.length > 0 && (
+          <div>
+            <strong>{en ? 'Recommended before scanning' : '診断前に直すとよいこと'}</strong>
+            <ol className="list-decimal pl-5 mt-1 space-y-0.5">
+              {report.recommendations.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 

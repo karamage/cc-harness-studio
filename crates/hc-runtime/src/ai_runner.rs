@@ -206,6 +206,8 @@ pub async fn run_readonly_claude_json(
 
     let mut reader = BufReader::new(stdout).lines();
     let mut final_json_text: Option<String> = None;
+    // 未ログインなどの理由は stderr ではなく result イベントに入る
+    let mut result_error: Option<String> = None;
 
     let stream_fut = async {
         while let Ok(Some(line)) = reader.next_line().await {
@@ -215,7 +217,15 @@ pub async fn run_readonly_claude_json(
             }
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
                 if val.get("type").and_then(|v| v.as_str()) == Some("result") {
-                    if let Some(structured) = val.get("structured_output") {
+                    if val.get("is_error").and_then(|v| v.as_bool()) == Some(true) {
+                        result_error = Some(
+                            val.get("result")
+                                .and_then(|v| v.as_str())
+                                .or_else(|| val.get("subtype").and_then(|v| v.as_str()))
+                                .unwrap_or("不明なエラー")
+                                .to_string(),
+                        );
+                    } else if let Some(structured) = val.get("structured_output") {
                         final_json_text = Some(structured.to_string());
                     } else if let Some(res_str) = val.get("result").and_then(|v| v.as_str()) {
                         final_json_text = Some(res_str.to_string());
@@ -235,6 +245,9 @@ pub async fn run_readonly_claude_json(
         Some(task) => task.await.unwrap_or_default(),
         None => String::new(),
     };
+    if let Some(reason) = result_error {
+        bail!("{label}に失敗しました: {reason}");
+    }
     if !status.success() {
         let detail = if stderr_tail.trim().is_empty() {
             String::new()

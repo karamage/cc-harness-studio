@@ -35,6 +35,9 @@ impl SettingsLocale {
 pub struct ModelSettings {
     /// Execution Lab の AI タスク（実行ごとのセレクトの初期値）
     pub exec_lab: ModelChoice,
+    /// PR 調査の AI モードと、診断前の AI 環境チェック
+    #[serde(default = "default_sonnet")]
+    pub pr_review_scan: ModelChoice,
     /// PR レビューの AI 深掘り分析
     pub pr_review_deep: ModelChoice,
     /// PR レビューの改善案生成
@@ -53,6 +56,7 @@ impl Default for ModelSettings {
         // 既存の挙動（Execution Lab は default、PR レビュー / Doctor は sonnet 既定）に合わせる
         Self {
             exec_lab: ModelChoice::Default,
+            pr_review_scan: ModelChoice::Sonnet,
             pr_review_deep: ModelChoice::Sonnet,
             pr_review_plan: ModelChoice::Sonnet,
             doctor_fix: ModelChoice::Sonnet,
@@ -117,6 +121,7 @@ fn from_value_lenient(value: &Value) -> StudioSettings {
         let d = ModelSettings::default();
         out.models = ModelSettings {
             exec_lab: pick("exec_lab", d.exec_lab),
+            pr_review_scan: pick("pr_review_scan", d.pr_review_scan),
             pr_review_deep: pick("pr_review_deep", d.pr_review_deep),
             pr_review_plan: pick("pr_review_plan", d.pr_review_plan),
             doctor_fix: pick("doctor_fix", d.doctor_fix),
@@ -161,6 +166,7 @@ mod tests {
             locale: Some(SettingsLocale::En),
             models: ModelSettings {
                 exec_lab: ModelChoice::Opus,
+                pr_review_scan: ModelChoice::Haiku,
                 pr_review_deep: ModelChoice::Custom("claude-opus-5-5".into()),
                 pr_review_plan: ModelChoice::Haiku,
                 doctor_fix: ModelChoice::Opus,

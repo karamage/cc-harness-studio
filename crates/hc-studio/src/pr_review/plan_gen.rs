@@ -313,6 +313,13 @@ pub fn export_markdown_report(state: &PrReviewWorkspaceState) -> String {
         s.recurrence_alert_count,
     ));
 
+    if let Some(ai) = &state.ai_scan {
+        md.push_str(&format!(
+            "- **分類方法**: `claude -p`（モデル: {}、指摘 {} 件中 {} 件を分析）\n\n{}\n\n",
+            ai.model, ai.total_signals, ai.analyzed_signals, ai.summary
+        ));
+    }
+
     md.push_str("## 1. 改善バックログ一覧\n\n");
     md.push_str("| ステータス | 優先度 | 機械化 | 推奨手段 | 改善タイトル | 発生PR推移 | 担当 |\n");
     md.push_str("| --- | --- | --- | --- | --- | --- | --- |\n");

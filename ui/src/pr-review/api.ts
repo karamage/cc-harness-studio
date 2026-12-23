@@ -9,10 +9,18 @@ import type {
   PatternCategory,
   PrReviewPreflight,
   PrReviewWorkspaceState,
+  ScanEngine,
 } from './types';
 
 export const prReviewApi = {
   preflight: () => request<PrReviewPreflight>('/api/pr-review/preflight'),
+
+  /** モデルはサーバーが設定画面の値を使う */
+  aiPreflight: () =>
+    request<PrReviewWorkspaceState>('/api/pr-review/ai-preflight', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 
   getState: () => request<PrReviewWorkspaceState>('/api/pr-review/state'),
 
@@ -22,6 +30,7 @@ export const prReviewApi = {
     include_bots: boolean;
     max_prs?: number;
     demo_mode?: boolean;
+    engine?: ScanEngine;
   }) =>
     request<PrReviewWorkspaceState>('/api/pr-review/scan', {
       method: 'POST',
@@ -33,6 +42,7 @@ export const prReviewApi = {
     days: number;
     include_bots: boolean;
     prs: unknown[];
+    engine?: ScanEngine;
   }) =>
     request<PrReviewWorkspaceState>('/api/pr-review/import', {
       method: 'POST',

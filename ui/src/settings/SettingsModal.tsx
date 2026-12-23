@@ -12,6 +12,11 @@ const FEATURES: { id: ModelFeature; en: [string, string]; ja: [string, string] }
     ja: ['Execution Lab — AI タスク', '実行ごとのモデル選択の初期値です。'],
   },
   {
+    id: 'pr_review_scan',
+    en: ['PR Review — AI scan & environment check', 'Used by the AI scan mode and the pre-scan AI environment check.'],
+    ja: ['PR レビュー — AI 調査・環境チェック', 'PR 調査の AI モードと、診断前の AI 環境チェックで使います。'],
+  },
+  {
     id: 'pr_review_deep',
     en: ['PR Review — AI deep analysis', 'Used when analyzing collected PR review comments.'],
     ja: ['PR レビュー — AI 深掘り分析', '集めた PR レビューコメントを分析するときに使います。'],

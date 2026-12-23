@@ -3,10 +3,11 @@
 //! 対象リポジトリの直近 N 日（デフォルト 30 日＝1 ヶ月）の PR を調査し、
 //! 反復指摘・機械的チェック置換案・改善点リストをターミナルまたは JSON で出力する。
 
-use super::model::Mechanizability;
-use super::{ScanRequest, plan_gen, run_scan};
+use super::model::{AiPreflightReadiness, AiPreflightStatus, Mechanizability, ScanEngine};
+use super::{ScanRequest, analyze_collected, collect_scan, plan_gen, run_ai_preflight};
 use anyhow::Result;
 use clap::Args;
+use hc_core::ir::ModelChoice;
 use std::path::PathBuf;
 
 #[derive(Debug, Args)]
@@ -34,6 +35,18 @@ pub struct ReviewArgs {
     #[arg(long)]
     pub demo: bool,
 
+    /// 指摘の分類を読み取り専用の `claude -p` で行う
+    #[arg(long)]
+    pub ai: bool,
+
+    /// 調査の前に `claude -p` で環境チェックを行う
+    #[arg(long)]
+    pub ai_preflight: bool,
+
+    /// `claude -p` のモデル（省略時は Studio の設定値）
+    #[arg(long, value_parser = parse_model)]
+    pub model: Option<ModelChoice>,
+
     /// JSON 形式で出力する
     #[arg(long)]
     pub json: bool,
@@ -43,6 +56,10 @@ pub struct ReviewArgs {
     pub markdown: bool,
 }
 
+fn parse_model(raw: &str) -> Result<ModelChoice, String> {
+    serde_json::from_value(serde_json::Value::String(raw.to_string())).map_err(|e| e.to_string())
+}
+
 pub fn run(args: ReviewArgs, global_repo: Option<PathBuf>) -> Result<()> {
     let repo = args
         .path
@@ -50,7 +67,41 @@ pub fn run(args: ReviewArgs, global_repo: Option<PathBuf>) -> Result<()> {
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     let repo = repo.canonicalize().unwrap_or(repo);
 
-    let state = run_scan(
+    let model = args.model.unwrap_or_else(|| {
+        crate::settings::store_path()
+            .map(|p| crate::settings::load_from(&p))
+            .unwrap_or_default()
+            .models
+            .pr_review_scan
+    });
+    let rt = tokio::runtime::Runtime::new()?;
+
+    if args.ai_preflight {
+        eprintln!("claude -p で環境チェック中…");
+        let checked = rt.block_on(run_ai_preflight(&repo, &model))?;
+        if let Some(report) = &checked.ai_preflight {
+            // JSON / Markdown の標準出力を壊さないよう標準エラーへ出す
+            let label = match report.readiness {
+                AiPreflightReadiness::Ready => "準備完了",
+                AiPreflightReadiness::NeedsAttention => "要確認",
+                AiPreflightReadiness::Blocked => "診断不可",
+            };
+            eprintln!("環境チェック [{label}] {}", report.summary);
+            for c in &report.checks {
+                let mark = match c.status {
+                    AiPreflightStatus::Ok => "OK",
+                    AiPreflightStatus::Warning => "注意",
+                    AiPreflightStatus::Missing => "なし",
+                };
+                eprintln!("  [{mark}] {}: {}", c.area, c.detail);
+            }
+            for r in &report.recommendations {
+                eprintln!("  推奨: {r}");
+            }
+        }
+    }
+
+    let collected = collect_scan(
         &repo,
         &ScanRequest {
             repo_slug: args.repo_slug,
@@ -60,6 +111,13 @@ pub fn run(args: ReviewArgs, global_repo: Option<PathBuf>) -> Result<()> {
             demo_mode: args.demo,
         },
     )?;
+    let engine = if args.ai {
+        eprintln!("claude -p で指摘を分類中…");
+        ScanEngine::Ai
+    } else {
+        ScanEngine::Rules
+    };
+    let state = rt.block_on(analyze_collected(&repo, collected, engine, &model))?;
 
     if args.json {
         println!("{}", serde_json::to_string_pretty(&state)?);
@@ -76,6 +134,13 @@ pub fn run(args: ReviewArgs, global_repo: Option<PathBuf>) -> Result<()> {
         "PR Review Diagnosis — {slug} (直近 {} 日 / {} PRs / {} 指摘)",
         state.days, s.total_prs, s.total_signals
     );
+    if let Some(ai) = &state.ai_scan {
+        println!(
+            "分類: claude -p ({}) / 指摘 {} 件中 {} 件を分析",
+            ai.model, ai.total_signals, ai.analyzed_signals
+        );
+        println!("{}", ai.summary);
+    }
     println!(
         "反復パターン: {} 件 (完全機械化: {} / 半自動化: {} / 人に残す: {} / 機械化可能率: {}%)",
         s.recurring_pattern_count,
