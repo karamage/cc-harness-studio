@@ -205,6 +205,8 @@ export function PrReviewView({
   );
   const [showImportModal, setShowImportModal] = useState(false);
   const [importJsonText, setImportJsonText] = useState('');
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const applyState = useCallback(
     (next: PrReviewWorkspaceState) => {
@@ -463,12 +465,32 @@ export function PrReviewView({
   };
 
   const handleReset = async () => {
+    setResetting(true);
     try {
       const next = await prReviewApi.resetState();
       applyState(next);
-      notify('ok', en ? 'Cleared saved PR diagnosis history' : '保存済み診断履歴をリセットしました');
+      // 調査条件・絞り込み・編集中の内容も初期状態に戻す
+      setRepoSlugInput(next.repo_slug ?? preflight?.detected_repo ?? '');
+      setDays(next.days);
+      setIncludeBots(next.include_bots);
+      setEngine(next.scan_engine);
+      setError('');
+      setAiCheckError('');
+      setTab('improvements');
+      setStatusFilter('');
+      setMechFilter('');
+      setSearchQuery('');
+      setExpandedIds({});
+      setSelectedPrNo(null);
+      setEditingFields({});
+      setAiPlans({});
+      setShowAddForm(false);
+      setShowResetModal(false);
+      notify('ok', en ? 'PR diagnosis has been reset' : 'PR 診断をリセットしました');
     } catch (e) {
       notify('err', String(e));
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -568,6 +590,12 @@ export function PrReviewView({
 
   const summary = state?.summary;
   const hasScanned = Boolean(state?.last_scanned_at);
+  // 調査前でも AI 環境チェックの結果だけが保存されていることがある
+  const hasSavedData =
+    hasScanned || Boolean(state?.ai_preflight) || (state?.improvements.length ?? 0) > 0;
+  // 実行中の処理が完了時に古い状態を書き戻すため、その間はリセットさせない
+  const resetBlocked =
+    scanning || aiRunning || aiChecking || aiPlanningId !== null || savingId !== null || resetting;
   const actionableImprovementCount = useMemo(
     () =>
       (state?.improvements ?? []).filter(
@@ -698,14 +726,20 @@ export function PrReviewView({
               >
                 デモデータで試す
               </button>
-              {hasScanned && (
+              {hasSavedData && (
                 <button
                   type="button"
-                  onClick={() => void handleReset()}
-                  title="保存済みの診断結果・改善履歴をクリア"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-transparent hover:border-rose-500/40 hover:text-rose-300 px-2.5 py-1.5 text-xs text-slate-400 transition"
+                  disabled={resetBlocked}
+                  onClick={() => setShowResetModal(true)}
+                  title={
+                    en
+                      ? 'Delete the saved diagnosis and start over'
+                      : '保存済みの診断結果を消して最初からやり直す'
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#131a29] hover:border-rose-500/40 hover:text-rose-300 disabled:opacity-45 px-3 py-1.5 text-xs font-medium text-slate-300 transition"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
+                  {en ? 'Reset' : 'リセット'}
                 </button>
               )}
             </div>
@@ -2246,6 +2280,58 @@ export function PrReviewView({
       )}
 
       {/* JSON インポートモーダル（ネットワーク分離環境向け） */}
+      {showResetModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !resetting && setShowResetModal(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !resetting) setShowResetModal(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pr-reset-title"
+            className="w-full max-w-md rounded-2xl border border-[#243047] bg-[#0d1320] p-5 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="pr-reset-title" className="text-sm font-bold text-white">
+              {en ? 'Reset PR diagnosis?' : 'PR 診断をリセットしますか？'}
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {en
+                ? 'This deletes the scan results, improvement backlog (including manually added items, statuses and notes), scan history and AI results for this repository. This cannot be undone.'
+                : 'このリポジトリの調査結果、改善バックログ（手動で追加した項目・ステータス・メモを含む）、調査履歴、AI の分析結果を削除します。元に戻せません。'}
+            </p>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              {en
+                ? 'Rules, hooks and other files already applied to the repository are kept.'
+                : 'リポジトリに適用済みのルールやフックなどのファイルは残ります。'}
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                autoFocus
+                disabled={resetting}
+                onClick={() => setShowResetModal(false)}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 disabled:opacity-50"
+              >
+                {en ? 'Cancel' : 'キャンセル'}
+              </button>
+              <button
+                type="button"
+                disabled={resetBlocked}
+                onClick={() => void handleReset()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-50 px-4 py-1.5 text-xs font-semibold text-white"
+              >
+                {resetting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {en ? 'Reset' : 'リセットする'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showImportModal && (
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
