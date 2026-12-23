@@ -515,6 +515,14 @@ mod tests {
         let md = plan_gen::export_markdown_report(&updated);
         assert!(md.contains("acme/billing-api"));
         assert!(md.contains("改善バックログ一覧"));
+
+        // 5. リセットすると診断結果は空に戻り、適用済みのハーネス資産は残る
+        store::clear_state(repo_dir.path()).unwrap();
+        let reset = load_or_init_state(repo_dir.path());
+        assert!(reset.last_scanned_at.is_none());
+        assert!(reset.prs.is_empty() && reset.patterns.is_empty());
+        assert!(reset.improvements.is_empty() && reset.snapshots.is_empty());
+        assert!(repo_dir.path().join(".claude/settings.json").is_file());
         store::set_test_store_dir(None);
     }
 }
