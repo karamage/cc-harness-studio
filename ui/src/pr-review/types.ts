@@ -206,6 +206,34 @@ export interface AiPlanResult {
   registered_stop_hooks: string[];
 }
 
+/** 指摘を反復パターンへまとめるエンジン。`ai` は読み取り専用の `claude -p`。 */
+export type ScanEngine = 'rules' | 'ai';
+
+export interface AiScanMeta {
+  generated_at: string;
+  model: string;
+  summary: string;
+  analyzed_signals: number;
+  total_signals: number;
+}
+
+export interface AiPreflightCheck {
+  area: string;
+  status: 'ok' | 'warning' | 'missing';
+  detail: string;
+  evidence_paths: string[];
+}
+
+/** `claude -p` による診断前の環境チェック結果。 */
+export interface AiPreflightReport {
+  generated_at: string;
+  model: string;
+  readiness: 'ready' | 'needs_attention' | 'blocked';
+  summary: string;
+  checks: AiPreflightCheck[];
+  recommendations: string[];
+}
+
 export interface CategoryStat {
   category: PatternCategory;
   signal_count: number;
@@ -246,6 +274,9 @@ export interface PrReviewWorkspaceState {
   improvements: ImprovementActionItem[];
   snapshots: ScanSnapshot[];
   ai_insights: AiDeepAnalysis | null;
+  scan_engine: ScanEngine;
+  ai_scan: AiScanMeta | null;
+  ai_preflight: AiPreflightReport | null;
   summary: WorkspaceSummary;
 }
 

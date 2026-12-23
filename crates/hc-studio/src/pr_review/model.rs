@@ -289,6 +289,64 @@ pub struct AiDeepFinding {
     pub related_prs: Vec<u64>,
 }
 
+/// PR 調査で指摘を反復パターンへまとめるエンジン。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanEngine {
+    /// キーワードと規則による分類（`claude` を使わない）。
+    #[default]
+    Rules,
+    /// 読み取り専用の `claude -p` による分類。
+    Ai,
+}
+
+/// AI モードの PR 調査の実行情報。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiScanMeta {
+    pub generated_at: String,
+    pub model: String,
+    pub summary: String,
+    /// Claude に渡した指摘数。上限を超えた古い指摘は渡さない。
+    pub analyzed_signals: usize,
+    pub total_signals: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiPreflightReadiness {
+    Ready,
+    NeedsAttention,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiPreflightStatus {
+    Ok,
+    Warning,
+    Missing,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiPreflightCheck {
+    pub area: String,
+    pub status: AiPreflightStatus,
+    pub detail: String,
+    #[serde(default)]
+    pub evidence_paths: Vec<String>,
+}
+
+/// `claude -p` による診断前の環境チェック結果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiPreflightReport {
+    pub generated_at: String,
+    pub model: String,
+    pub readiness: AiPreflightReadiness,
+    pub summary: String,
+    pub checks: Vec<AiPreflightCheck>,
+    pub recommendations: Vec<String>,
+}
+
 /// ダッシュボードおよびコンソール連携用の集計サマリ。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WorkspaceSummary {
@@ -334,6 +392,14 @@ pub struct PrReviewWorkspaceState {
     pub improvements: Vec<ImprovementActionItem>,
     pub snapshots: Vec<ScanSnapshot>,
     pub ai_insights: Option<AiDeepAnalysis>,
+    /// 最新の調査で使ったエンジン。
+    #[serde(default)]
+    pub scan_engine: ScanEngine,
+    /// 最新の調査が AI モードだった場合の実行情報。
+    #[serde(default)]
+    pub ai_scan: Option<AiScanMeta>,
+    #[serde(default)]
+    pub ai_preflight: Option<AiPreflightReport>,
     pub summary: WorkspaceSummary,
 }
 
@@ -352,6 +418,9 @@ impl PrReviewWorkspaceState {
             improvements: Vec::new(),
             snapshots: Vec::new(),
             ai_insights: None,
+            scan_engine: ScanEngine::Rules,
+            ai_scan: None,
+            ai_preflight: None,
             summary: WorkspaceSummary::default(),
         }
     }

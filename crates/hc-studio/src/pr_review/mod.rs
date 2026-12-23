@@ -6,6 +6,8 @@
 
 pub mod ai_deep;
 pub mod ai_plan;
+pub mod ai_preflight;
+pub mod ai_scan;
 pub mod analyzer;
 pub mod api;
 pub mod cli;
@@ -16,9 +18,10 @@ pub mod store;
 
 use anyhow::{Result, anyhow, bail};
 use chrono::Utc;
+use hc_core::ir::ModelChoice;
 use model::{
     ImprovementActionItem, ImprovementStatus, Mechanizability, MechanismKind, PatternCategory,
-    PrReviewWorkspaceState, RawPullRequest,
+    PrReviewWorkspaceState, RawPullRequest, ScanEngine,
 };
 use std::path::Path;
 use uuid::Uuid;
@@ -68,8 +71,89 @@ pub fn load_or_init_state(repo_root: &Path) -> PrReviewWorkspaceState {
     )
 }
 
-/// 直近 N 日の PR を収集・解析し、既存の改善バックログとマージしてスナップショットを保存する。
+/// 収集済みの PR と調査条件。分類エンジンに渡す共通の入力。
+pub struct CollectedPrs {
+    raw_prs: Vec<RawPullRequest>,
+    repo_slug: String,
+    days: u32,
+    include_bots: bool,
+    data_source: String,
+}
+
+/// 直近 N 日の PR をルールベースで解析し、既存の改善バックログとマージして保存する。
+#[cfg(test)]
 pub fn run_scan(repo_root: &Path, req: &ScanRequest) -> Result<PrReviewWorkspaceState> {
+    finalize_scan(repo_root, &collect_scan(repo_root, req)?, None)
+}
+
+/// 収集済みの PR を指定エンジンで解析して保存する。
+///
+/// AI モードで `claude -p` が失敗した場合はエラーを返し、ルールベースへ黙って切り替えない。
+/// このとき保存済みの診断結果は変わらない。
+pub async fn analyze_collected(
+    repo_root: &Path,
+    collected: CollectedPrs,
+    engine: ScanEngine,
+    model: &ModelChoice,
+) -> Result<PrReviewWorkspaceState> {
+    let repo = repo_root.to_path_buf();
+    if engine == ScanEngine::Rules {
+        return tokio::task::spawn_blocking(move || finalize_scan(&repo, &collected, None)).await?;
+    }
+
+    let (collected, signals, state) = tokio::task::spawn_blocking(move || {
+        let state = load_or_init_state(&repo);
+        let signals = analyzer::analyze_pull_requests(
+            &collected.raw_prs,
+            &state.inventory,
+            collected.include_bots,
+        )
+        .signals;
+        (collected, signals, state)
+    })
+    .await?;
+    let ai = ai_scan::run_ai_scan(
+        repo_root,
+        &signals,
+        &state.inventory,
+        state.ai_preflight.as_ref(),
+        &state.improvements,
+        model,
+    )
+    .await?;
+
+    let repo = repo_root.to_path_buf();
+    tokio::task::spawn_blocking(move || finalize_scan(&repo, &collected, Some(ai))).await?
+}
+
+/// `claude -p` で診断前の環境チェックを行い、結果を保存する。
+pub async fn run_ai_preflight(
+    repo_root: &Path,
+    model: &ModelChoice,
+) -> Result<PrReviewWorkspaceState> {
+    let repo = repo_root.to_path_buf();
+    let (preflight, inventory) = tokio::task::spawn_blocking(move || {
+        (
+            collector::check_preflight(&repo),
+            collector::scan_repo_inventory(&repo),
+        )
+    })
+    .await?;
+    let report = ai_preflight::run_ai_preflight(repo_root, &preflight, &inventory, model).await?;
+
+    let repo = repo_root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        // 実行中に行われたバックログの変更を失わないよう、保存直前に読み直す
+        let mut state = load_or_init_state(&repo);
+        state.ai_preflight = Some(report);
+        store::save_state(&repo, &state)?;
+        Ok(state)
+    })
+    .await?
+}
+
+/// 直近 N 日の PR を収集する。
+pub fn collect_scan(repo_root: &Path, req: &ScanRequest) -> Result<CollectedPrs> {
     let days = req.days.clamp(1, 180);
     let max_prs = req.max_prs.clamp(1, 200);
     let detected = collector::detect_github_remote(repo_root).map(|(_, s)| s);
@@ -98,24 +182,23 @@ pub fn run_scan(repo_root: &Path, req: &ScanRequest) -> Result<PrReviewWorkspace
         (fetched, slug, "github_gh".to_string())
     };
 
-    finalize_scan(
-        repo_root,
-        &raw_prs,
-        effective_slug,
+    Ok(CollectedPrs {
+        raw_prs,
+        repo_slug: effective_slug,
         days,
-        req.include_bots,
+        include_bots: req.include_bots,
         data_source,
-    )
+    })
 }
 
-/// 外部から渡された RawPullRequest JSON を解析して状態に反映する（ネットワーク分離環境向け）。
-pub fn run_import_scan(
+/// 外部から渡された RawPullRequest JSON を調査の入力にする（ネットワーク分離環境向け）。
+pub fn collect_import(
     repo_root: &Path,
-    raw_prs: &[RawPullRequest],
+    raw_prs: Vec<RawPullRequest>,
     repo_slug: Option<String>,
     days: u32,
     include_bots: bool,
-) -> Result<PrReviewWorkspaceState> {
+) -> Result<CollectedPrs> {
     if raw_prs.is_empty() {
         bail!("インポートされた PR データが空です");
     }
@@ -124,48 +207,70 @@ pub fn run_import_scan(
         .or_else(|| collector::detect_github_remote(repo_root).map(|(_, s)| s))
         .unwrap_or_else(|| "imported/repo".to_string());
 
-    finalize_scan(
-        repo_root,
+    Ok(CollectedPrs {
         raw_prs,
-        slug,
-        days.clamp(1, 180),
+        repo_slug: slug,
+        days: days.clamp(1, 180),
         include_bots,
-        "imported_json".to_string(),
-    )
+        data_source: "imported_json".to_string(),
+    })
 }
 
 fn finalize_scan(
     repo_root: &Path,
-    raw_prs: &[RawPullRequest],
-    repo_slug: String,
-    days: u32,
-    include_bots: bool,
-    data_source: String,
+    collected: &CollectedPrs,
+    ai: Option<ai_scan::AiScanOutput>,
 ) -> Result<PrReviewWorkspaceState> {
+    let CollectedPrs {
+        raw_prs,
+        repo_slug,
+        days,
+        include_bots,
+        data_source,
+    } = collected;
+    let (days, include_bots) = (*days, *include_bots);
     let mut prev = load_or_init_state(repo_root);
     let inventory = collector::scan_repo_inventory(repo_root);
     let now_iso = Utc::now().to_rfc3339();
 
     let analysis = analyzer::analyze_pull_requests(raw_prs, &inventory, include_bots);
-    let improvements =
-        analyzer::merge_improvements(&prev.improvements, &analysis.patterns, &now_iso);
-    let summary = analyzer::compute_summary(&analysis.prs, &analysis.patterns, &improvements);
+    let (patterns, fallback, ai_meta) = match ai {
+        Some(ai) => (ai.patterns, analysis.patterns, Some(ai.meta)),
+        None => (analysis.patterns, Vec::new(), None),
+    };
+    let ai_absence_known = ai_meta
+        .as_ref()
+        .is_some_and(|m| m.analyzed_signals == m.total_signals);
+    let improvements = analyzer::merge_improvements(
+        &prev.improvements,
+        &patterns,
+        &fallback,
+        ai_absence_known,
+        &now_iso,
+    );
+    let summary = analyzer::compute_summary(&analysis.prs, &patterns, &improvements);
     let snapshot =
-        analyzer::build_snapshot(&repo_slug, days, &data_source, &summary, &now_iso);
+        analyzer::build_snapshot(repo_slug, days, data_source, &summary, &now_iso);
 
     let mut snapshots = prev.snapshots;
     snapshots.insert(0, snapshot);
     snapshots.truncate(24);
 
     prev.repo_root = repo_root.to_string_lossy().to_string();
-    prev.repo_slug = Some(repo_slug);
+    prev.repo_slug = Some(repo_slug.clone());
     prev.days = days;
     prev.include_bots = include_bots;
     prev.last_scanned_at = Some(now_iso);
-    prev.data_source = Some(data_source);
+    prev.data_source = Some(data_source.clone());
     prev.inventory = inventory;
     prev.prs = analysis.prs;
-    prev.patterns = analysis.patterns;
+    prev.patterns = patterns;
+    prev.scan_engine = if ai_meta.is_some() {
+        ScanEngine::Ai
+    } else {
+        ScanEngine::Rules
+    };
+    prev.ai_scan = ai_meta;
     prev.improvements = improvements;
     prev.snapshots = snapshots;
     prev.summary = summary;

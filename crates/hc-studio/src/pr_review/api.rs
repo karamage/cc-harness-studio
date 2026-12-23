@@ -2,13 +2,13 @@
 
 use super::model::{
     ImprovementStatus, Mechanizability, MechanismKind, PatternCategory, PrReviewPreflight,
-    PrReviewWorkspaceState, RawPullRequest,
+    PrReviewWorkspaceState, RawPullRequest, ScanEngine,
 };
 use super::plan_gen::ApplyTargetKind;
 use super::{
-    CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, ai_plan, collector,
-    create_improvement, delete_improvement, load_or_init_state, plan_gen, run_import_scan,
-    run_scan, store, update_improvement,
+    CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, ai_plan, analyze_collected,
+    collect_import, collect_scan, collector, create_improvement, delete_improvement,
+    load_or_init_state, plan_gen, run_ai_preflight, store, update_improvement,
 };
 use crate::server::{ApiResult, err_resp};
 use crate::state::StudioState;
@@ -24,6 +24,7 @@ use std::sync::Arc;
 pub fn routes() -> Router<Arc<StudioState>> {
     Router::new()
         .route("/api/pr-review/preflight", get(api_preflight))
+        .route("/api/pr-review/ai-preflight", post(api_ai_preflight))
         .route("/api/pr-review/state", get(api_get_state))
         .route("/api/pr-review/scan", post(api_scan))
         .route("/api/pr-review/import", post(api_import))
@@ -68,6 +69,32 @@ async fn api_preflight(State(st): State<Arc<StudioState>>) -> ApiResult<PrReview
     blocking(move || Ok(collector::check_preflight(&repo))).await
 }
 
+#[derive(Deserialize)]
+struct AiPreflightBody {
+    /// 省略時は設定画面の `pr_review_scan` を使う
+    #[serde(default)]
+    model: Option<ModelChoice>,
+}
+
+async fn api_ai_preflight(
+    State(st): State<Arc<StudioState>>,
+    Json(body): Json<AiPreflightBody>,
+) -> ApiResult<PrReviewWorkspaceState> {
+    let repo = repo_of(&st).await;
+    let model = scan_model(&st, body.model).await;
+    run_ai_preflight(&repo, &model)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+async fn scan_model(st: &StudioState, requested: Option<ModelChoice>) -> ModelChoice {
+    match requested {
+        Some(m) => m,
+        None => st.settings.read().await.models.pr_review_scan.clone(),
+    }
+}
+
 async fn api_get_state(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
     blocking(move || Ok(load_or_init_state(&repo))).await
@@ -85,6 +112,11 @@ struct ScanBody {
     max_prs: usize,
     #[serde(default)]
     demo_mode: bool,
+    #[serde(default)]
+    engine: ScanEngine,
+    /// AI モードのモデル。省略時は設定画面の `pr_review_scan` を使う
+    #[serde(default)]
+    model: Option<ModelChoice>,
 }
 
 fn default_days() -> u32 {
@@ -107,7 +139,16 @@ async fn api_scan(
         max_prs: body.max_prs,
         demo_mode: body.demo_mode,
     };
-    blocking(move || run_scan(&repo, &req)).await
+    let model = scan_model(&st, body.model).await;
+    let Json(collected) = blocking({
+        let repo = repo.clone();
+        move || collect_scan(&repo, &req)
+    })
+    .await?;
+    analyze_collected(&repo, collected, body.engine, &model)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
 #[derive(Deserialize)]
@@ -119,6 +160,10 @@ struct ImportBody {
     #[serde(default)]
     include_bots: bool,
     prs: Vec<RawPullRequest>,
+    #[serde(default)]
+    engine: ScanEngine,
+    #[serde(default)]
+    model: Option<ModelChoice>,
 }
 
 async fn api_import(
@@ -126,10 +171,17 @@ async fn api_import(
     Json(body): Json<ImportBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
-    blocking(move || {
-        run_import_scan(&repo, &body.prs, body.repo_slug, body.days, body.include_bots)
+    let model = scan_model(&st, body.model).await;
+    let engine = body.engine;
+    let Json(collected) = blocking({
+        let repo = repo.clone();
+        move || collect_import(&repo, body.prs, body.repo_slug, body.days, body.include_bots)
     })
-    .await
+    .await?;
+    analyze_collected(&repo, collected, engine, &model)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
 #[derive(Deserialize)]
