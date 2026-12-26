@@ -255,7 +255,7 @@ Find the feedback your team gives again and again, and replace it with a linter 
 - **Optional AI mode**: the default classifier uses fixed rules and does not need Claude Code. AI mode passes the collected comments to a read-only `claude -p` run. Counts, PR numbers and priorities are still calculated by Studio.
 
 > [!NOTE]
-> **English results require a build newer than v0.6.4.** Up to v0.6.4, results are in Japanese even when Studio is set to English. Until the next release, build from source to get them in English. Quoted review comments are never translated, and AI-written text stays in the language used when the scan ran.
+> **English results require v0.6.5 or later.** Up to v0.6.4, results are in Japanese even when Studio is set to English. Quoted review comments are never translated, and AI-written text stays in the language used when the scan ran.
 
 <p align="center">
   <img src="docs/images/pr-review.png" alt="PR Review Diagnosis: summary cards, an improvement backlog, evidence comments from past PRs and a suggested ESLint rule" width="880">

@@ -83,11 +83,11 @@
       </p>
       <div class="hero-get">
         <div class="cta">
-          <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.4/CC-Harness-Studio-0.6.4-macos-arm64.dmg" download>Download for macOS<small>v0.6.4 · Apple Silicon · ~7 MB .dmg</small></a>
+          <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.5/CC-Harness-Studio-0.6.5-macos-arm64.dmg" download>Download for macOS<small>v0.6.5 · Apple Silicon · ~8 MB .dmg</small></a>
           <a class="btn btn-ghost" href="#playground">Try Simulator in Browser<small>No install required</small></a>
         </div>
         <p class="meta"><a href="#mcp">Try MCP Sync in your browser</a> · Available from source on main</p>
-        <p class="meta">Intel Mac? <a href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.4/CC-Harness-Studio-0.6.4-macos-x86_64.dmg" download>Download the Intel (x86_64) .dmg</a> · ~8 MB</p>
+        <p class="meta">Intel Mac? <a href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.5/CC-Harness-Studio-0.6.5-macos-x86_64.dmg" download>Download the Intel (x86_64) .dmg</a> · ~9 MB</p>
         <p class="meta">Free and open source (MIT). Works 100% locally with Claude Code, AGENTS.md, and SKILL.md.</p>
       </div>
     </div>
@@ -243,7 +243,7 @@
       <div class="pg-card">
         <p>Each finding shows the PRs behind it, the gap in your current checks and a suggested linter rule, CI check, hook or test. Findings that need human judgment are marked as such.</p>
         <p>Preview a rule, hook or spec before applying it. After you add a check, scan again to see whether the same feedback returns.</p>
-        <p><strong>In v0.6.4, results are in Japanese only.</strong> English results are available when you build from source, and will be in the next release.</p>
+        <p><strong>English results require v0.6.5 or later.</strong> Up to v0.6.4, results are in Japanese only.</p>
         <p>Scanning real PRs needs the GitHub CLI (<code>gh</code>). Claude Code is only needed for the optional AI features.</p>
         <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.md#diagnose-recent-pr-reviews">Read the steps and options →</a>
       </div>
@@ -359,7 +359,7 @@ cc-harness-studio review path/to/repo</pre>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Skill + Script Bundles</h3><p>Manage <code>SKILL.md</code> alongside executable <code>scripts/*.sh</code>, <code>scripts/*.py</code>, and <code>references/</code> in a CodeMirror 6 workspace.</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Headless CI CLI</h3><p>Run <code>cc-harness-studio check</code>, <code>compile</code>, and <code>run</code> in GitHub Actions or local git hooks with deterministic exit codes. Use <code>review</code> for a report on recent PRs.</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Live file watcher</h3><p>Edit a file in VS Code, Neovim, or git checkout a branch — the studio graph updates instantaneously over WebSocket.</p></div></li>
-      <li><span class="s" aria-hidden="true">+</span><div><h3>~6.7 MB native macOS app</h3><p>Single compiled Rust binary with embedded React 19 UI, powered by <code>tao</code> + <code>wry</code> WKWebView and <code>axum</code>.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>~6.8 MB native macOS app</h3><p>Single compiled Rust binary with embedded React 19 UI, powered by <code>tao</code> + <code>wry</code> WKWebView and <code>axum</code>.</p></div></li>
     </ul>
   </section>
 
@@ -379,15 +379,15 @@ cc-harness-studio review path/to/repo</pre>
   <section class="get-it" id="download">
     <h2>Get CC Harness Studio.</h2>
     <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.4/CC-Harness-Studio-0.6.4-macos-arm64.dmg" download>Download for macOS<small>v0.6.4 · Apple Silicon · ~7 MB .dmg</small></a>
+      <a class="btn btn-primary" href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.5/CC-Harness-Studio-0.6.5-macos-arm64.dmg" download>Download for macOS<small>v0.6.5 · Apple Silicon · ~8 MB .dmg</small></a>
       <a class="btn btn-ghost" href="https://github.com/karamage/cc-harness-studio">View on GitHub<small>MIT License · Source &amp; Sample Repo</small></a>
       <a class="btn btn-ghost" href="https://github.com/karamage/cc-harness-studio/blob/main/README.md">Read Documentation<small>CLI, Architecture &amp; Security</small></a>
     </div>
-    <p class="meta">Intel Mac? <a href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.4/CC-Harness-Studio-0.6.4-macos-x86_64.dmg" download>Download the Intel (x86_64) .dmg</a> · ~8 MB</p>
+    <p class="meta">Intel Mac? <a href="https://github.com/karamage/cc-harness-studio/releases/download/v0.6.5/CC-Harness-Studio-0.6.5-macos-x86_64.dmg" download>Download the Intel (x86_64) .dmg</a> · ~9 MB</p>
 
     <ol class="req">
       <li><h3>Clone &amp; build UI</h3><p>Install Node 20+ and Rust <code>stable</code>, then build the React 19 Studio UI once via <code>npm run build</code>.</p></li>
-      <li><h3>Build macOS .app</h3><p>Run <code>scripts/bundle.sh</code> to create the self-contained ~6.7 MB <code>target/CC Harness Studio.app</code>.</p></li>
+      <li><h3>Build macOS .app</h3><p>Run <code>scripts/bundle.sh</code> to create the self-contained ~6.8 MB <code>target/CC Harness Studio.app</code>.</p></li>
       <li><h3>Open any repo</h3><p>Launch the native app, run <code>studio</code> in your browser, or integrate <code>check</code> into CI.</p></li>
     </ol>
 
