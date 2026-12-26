@@ -255,7 +255,7 @@ AI エージェントに開発を任せる前に、リポジトリのハーネ�
 - **AI モード（任意）**: 既定の分類は固定のルールで行うため、Claude Code は不要です。AI モードでは、集めた指摘を読み取り専用の `claude -p` に渡して分類します。件数・PR 番号・優先度は AI に任せず、Studio が計算します。
 
 <p align="center">
-  <img src="docs/images/pr-review.png" alt="PR レビュー診断の画面: 集計カード、改善バックログ、根拠になった過去の PR の指摘、ESLint ルールの具体案" width="880">
+  <img src="docs/images/pr-review-ja.png" alt="PR レビュー診断の画面: 集計カード、改善バックログ、根拠になった過去の PR の指摘、ESLint ルールの具体案" width="880">
   <br>
   <sub>内蔵デモデータで診断した例。先頭の項目は 4 件の PR で繰り返された指摘で、ESLint のルールに置き換えられる</sub>
 </p>
@@ -352,6 +352,7 @@ cc-harness-studio review path/to/repo --json
 cc-harness-studio review path/to/repo --ai --ai-preflight --model sonnet
 ```
 
+- 出力の言語は Studio で選んだ言語（右上の EN / JA）に従います。選んでいない場合は日本語です。
 - 指摘が見つかっても終了コードは `0` です。CI を失敗させる用途には使えません。
 - 最新の結果とバックログは、リポジトリごとに Git ツリー外の Studio 設定フォルダへ保存します。レビューコメントとレビュアー名も含みます。デモの結果も保存されます。消すには PR診断 画面の「リセット」を使ってください。
 
