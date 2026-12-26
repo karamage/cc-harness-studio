@@ -63,6 +63,27 @@ pub enum SignalSource {
     ReviewBody,
     IssueComment,
     PrChecklist,
+    /// バグ修正・リバートの PR。
+    BugFix,
+    /// 本番障害への対応（hotfix など）の PR。
+    IncidentFix,
+}
+
+impl SignalSource {
+    /// レビュー指摘ではなく、実際に起きた障害・バグの記録かどうか。
+    pub fn is_past_bug(self) -> bool {
+        matches!(self, Self::BugFix | Self::IncidentFix)
+    }
+
+    pub fn label_ja(self) -> &'static str {
+        match self {
+            Self::ReviewThread | Self::ReviewBody => "レビュー指摘",
+            Self::IssueComment => "PR コメント",
+            Self::PrChecklist => "PR チェックリスト",
+            Self::BugFix => "バグ修正 PR",
+            Self::IncidentFix => "障害対応 PR",
+        }
+    }
 }
 
 /// 指摘・確認事項の分類カテゴリ。
@@ -366,6 +387,12 @@ pub struct WorkspaceSummary {
     pub wont_fix_count: usize,
     pub recurrence_alert_count: usize,
     pub ready_to_verify_count: usize,
+    /// パターンの根拠になった障害対応 PR の件数。
+    #[serde(default)]
+    pub incident_fix_count: usize,
+    /// パターンの根拠になったバグ修正 PR の件数。
+    #[serde(default)]
+    pub bug_fix_count: usize,
     pub category_counts: Vec<CategoryStat>,
 }
 
@@ -453,6 +480,24 @@ pub struct RawPullRequest {
     pub review_comments: Vec<RawReviewComment>,
     #[serde(default)]
     pub issue_comments: Vec<RawIssueComment>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// PR のブランチ名。
+    #[serde(default)]
+    pub head_ref: String,
+    /// この PR がクローズする Issue。
+    #[serde(default)]
+    pub linked_issues: Vec<RawLinkedIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RawLinkedIssue {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

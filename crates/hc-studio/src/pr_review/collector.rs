@@ -1,7 +1,7 @@
 //! 対象リポジトリの GitHub PR 収集（`gh api graphql`）・環境チェック・既存チェック資産インベントリ・デモデータ生成。
 
 use super::model::{
-    PrReviewPreflight, RawIssueComment, RawPullRequest, RawReview, RawReviewComment,
+    PrReviewPreflight, RawIssueComment, RawLinkedIssue, RawPullRequest, RawReview, RawReviewComment,
     RepoCheckInventory,
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -34,6 +34,24 @@ query($owner: String!, $name: String!, $cursor: String) {
         additions
         deletions
         changedFiles
+        headRefName
+        labels(first: 20) {
+          nodes {
+            name
+          }
+        }
+        closingIssuesReferences(first: 3) {
+          nodes {
+            number
+            title
+            body
+            labels(first: 20) {
+              nodes {
+                name
+              }
+            }
+          }
+        }
         author {
           login
           __typename
@@ -689,6 +707,15 @@ fn is_bot_actor(author_val: Option<&Value>, login: &str) -> bool {
         )
 }
 
+fn parse_labels(node: &Value) -> Vec<String> {
+    node.pointer("/labels/nodes")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.get("name")?.as_str().map(ToString::to_string))
+        .collect()
+}
+
 fn parse_graphql_pr(node: &Value) -> Option<RawPullRequest> {
     let number = node.get("number")?.as_u64()?;
     let title = node.get("title")?.as_str()?.to_string();
@@ -849,6 +876,22 @@ fn parse_graphql_pr(node: &Value) -> Option<RawPullRequest> {
         })
         .unwrap_or_default();
 
+    // この PR がクローズする Issue
+    let linked_issues = node
+        .pointer("/closingIssuesReferences/nodes")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|i| {
+            Some(RawLinkedIssue {
+                number: i.get("number")?.as_u64()?,
+                title: i.get("title")?.as_str()?.to_string(),
+                body: i.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                labels: parse_labels(i),
+            })
+        })
+        .collect();
+
     // CI statusCheckRollup
     let rollup = node.pointer("/commits/nodes/0/commit/statusCheckRollup");
     let ci_status = rollup
@@ -896,6 +939,13 @@ fn parse_graphql_pr(node: &Value) -> Option<RawPullRequest> {
         reviews,
         review_comments,
         issue_comments,
+        labels: parse_labels(node),
+        head_ref: node
+            .get("headRefName")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        linked_issues,
     })
 }
 
@@ -906,6 +956,60 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
     let pr_url = |n: u64| format!("https://github.com/{repo_slug}/pull/{n}");
 
     vec![
+        RawPullRequest {
+            number: 415,
+            title: "hotfix(billing): 取消明細がある請求の詳細画面が 500 になる障害を修正".into(),
+            url: pr_url(415),
+            state: "MERGED".into(),
+            author: "yuta-be".into(),
+            body: "## 影響\n取消明細を含む請求の詳細画面が約 40 分間開けなかった\n\n## 原因\n取消明細の `customer` が null になる場合を確認せず `customer!.name` を参照していた".into(),
+            created_at: ts(1),
+            updated_at: ts(1),
+            merged_at: Some(ts(1)),
+            additions: 12,
+            deletions: 3,
+            changed_files: 2,
+            files: vec![
+                "src/billing/invoice_detail.test.ts".into(),
+                "src/billing/invoice_detail.ts".into(),
+            ],
+            ci_status: "success".into(),
+            ci_checks: vec!["typecheck".into(), "unit-test".into()],
+            reviews: vec![],
+            review_comments: vec![],
+            issue_comments: vec![],
+            labels: vec!["incident".into()],
+            head_ref: "hotfix/invoice-detail".into(),
+            linked_issues: vec![],
+        },
+        RawPullRequest {
+            number: 403,
+            title: "fix(report): 月次集計から月初のデータが抜ける不具合を修正".into(),
+            url: pr_url(403),
+            state: "MERGED".into(),
+            author: "mika-fe".into(),
+            body: "Closes #398".into(),
+            created_at: ts(11),
+            updated_at: ts(10),
+            merged_at: Some(ts(10)),
+            additions: 20,
+            deletions: 6,
+            changed_files: 1,
+            files: vec!["src/report/monthly.ts".into()],
+            ci_status: "success".into(),
+            ci_checks: vec!["typecheck".into(), "unit-test".into()],
+            reviews: vec![],
+            review_comments: vec![],
+            issue_comments: vec![],
+            labels: vec![],
+            head_ref: "fix/monthly-report".into(),
+            linked_issues: vec![RawLinkedIssue {
+                number: 398,
+                title: "月次集計が 1 日ずれる".into(),
+                body: "## 原因\n集計開始日時を日本時間ではなく UTC で作っている".into(),
+                labels: vec!["bug".into()],
+            }],
+        },
         RawPullRequest {
             number: 412,
             title: "feat(billing): 請求CSVに取消明細フィルタを追加".into(),
@@ -953,6 +1057,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 409,
@@ -998,6 +1105,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 405,
@@ -1056,6 +1166,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 401,
@@ -1101,6 +1214,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 396,
@@ -1149,6 +1265,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 391,
@@ -1206,6 +1325,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 386,
@@ -1251,6 +1373,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
         RawPullRequest {
             number: 381,
@@ -1299,6 +1424,9 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 },
             ],
             issue_comments: vec![],
+            labels: vec![],
+            head_ref: String::new(),
+            linked_issues: vec![],
         },
     ]
 }
@@ -1322,5 +1450,27 @@ mod tests {
             Some(("ghe.example.com".into(), "acme/billing-api".into()))
         );
         assert_eq!(parse_git_remote_url("not-a-url"), None);
+    }
+
+    #[test]
+    fn parses_labels_and_linked_issues() {
+        let node = serde_json::json!({
+            "number": 7,
+            "title": "Update parser",
+            "url": "https://github.com/acme/app/pull/7",
+            "state": "MERGED",
+            "createdAt": "2026-12-01T00:00:00Z",
+            "updatedAt": "2026-12-02T00:00:00Z",
+            "headRefName": "hotfix/parser",
+            "labels": { "nodes": [{ "name": "incident" }] },
+            "closingIssuesReferences": { "nodes": [
+                { "number": 5, "title": "Crash", "body": "b", "labels": { "nodes": [{ "name": "bug" }] } }
+            ] }
+        });
+        let pr = parse_graphql_pr(&node).unwrap();
+        assert_eq!(pr.labels, ["incident"]);
+        assert_eq!(pr.head_ref, "hotfix/parser");
+        assert_eq!(pr.linked_issues[0].number, 5);
+        assert_eq!(pr.linked_issues[0].labels, ["bug"]);
     }
 }

@@ -2,6 +2,7 @@
 //! 機械的チェックへの置換可能性判定、改善バックログのマージ＆再発追跡エンジン。
 
 use super::ai_scan::AI_PATTERN_PREFIX;
+use super::past_bugs;
 use super::model::{
     CategoryStat, ImprovementActionItem, ImprovementStatus, Mechanizability, MechanismKind,
     PatternCategory, PrSummary, RawPullRequest, RecurringPattern, RepoCheckInventory,
@@ -149,6 +150,12 @@ pub fn analyze_pull_requests(
                 format!("{}|{}", pr.created_at, item),
             ));
         }
+
+        // 5. PR 自体が過去の障害・バグの修正であれば、直した原因を 1 件として加える
+        if let Some(sig) = past_bugs::extract_signal(pr) {
+            *pr_signal_counts.entry(pr.number).or_insert(0) += 1;
+            signals.push(sig);
+        }
     }
 
     // 2件以上の PR に繰り返し現れる手作業チェックリスト項目をシグナル化
@@ -189,7 +196,9 @@ pub fn analyze_pull_requests(
     }
 
     // クラスタリングして反復パターンを生成
-    let patterns = cluster_into_patterns(&signals, inventory);
+    let mut patterns = cluster_into_patterns(&signals, inventory);
+    patterns.extend(past_bugs::build_patterns(&signals, inventory));
+    sort_patterns(&mut patterns);
 
     // PR サマリ生成
     let prs = raw_prs
@@ -366,7 +375,7 @@ fn strip_markdown_noise(raw: &str) -> String {
     out.trim().to_string()
 }
 
-fn make_excerpt(raw: &str, max_chars: usize) -> String {
+pub(super) fn make_excerpt(raw: &str, max_chars: usize) -> String {
     let clean = strip_markdown_noise(raw);
     let collapsed: String = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     let count = collapsed.chars().count();
@@ -654,7 +663,8 @@ fn cluster_into_patterns(
     // グループキー: (Source種別が PrChecklist かどうか, カテゴリ, サブトピックキー)
     let mut buckets: BTreeMap<String, Vec<ReviewSignal>> = BTreeMap::new();
 
-    for sig in signals {
+    // 障害・バグの修正 PR は原因ごとに別途まとめる（`past_bugs::build_patterns`）
+    for sig in signals.iter().filter(|s| !s.source.is_past_bug()) {
         let key = if sig.source == SignalSource::PrChecklist {
             let norm = normalize_checklist_key(
                 sig.body
@@ -750,6 +760,10 @@ fn cluster_into_patterns(
         });
     }
 
+    patterns
+}
+
+fn sort_patterns(patterns: &mut [RecurringPattern]) {
     patterns.sort_by(|a, b| {
         b.priority_score
             .cmp(&a.priority_score)
@@ -757,8 +771,6 @@ fn cluster_into_patterns(
             .then_with(|| b.occurrence_count.cmp(&a.occurrence_count))
             .then_with(|| a.id.cmp(&b.id))
     });
-
-    patterns
 }
 
 /// カテゴリ内の具体的なサブトピック（同じ指摘を精緻にまとめるキー）を判定する。
@@ -1355,6 +1367,14 @@ pub fn compute_summary(
     let recurrence_alert_count = improvements.iter().filter(|i| i.recurrence_alert).count();
     let ready_to_verify_count = improvements.iter().filter(|i| i.ready_to_verify).count();
 
+    let count_source = |source: SignalSource| {
+        patterns
+            .iter()
+            .flat_map(|p| &p.signals)
+            .filter(|s| s.source == source)
+            .count()
+    };
+
     let mut cat_map: BTreeMap<PatternCategory, (usize, usize, BTreeSet<u64>)> = BTreeMap::new();
     for p in patterns {
         let entry = cat_map
@@ -1394,6 +1414,8 @@ pub fn compute_summary(
         wont_fix_count,
         recurrence_alert_count,
         ready_to_verify_count,
+        incident_fix_count: count_source(SignalSource::IncidentFix),
+        bug_fix_count: count_source(SignalSource::BugFix),
         category_counts,
     }
 }

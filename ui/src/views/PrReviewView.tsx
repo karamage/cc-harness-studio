@@ -37,7 +37,9 @@ import {
   CATEGORY_LABELS,
   MECHANIZABILITY_META,
   MECHANISM_LABELS,
+  PAST_BUG_META,
   STATUS_META,
+  pastBugKind,
   type AiPlanResult,
   type AiPreflightReport,
   type ApplyTargetKind,
@@ -49,6 +51,7 @@ import {
   type PrReviewPreflight,
   type PrReviewWorkspaceState,
   type RecurringPattern,
+  type ReviewSignal,
   type ScanEngine,
 } from '../pr-review/types';
 
@@ -134,6 +137,19 @@ function buildGithubIssueMarkdown(
   ].join('\n');
 }
 
+function PastBugBadge({ signals, en }: { signals?: ReviewSignal[]; en: boolean }) {
+  const kind = pastBugKind(signals);
+  if (!kind) return null;
+  const meta = PAST_BUG_META[kind];
+  return (
+    <span
+      className={`px-2 py-0.5 rounded border text-[10.5px] font-semibold whitespace-nowrap ${meta.badgeClass}`}
+    >
+      {en ? meta.en : meta.ja}
+    </span>
+  );
+}
+
 export function PrReviewView({
   graph,
   onStagePlan,
@@ -163,6 +179,7 @@ export function PrReviewView({
   const [tab, setTab] = useState<TabId>('improvements');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [mechFilter, setMechFilter] = useState<string>('');
+  const [sourceFilter, setSourceFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [selectedPrNo, setSelectedPrNo] = useState<number | null>(null);
@@ -479,6 +496,7 @@ export function PrReviewView({
       setTab('improvements');
       setStatusFilter('');
       setMechFilter('');
+      setSourceFilter('');
       setSearchQuery('');
       setExpandedIds({});
       setSelectedPrNo(null);
@@ -544,6 +562,11 @@ export function PrReviewView({
     return list.filter((item) => {
       if (statusFilter && item.status !== statusFilter) return false;
       if (mechFilter && item.mechanizability !== mechFilter) return false;
+      if (sourceFilter) {
+        const pat = item.pattern_id ? patternById.get(item.pattern_id) : undefined;
+        const isPastBug = pastBugKind(pat?.signals) !== null;
+        if (isPastBug !== (sourceFilter === 'past_bug')) return false;
+      }
       if (q) {
         const hay = [
           item.title,
@@ -560,7 +583,7 @@ export function PrReviewView({
       }
       return true;
     });
-  }, [state?.improvements, statusFilter, mechFilter, searchQuery]);
+  }, [state?.improvements, patternById, statusFilter, mechFilter, sourceFilter, searchQuery]);
 
   const signalsForSelectedPr = useMemo(() => {
     if (selectedPrNo === null || !state) return [];
@@ -638,7 +661,7 @@ export function PrReviewView({
               <p className="text-xs text-slate-400 leading-relaxed">
                 {en
                   ? 'Inspects PRs from the last month, clusters repeated review feedback & manual checks, assesses mechanical check replacement, and tracks improvements across rescans.'
-                  : '対象リポジトリの直近1ヶ月のPRとレビュー指摘・確認事項を自動調査し、機械的チェックへ置き換えられる反復パターンを抽出して、改善バックログと再発追跡で継続的に改善を回します。'}
+                  : '対象リポジトリの直近1ヶ月のPRとレビュー指摘・確認事項を自動調査し、機械的チェックへ置き換えられる反復パターンを抽出して、改善バックログと再発追跡で継続的に改善を回します。過去の障害やバグの修正 PR も拾って静的チェックで止める案を出します。'}
               </p>
             </div>
 
@@ -1030,6 +1053,12 @@ export function PrReviewView({
                   <div className="text-[11px] text-slate-400">
                     抽出された指摘・確認事項: <strong className="text-slate-200">{summary.total_signals}件</strong>
                   </div>
+                  <div className="text-[11px] text-slate-400">
+                    {en ? 'Past incidents ' : '過去の障害 '}
+                    <strong className="text-rose-300">{summary.incident_fix_count}</strong>
+                    {en ? ' / bugs ' : ' / バグ '}
+                    <strong className="text-orange-300">{summary.bug_fix_count}</strong>
+                  </div>
                 </div>
 
                 <div className="rounded-xl border border-[#1d2638] bg-[#0d1320] p-4 space-y-1.5">
@@ -1318,6 +1347,16 @@ export function PrReviewView({
                       <option value="semi_auto">半自動化</option>
                       <option value="human_only">人に残す</option>
                     </select>
+                    <select
+                      value={sourceFilter}
+                      onChange={(e) => setSourceFilter(e.target.value)}
+                      aria-label={en ? 'Filter by evidence' : '根拠で絞り込み'}
+                      className="rounded-lg border border-slate-700/80 bg-[#0d1320] px-2.5 py-1.5 text-xs text-slate-200"
+                    >
+                      <option value="">{en ? 'All evidence' : 'すべての根拠'}</option>
+                      <option value="past_bug">{en ? 'Past incidents & bugs' : '過去の障害・バグ'}</option>
+                      <option value="review">{en ? 'Reviews & others' : 'レビュー指摘など'}</option>
+                    </select>
                   </div>
 
                   {/* 改善カード一覧 */}
@@ -1408,6 +1447,7 @@ export function PrReviewView({
                                   >
                                     {item.priority}
                                   </span>
+                                  <PastBugBadge signals={pat?.signals} en={en} />
                                   <span
                                     className={`px-2 py-0.5 rounded border text-[10.5px] font-semibold ${mechMeta.badgeClass}`}
                                   >
@@ -1917,6 +1957,7 @@ export function PrReviewView({
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
+                                <PastBugBadge signals={pat.signals} en={en} />
                                 <span
                                   className={`px-2 py-0.5 rounded border text-[10.5px] font-semibold ${mechMeta.badgeClass}`}
                                 >
@@ -1926,8 +1967,9 @@ export function PrReviewView({
                                   {MECHANISM_LABELS[pat.recommended_mechanism].ja}
                                 </span>
                                 <span className="text-[11px] text-slate-400">
-                                  {pat.pr_count} PRs / {pat.occurrence_count}件 · レビュアー:{' '}
-                                  {pat.reviewers.join(', ') || '-'}
+                                  {pat.pr_count} PRs / {pat.occurrence_count}件
+                                  {pat.reviewers.length > 0 &&
+                                    ` · レビュアー: ${pat.reviewers.join(', ')}`}
                                 </span>
                               </div>
                               <h3 className="text-sm font-bold text-white">{pat.title}</h3>
