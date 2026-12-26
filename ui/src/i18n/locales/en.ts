@@ -147,6 +147,8 @@ export const en: Messages = {
   'home.auto.reason.existing_value_change': 'Changing an existing limit requires individual review',
   'home.auto.reason.other_fields_missing': 'Other required loop frame fields are also missing',
   'home.auto.reason.limit_mismatch': 'Description or escalation limit conflicts with default 5',
+  'home.auto.reason.content_mismatch': 'AGENTS.md and CLAUDE.md are not byte-for-byte identical',
+  'home.auto.reason.imports_not_preserved': 'Cannot confirm that @imports would expand to the same instructions',
   'home.auto.reason.not_yet_allowed': 'Not in the initial Auto allowlist (apply individually)',
   'home.auto.reason.conflict_or_dirty': 'Conflicts with a pending diff or unsaved edit',
   'home.history.title': 'History',

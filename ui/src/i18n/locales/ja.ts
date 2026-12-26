@@ -145,6 +145,8 @@ export const ja = {
   'home.auto.reason.existing_value_change': '既存の上限値変更は個別対応',
   'home.auto.reason.other_fields_missing': '上限以外の必須項目も不足しているため個別対応',
   'home.auto.reason.limit_mismatch': '説明・引き継ぎ条件の上限指定が既定値5と一致しない',
+  'home.auto.reason.content_mismatch': 'AGENTS.md と CLAUDE.md が完全一致ではないため個別対応',
+  'home.auto.reason.imports_not_preserved': '@参照の展開後に同じ指示が保たれると確認できない',
   'home.auto.reason.not_yet_allowed': '初期Autoの許可対象外（個別確認で適用）',
   'home.auto.reason.conflict_or_dirty': '未適用の差分または編集中ファイルと競合',
   'home.history.title': '履歴',
