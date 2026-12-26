@@ -108,7 +108,7 @@
           <button type="button" aria-pressed="false" data-view-tab data-src="images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — edit 6 Claude Code lifecycle stages, dry-run hooks against simulated JSON payloads, and compile Soft Rules into shell hooks." data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker/Warning/Optimization findings with 1-click Quick Fix diffs and read-only isolated claude -p stream tracing." data-alt="Execution Lab and Diagnostics">5. Lab</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="images/mcp.png" data-caption="6. MCP Sync — compare Claude Code, Codex and Gemini CLI project files and preview missing definitions." data-alt="MCP Sync">6. MCP Sync</button>
-          <button type="button" aria-pressed="false" data-view-tab data-src="images/pr-review.png" data-caption="7. PR Review Diagnosis — find review comments that keep coming back and turn them into linter rules, CI checks, hooks or tests. Shown in the Japanese UI; results are currently in Japanese only." data-alt="PR Review Diagnosis in the Japanese UI">7. PR Review</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/pr-review.png" data-caption="7. PR Review Diagnosis — find review comments that keep coming back and turn them into linter rules, CI checks, hooks or tests." data-alt="PR Review Diagnosis">7. PR Review</button>
         </div>
         <figcaption data-screen-caption>1. System Topology Canvas — inspect all 5 harness gears, drag to wire @imports / Skills / MCPs, and spot broken references at a glance.</figcaption>
       </div>
@@ -243,7 +243,7 @@
       <div class="pg-card">
         <p>Each finding shows the PRs behind it, the gap in your current checks and a suggested linter rule, CI check, hook or test. Findings that need human judgment are marked as such.</p>
         <p>Preview a rule, hook or spec before applying it. After you add a check, scan again to see whether the same feedback returns.</p>
-        <p><strong>Results are currently in Japanese only</strong>, even when Studio is set to English. Review comments written in English can still be scanned.</p>
+        <p><strong>In v0.6.4, results are in Japanese only.</strong> English results are available when you build from source, and will be in the next release.</p>
         <p>Scanning real PRs needs the GitHub CLI (<code>gh</code>). Claude Code is only needed for the optional AI features.</p>
         <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.md#diagnose-recent-pr-reviews">Read the steps and options →</a>
       </div>

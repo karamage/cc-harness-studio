@@ -255,12 +255,12 @@ Find the feedback your team gives again and again, and replace it with a linter 
 - **Optional AI mode**: the default classifier uses fixed rules and does not need Claude Code. AI mode passes the collected comments to a read-only `claude -p` run. Counts, PR numbers and priorities are still calculated by Studio.
 
 > [!NOTE]
-> **Diagnosis results are currently in Japanese only.** This covers finding titles, explanations, CLI output, Markdown reports, fix prompts, generated files and AI mode, even when Studio is set to English. Parts of the view are also still in Japanese. Review comments written in English can be scanned, and JSON field names and category values are in English.
+> **English results require a build newer than v0.6.4.** Up to v0.6.4, results are in Japanese even when Studio is set to English. Until the next release, build from source to get them in English. Quoted review comments are never translated, and AI-written text stays in the language used when the scan ran.
 
 <p align="center">
-  <img src="docs/images/pr-review.png" alt="PR Review Diagnosis in the Japanese UI: summary cards, an improvement backlog, evidence comments from past PRs and a suggested ESLint rule" width="880">
+  <img src="docs/images/pr-review.png" alt="PR Review Diagnosis: summary cards, an improvement backlog, evidence comments from past PRs and a suggested ESLint rule" width="880">
   <br>
-  <sub>PR Review Diagnosis with the built-in demo data, shown in the Japanese UI. The top item appeared in four PRs and can be replaced with an ESLint rule.</sub>
+  <sub>PR Review Diagnosis with the built-in demo data. The top item appeared in four PRs and can be replaced with an ESLint rule.</sub>
 </p>
 
 See [Diagnose recent PR reviews](#diagnose-recent-pr-reviews) for the steps.
@@ -327,7 +327,7 @@ Open a repository → Review the top finding → Inspect evidence or preview a f
 
 ### Diagnose recent PR reviews
 
-In Studio, open **PR Review**, check the repository and period, then start the scan with the purple button on the right. To look around first, choose the demo data button (**デモデータで試す**), which does not contact GitHub.
+In Studio, open **PR Review**, check the repository and period, then choose **Scan last 30 days**. To look around first, choose **Try demo data**, which does not contact GitHub.
 
 From the terminal:
 
@@ -351,7 +351,7 @@ cc-harness-studio review path/to/repo --json
 cc-harness-studio review path/to/repo --ai --ai-preflight --model sonnet
 ```
 
-- Text output is in Japanese for now. See the note in [PR Review Diagnosis](#11-pr-review-diagnosis--turn-repeated-review-comments-into-checks).
+- The output follows the language chosen in Studio (**EN** / **JA** at the top right). If you have never chosen one, it is in Japanese. The `--help` text is in Japanese only.
 - The exit code is `0` even when there are findings, so this command does not work as a CI gate.
 - The latest result and backlog are saved per repository in your local Studio settings folder, outside the Git tree. They include review comments and reviewer names. Demo runs are saved too. **Reset** in the PR Review view deletes them.
 
@@ -376,7 +376,7 @@ cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critica
 cc-harness-studio doctor examples/pocket-ledger --format prompt --scope context,guardrails
 cc-harness-studio doctor --explain VER-004
 
-# Find repeated review comments in recent PRs (output in Japanese)
+# Find repeated review comments in recent PRs
 cc-harness-studio review examples/pocket-ledger --demo
 
 # Compile loop graphs into /run-<name> commands & gate scripts
