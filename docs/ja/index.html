@@ -359,7 +359,7 @@ cc-harness-studio review path/to/repo</pre>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Skill ＋ Script 一体型エディタ</h3><p><code>SKILL.md</code> と同梱の <code>scripts/*.sh</code>・<code>scripts/*.py</code>・<code>references/</code> を CodeMirror 6 で一体管理。</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>CI 向けヘッドレス CLI</h3><p><code>cc-harness-studio check</code> / <code>compile</code> / <code>run</code> を GitHub Actions や git フックへそのまま組み込めます。<code>review</code> では直近の PR のレポートを出力できます。</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>リアルタイムファイル監視</h3><p>外部エディタでの編集やブランチ切替を検知し、WebSocket 経由でキャンバスのグラフを即座に同期します。</p></div></li>
-      <li><span class="s" aria-hidden="true">+</span><div><h3>約 6.8 MB の軽量 macOS アプリ</h3><p>React 19 UI を単一 Rust バイナリに完全内蔵。<code>tao</code> + <code>wry</code> WKWebView と <code>axum</code> で軽快に動作します。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>約 6.7 MB の軽量 macOS アプリ</h3><p>React 19 UI を単一 Rust バイナリに完全内蔵。<code>tao</code> + <code>wry</code> WKWebView と <code>axum</code> で軽快に動作します。</p></div></li>
     </ul>
   </section>
 
@@ -387,7 +387,7 @@ cc-harness-studio review path/to/repo</pre>
 
     <ol class="req">
       <li><h3>UI をビルドする</h3><p>Node.js 20+ と Rust <code>stable</code> を用意し、<code>ui/</code> で <code>npm run build</code> を実行します。</p></li>
-      <li><h3>macOS .app を作る</h3><p><code>scripts/bundle.sh</code> を実行すると約 6.8 MB の <code>target/CC Harness Studio.app</code> が生成されます。</p></li>
+      <li><h3>macOS .app を作る</h3><p><code>scripts/bundle.sh</code> を実行すると約 6.7 MB の <code>target/CC Harness Studio.app</code> が生成されます。</p></li>
       <li><h3>リポジトリを開く</h3><p>ネイティブアプリ起動・ブラウザ版 <code>studio</code>・CI 用 <code>check</code> CLI のどれでもすぐ使えます。</p></li>
     </ol>
 
