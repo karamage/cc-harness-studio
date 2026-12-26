@@ -9,7 +9,7 @@ use super::plan_gen::ApplyTargetKind;
 use super::{
     CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, ai_plan, analyze_collected,
     collect_import, collect_scan, collector, create_improvement, delete_improvement,
-    load_or_init_state, plan_gen, run_ai_preflight, store, update_improvement,
+    load_or_init_state, plan_gen, run_ai_preflight, save_ai_insights, store, update_improvement,
 };
 use crate::server::{ApiResult, err_resp, extract_locale};
 use crate::state::StudioState;
@@ -214,7 +214,7 @@ async fn api_ai_analyze(
     Json(body): Json<AiAnalyzeBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
-    let mut state = tokio::task::spawn_blocking({
+    let state = tokio::task::spawn_blocking({
         let repo = repo.clone();
         move || load_or_init_state(&repo)
     })
@@ -226,20 +226,13 @@ async fn api_ai_analyze(
         None => st.settings.read().await.models.pr_review_deep.clone(),
     };
     let locale = extract_locale(&headers);
-    // 保存する `state` は元のまま残し、プロンプトには表示用の文言を使う
-    let localized = with_locale(locale, || localize_state(state.clone()));
+    // プロンプトには表示用の文言を使う
+    let localized = with_locale(locale, || localize_state(state));
     let insights = ai_deep::run_ai_deep_analysis(&repo, &localized, &model, locale)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
-    state.ai_insights = Some(insights);
-    let saved_state = state.clone();
-    tokio::task::spawn_blocking(move || store::save_state(&repo, &saved_state))
-        .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    Ok(Json(with_locale(locale, || localize_state(state))))
+    blocking(locale, move || save_ai_insights(&repo, insights).map(localize_state)).await
 }
 
 #[derive(Deserialize)]

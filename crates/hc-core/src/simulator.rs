@@ -1,5 +1,6 @@
 //! Context Stack Simulator（コンテキスト積層シミュレータ）＆重複・矛盾ディテクタ。
 
+use crate::consolidate::consolidated_claude_md;
 use crate::i18n::{current_locale, tr};
 use crate::ir::{
     ContextDuplicationReport, ContextLayer, ContextScope, ContextSimulationResult, HarnessGraph,
@@ -365,24 +366,18 @@ pub fn build_consolidate_claude_md_plan(
         );
     };
 
-    let mut new_claude = String::new();
-    new_claude.push_str("# Claude Code Harness Entry\n\n");
-    new_claude.push_str("@AGENTS.md\n\n");
-    if !dup.only_in_claude.is_empty() {
-        new_claude.push_str("## Claude Code Specific Notes\n\n");
-        for line in &dup.only_in_claude {
-            if line.starts_with('#') || line.starts_with('-') {
-                new_claude.push_str(line);
-            } else {
-                new_claude.push_str(&format!("- {line}"));
-            }
-            new_claude.push('\n');
-        }
-    } else {
-        new_claude.push_str(
-            "<!-- 共通ルール・コマンドは AGENTS.md を正本として @AGENTS.md で読み込みます。Claude Code 固有の指示のみここに追記してください。 -->\n",
-        );
-    }
+    let content_of = |rel: &str| {
+        graph
+            .contexts
+            .iter()
+            .find(|c| c.rel_path == rel)
+            .map_or("", |c| c.content.as_str())
+    };
+    let new_claude = consolidated_claude_md(
+        content_of(&dup.agents_md_path),
+        content_of(&dup.claude_md_path),
+        "<!-- 共通ルール・コマンドは AGENTS.md を正本として @AGENTS.md で読み込みます。Claude Code 固有の指示のみここに追記してください。 -->\n",
+    );
 
     let saved = graph
         .contexts

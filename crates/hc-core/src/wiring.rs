@@ -5,9 +5,10 @@ use crate::i18n::{current_locale, tr};
 use crate::ir::{HarnessGraph, HookStage, PermissionPolicy, ToolPermissionMatrix, TransactionPlan};
 use crate::sandbox::{build_single_file_plan, build_transaction_plan, merge_settings_json};
 use crate::workflow::builtin_templates;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -651,70 +652,213 @@ pub fn build_update_agent_plan(
 pub struct SaveGuardrailsRequest {
     pub hooks: Vec<HookEditorEntry>,
     pub permissions: PermissionPolicy,
+    /// 編集を始めた時点のフック一覧。画面で消されたフックと、画面が知らないフックを区別する
+    #[serde(default)]
+    pub base_hooks: Vec<BaseHook>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HookEditorEntry {
+    /// 既存のフックなら、スキャン結果の ID（`hook:<ステージ>:<番号>`）
+    #[serde(default)]
+    pub id: Option<String>,
     pub stage: HookStage,
     pub matcher: String,
     pub command: String,
-    pub timeout_secs: Option<u64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct BaseHook {
+    pub id: String,
+    pub command: String,
+}
+
+/// 画面で編集した項目だけを既存の `.claude/settings.json` に反映する。
+/// 画面で扱わないイベント・フックの種類・`timeout`・`defaultMode` などは元のまま残す。
 pub fn build_save_guardrails_plan(
     repo_root: &Path,
     req: &SaveGuardrailsRequest,
 ) -> Result<TransactionPlan> {
     let settings_path = ".claude/settings.json";
     let existing = fs::read_to_string(repo_root.join(settings_path)).ok();
-
-    let mut by_stage: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for h in &req.hooks {
-        let mut hook_obj = serde_json::json!({
-            "type": "command",
-            "command": h.command
-        });
-        if let Some(t) = h.timeout_secs {
-            hook_obj["timeout"] = serde_json::json!(t);
+    let mut root: Value = match existing.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => serde_json::from_str(raw).context(tr(
+            ".claude/settings.json が正しい JSON ではないため保存できません",
+            "Cannot save because .claude/settings.json is not valid JSON",
+        ))?,
+        _ => json!({}),
+    };
+    let obj = root.as_object_mut().ok_or_else(|| {
+        anyhow!("{}", tr(
+            ".claude/settings.json のルートはオブジェクトである必要があります",
+            "The root of .claude/settings.json must be an object",
+        ))
+    })?;
+    merge_hooks(object_entry(obj, "hooks")?, req)?;
+    merge_permissions(object_entry(obj, "permissions")?, &req.permissions);
+    for key in ["hooks", "permissions"] {
+        if obj[key].as_object().is_some_and(Map::is_empty) {
+            obj.shift_remove(key);
         }
-        let mut entry = serde_json::json!({
-            "hooks": [hook_obj]
-        });
-        if !h.matcher.trim().is_empty() {
-            entry["matcher"] = serde_json::Value::String(h.matcher.trim().to_string());
-        }
-        by_stage
-            .entry(h.stage.as_str().to_string())
-            .or_default()
-            .push(entry);
     }
 
-    let hooks_val = serde_json::to_value(by_stage)?;
-    let mut perms_obj = serde_json::Map::new();
-    if !req.permissions.allow.is_empty() {
-        perms_obj.insert("allow".into(), serde_json::to_value(&req.permissions.allow)?);
-    }
-    if !req.permissions.deny.is_empty() {
-        perms_obj.insert("deny".into(), serde_json::to_value(&req.permissions.deny)?);
-    }
-    if !req.permissions.ask.is_empty() {
-        perms_obj.insert("ask".into(), serde_json::to_value(&req.permissions.ask)?);
-    }
-
-    let merged = merge_settings_json(
-        existing.as_deref(),
-        Some(hooks_val),
-        Some(serde_json::Value::Object(perms_obj)),
-    )?;
     build_single_file_plan(
         repo_root,
         settings_path,
-        merged,
+        format!("{}\n", serde_json::to_string_pretty(&root)?),
         tr(
             "Guardrails (Hooks & Permissions) 設定を更新",
             "Update Guardrails (Hooks & Permissions)",
         ),
     )
+}
+
+/// `obj[key]` のオブジェクトを返す。なければ作り、別の型なら上書きせずエラーにする。
+fn object_entry<'a>(obj: &'a mut Map<String, Value>, key: &str) -> Result<&'a mut Map<String, Value>> {
+    obj.entry(key).or_insert_with(|| json!({})).as_object_mut().ok_or_else(|| {
+        if current_locale().is_en() {
+            anyhow!("`{key}` in .claude/settings.json must be an object")
+        } else {
+            anyhow!(".claude/settings.json の `{key}` はオブジェクトである必要があります")
+        }
+    })
+}
+
+fn merge_permissions(perms: &mut Map<String, Value>, policy: &PermissionPolicy) {
+    for (key, rules) in [
+        ("allow", &policy.allow),
+        ("deny", &policy.deny),
+        ("ask", &policy.ask),
+    ] {
+        if rules.is_empty() {
+            perms.shift_remove(key);
+        } else {
+            perms.insert(key.into(), json!(rules));
+        }
+    }
+}
+
+/// 画面では matcher の省略と `*` を区別しない。
+fn normalize_matcher(raw: &str) -> &str {
+    let m = raw.trim();
+    if m == "*" { "" } else { m }
+}
+
+fn set_matcher(entry: &mut Value, matcher: &str) {
+    let Some(obj) = entry.as_object_mut() else {
+        return;
+    };
+    match normalize_matcher(matcher) {
+        "" => {
+            obj.shift_remove("matcher");
+        }
+        m => {
+            obj.insert("matcher".into(), json!(m));
+        }
+    }
+}
+
+fn merge_hooks(hooks: &mut Map<String, Value>, req: &SaveGuardrailsRequest) -> Result<()> {
+    let edited: HashMap<&str, &HookEditorEntry> = req
+        .hooks
+        .iter()
+        .filter_map(|h| Some((h.id.as_deref()?, h)))
+        .collect();
+    let mut found: Vec<BaseHook> = Vec::new();
+    // 別のステージへ移すフックと、新しく追加するフック
+    let mut appended: Vec<(HookStage, Value)> = Vec::new();
+
+    for (stage_name, entries) in hooks.iter_mut() {
+        // 番号の付け方は `scan::parse_settings_json` に合わせる
+        let (Some(stage), Some(entries)) = (HookStage::from_str(stage_name), entries.as_array_mut())
+        else {
+            continue;
+        };
+        let mut idx = 0usize;
+        let mut next_entries = Vec::new();
+        for mut entry in std::mem::take(entries) {
+            let matcher = entry.get("matcher").and_then(Value::as_str).unwrap_or("").to_string();
+            let inner = match entry.get_mut("hooks").and_then(Value::as_array_mut) {
+                Some(inner) if !inner.is_empty() => std::mem::take(inner),
+                _ => {
+                    next_entries.push(entry);
+                    continue;
+                }
+            };
+            let mut same = Vec::new();
+            let mut split = Vec::new();
+            for mut hook in inner {
+                let id = format!("hook:{}:{idx}", stage.as_str());
+                idx += 1;
+                let key = if hook.get("command").is_some() { "command" } else { "prompt" };
+                let command = hook.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+                let edit = edited.get(id.as_str());
+                found.push(BaseHook { id, command: command.clone() });
+                let Some(edit) = edit else {
+                    continue;
+                };
+                if edit.command != command {
+                    hook[key] = json!(edit.command);
+                }
+                if edit.stage == stage
+                    && normalize_matcher(&edit.matcher) == normalize_matcher(&matcher)
+                {
+                    same.push(hook);
+                    continue;
+                }
+                // 同じ登録にある他のフックへ影響しないよう、別の登録に分ける
+                let mut moved = entry.clone();
+                moved["hooks"] = json!([hook]);
+                set_matcher(&mut moved, &edit.matcher);
+                if edit.stage == stage {
+                    split.push(moved);
+                } else {
+                    appended.push((edit.stage, moved));
+                }
+            }
+            if !same.is_empty() {
+                entry["hooks"] = Value::Array(same);
+                next_entries.push(entry);
+            }
+            next_entries.extend(split);
+        }
+        *entries = next_entries;
+    }
+
+    let sorted = |mut v: Vec<BaseHook>| {
+        v.sort_by(|a, b| a.id.cmp(&b.id));
+        v
+    };
+    if sorted(found) != sorted(req.base_hooks.clone()) {
+        bail!("{}", tr(
+            "画面を開いたあとに .claude/settings.json のフックが変更されたため、保存を中止しました。再読み込みしてからやり直してください。",
+            "Save cancelled because the hooks in .claude/settings.json changed after this screen was loaded. Reload and try again.",
+        ));
+    }
+
+    for h in req.hooks.iter().filter(|h| h.id.is_none()) {
+        let mut entry = json!({"hooks": [{"type": "command", "command": h.command}]});
+        set_matcher(&mut entry, &h.matcher);
+        appended.push((h.stage, entry));
+    }
+    for (stage, entry) in appended {
+        hooks
+            .entry(stage.as_str())
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| {
+                if current_locale().is_en() {
+                    anyhow!("`hooks.{}` must be an array", stage.as_str())
+                } else {
+                    anyhow!("`hooks.{}` は配列である必要があります", stage.as_str())
+                }
+            })?
+            .push(entry);
+    }
+    hooks.retain(|name, v| {
+        HookStage::from_str(name).is_none() || !v.as_array().is_some_and(Vec::is_empty)
+    });
+    Ok(())
 }
 
 fn sanitize_name(raw: &str) -> String {
@@ -815,5 +959,112 @@ mod tests {
         // 4. スナップショット復元が効くことを確認
         rollback_snapshot(tmp.path(), &snap1.id).unwrap();
         assert!(!tmp.path().join(".claude/skills/api-audit/SKILL.md").exists());
+    }
+
+    const SETTINGS: &str = r#"{
+      "model": "opus",
+      "permissions": {
+        "defaultMode": "plan",
+        "allow": ["Read"],
+        "disableBypassPermissionsMode": "disable",
+        "additionalDirectories": ["../docs"]
+      },
+      "hooks": {
+        "Notification": [{"hooks": [{"type": "command", "command": "notify"}]}],
+        "PreToolUse": [{"matcher": "Edit", "hooks": [
+          {"type": "command", "command": "a", "timeout": 5},
+          {"type": "command", "command": "b", "async": true}
+        ]}],
+        "Stop": [{"matcher": "*", "hooks": [{"type": "prompt", "prompt": "check", "timeout": 30}]}]
+      }
+    }"#;
+
+    /// 画面を開いた直後と同じ内容の保存リクエストを作る。
+    fn guardrails_request(root: &Path) -> SaveGuardrailsRequest {
+        let g = scan_repository(root).unwrap();
+        SaveGuardrailsRequest {
+            hooks: g
+                .hooks
+                .iter()
+                .map(|h| HookEditorEntry {
+                    id: Some(h.id.clone()),
+                    stage: h.stage,
+                    matcher: normalize_matcher(&h.matcher).into(),
+                    command: h.command.clone(),
+                })
+                .collect(),
+            base_hooks: g
+                .hooks
+                .iter()
+                .map(|h| BaseHook { id: h.id.clone(), command: h.command.clone() })
+                .collect(),
+            permissions: g.permissions,
+        }
+    }
+
+    fn settings_repo(raw: &str) -> TempDir {
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir(tmp.path().join(".claude")).unwrap();
+        fs::write(tmp.path().join(".claude/settings.json"), raw).unwrap();
+        tmp
+    }
+
+    fn saved(root: &Path, req: &SaveGuardrailsRequest) -> Value {
+        let plan = build_save_guardrails_plan(root, req).unwrap();
+        serde_json::from_str(&plan.changes[0].new_content).unwrap()
+    }
+
+    #[test]
+    fn saving_guardrails_without_edits_changes_nothing() {
+        let tmp = settings_repo(SETTINGS);
+        let original: Value = serde_json::from_str(SETTINGS).unwrap();
+        assert_eq!(saved(tmp.path(), &guardrails_request(tmp.path())), original);
+    }
+
+    #[test]
+    fn saving_guardrails_changes_only_edited_items() {
+        let tmp = settings_repo(SETTINGS);
+        let mut req = guardrails_request(tmp.path());
+        let edit = |req: &mut SaveGuardrailsRequest, id: &str, f: &dyn Fn(&mut HookEditorEntry)| {
+            f(req.hooks.iter_mut().find(|h| h.id.as_deref() == Some(id)).unwrap())
+        };
+        edit(&mut req, "hook:PreToolUse:1", &|h| h.matcher = "Write".into());
+        edit(&mut req, "hook:Stop:0", &|h| h.command = "check again".into());
+        req.hooks.push(HookEditorEntry {
+            id: None,
+            stage: HookStage::PostToolUse,
+            matcher: "Edit".into(),
+            command: "new".into(),
+        });
+        req.permissions.allow.clear();
+        req.permissions.deny.push("Read(./.env)".into());
+
+        let mut expected: Value = serde_json::from_str(SETTINGS).unwrap();
+        expected["hooks"]["PreToolUse"] = json!([
+            {"matcher": "Edit", "hooks": [{"type": "command", "command": "a", "timeout": 5}]},
+            {"matcher": "Write", "hooks": [{"type": "command", "command": "b", "async": true}]}
+        ]);
+        expected["hooks"]["Stop"][0]["hooks"][0]["prompt"] = json!("check again");
+        expected["hooks"]["PostToolUse"] =
+            json!([{"matcher": "Edit", "hooks": [{"type": "command", "command": "new"}]}]);
+        expected["permissions"]["deny"] = json!(["Read(./.env)"]);
+        expected["permissions"].as_object_mut().unwrap().shift_remove("allow");
+        assert_eq!(saved(tmp.path(), &req), expected);
+    }
+
+    #[test]
+    fn removed_hooks_are_deleted_but_externally_added_hooks_stop_the_save() {
+        let tmp = settings_repo(SETTINGS);
+        let mut req = guardrails_request(tmp.path());
+        req.hooks.retain(|h| h.stage != HookStage::Stop);
+        assert!(saved(tmp.path(), &req)["hooks"].get("Stop").is_none());
+
+        let mut changed: Value = serde_json::from_str(SETTINGS).unwrap();
+        changed["hooks"]["Stop"][0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "command", "command": "added elsewhere"}));
+        fs::write(tmp.path().join(".claude/settings.json"), changed.to_string()).unwrap();
+        assert!(build_save_guardrails_plan(tmp.path(), &req).is_err());
     }
 }

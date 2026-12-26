@@ -144,7 +144,8 @@ export const api = {
     }),
 
   saveGuardrails: (payload: {
-    hooks: Array<{ stage: HookStage; matcher: string; command: string; timeout_secs?: number | null }>;
+    hooks: Array<{ id?: string; stage: HookStage; matcher: string; command: string }>;
+    base_hooks: Array<{ id: string; command: string }>;
     permissions: PermissionPolicy;
   }) =>
     request<TransactionPlan>('/api/guardrails/save', {

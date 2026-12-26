@@ -7,6 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use harness_doctor::report::{Report, RuleResult, Status};
 use hc_core::i18n::tr;
 use hc_core::ir::TransactionPlan;
+use hc_core::consolidate::consolidated_claude_md;
 use hc_core::sandbox::{build_single_file_plan, build_transaction_plan, is_allowed_path, sha256_hex};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -489,7 +490,15 @@ fn fix_ctx005(repo_root: &Path) -> Result<TransactionPlan> {
     if !agents_path.is_file() {
         bail!("AGENTS.md が存在しないため統合できません");
     }
-    let next = "@AGENTS.md\n\n<!-- Claude Code 固有の指示がある場合はここに差分のみ追記してください -->\n".to_string();
+    // AGENTS.md にない記述は、統合後の CLAUDE.md に残す
+    let agents = fs::read_to_string(&agents_path).context("AGENTS.md の読み込みに失敗")?;
+    let claude =
+        fs::read_to_string(repo_root.join("CLAUDE.md")).context("CLAUDE.md の読み込みに失敗")?;
+    let next = consolidated_claude_md(
+        &agents,
+        &claude,
+        "<!-- Claude Code 固有の指示がある場合はここに差分のみ追記してください -->\n",
+    );
     build_single_file_plan(
         repo_root,
         "CLAUDE.md",
@@ -1528,6 +1537,13 @@ mod ctx005_auto_tests {
 
         rollback_snapshot(dir.path(), &snapshot.id).unwrap();
         assert_eq!(fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(), GUIDE);
+    }
+
+    #[test]
+    fn manual_consolidation_keeps_claude_only_instructions() {
+        let dir = repo(&[("AGENTS.md", GUIDE), ("CLAUDE.md", &format!("{GUIDE}- No IE\n"))]);
+        let plan = fix_ctx005(dir.path()).unwrap();
+        assert_eq!(plan.changes[0].new_content, "@AGENTS.md\n\n# Guide\n\n- No IE\n");
     }
 
     #[test]
