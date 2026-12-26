@@ -69,9 +69,11 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   - [8. Prose Studio — a logic checker for the Markdown specs you already write](#8-prose-studio--a-logic-checker-for-the-markdown-specs-you-already-write)
   - [9. MCP Sync](#9-mcp-sync)
   - [10. Harness Doctor IDE — 7-area, 43-rule static readiness check](#10-harness-doctor-ide--7-area-43-rule-static-readiness-check)
+  - [11. PR Review Diagnosis — turn repeated review comments into checks](#11-pr-review-diagnosis--turn-repeated-review-comments-into-checks)
 - [🚀 Installation](#-installation)
 - [📖 Usage](#-usage)
   - [Studio workflow](#studio-workflow)
+  - [Diagnose recent PR reviews](#diagnose-recent-pr-reviews)
   - [Headless CLI (CI & scripting)](#headless-cli-ci--scripting)
   - [Supported harness assets](#supported-harness-assets)
   - [Built-in loop templates](#built-in-loop-templates)
@@ -241,6 +243,28 @@ Audit how ready your repository is for autonomous coding agents before handing o
   <sub>Harness Doctor IDE — inspect 7 areas / 43 static rules on <code>examples/pocket-ledger</code>, jump directly to highlighted line 22 of <code>AGENTS.md</code>, or apply sandboxed 1-click Quick Fixes with snapshot rollback.</sub>
 </p>
 
+### 11. PR Review Diagnosis — turn repeated review comments into checks
+
+Find the feedback your team gives again and again, and replace it with a linter rule, CI check, hook or test. The **PR Review** view and the `review` command read recent pull requests through the GitHub CLI (`gh`), group similar findings and build an improvement backlog.
+
+- **What it reads**: inline review comments, review summaries, PR conversation comments and manual checklist items that appear in two or more PRs. The default is up to 80 PRs updated in the last 30 days. Bot comments are left out unless you include them.
+- **Past bugs and incidents**: bug-fix, hotfix and revert PRs are grouped by cause, with a static check suggested where one fits. A single fix is enough to be listed. If the PR text does not explain the cause, the item is left for a person to investigate.
+- **What each finding tells you**: whether it can be fully automated, partly automated or should stay with a person, along with the evidence PRs, the gap in your existing checks and a suggested check.
+- **From finding to change**: preview a `.claude/rules/` rule, a check script with a `Stop` hook, or a `specs/*.spec.md` decision table in Diff Review before applying it. You can also copy a fix prompt for Claude Code or Codex. Linter settings, CI workflows and application code are never edited for you.
+- **Did it work?** Mark an item as implemented and scan again later. Studio flags the item if the same feedback comes back after that date, and marks it ready to verify if it does not.
+- **Optional AI mode**: the default classifier uses fixed rules and does not need Claude Code. AI mode passes the collected comments to a read-only `claude -p` run. Counts, PR numbers and priorities are still calculated by Studio.
+
+> [!NOTE]
+> **Diagnosis results are currently in Japanese only.** This covers finding titles, explanations, CLI output, Markdown reports, fix prompts, generated files and AI mode, even when Studio is set to English. Parts of the view are also still in Japanese. Review comments written in English can be scanned, and JSON field names and category values are in English.
+
+<p align="center">
+  <img src="docs/images/pr-review.png" alt="PR Review Diagnosis in the Japanese UI: summary cards, an improvement backlog, evidence comments from past PRs and a suggested ESLint rule" width="880">
+  <br>
+  <sub>PR Review Diagnosis with the built-in demo data, shown in the Japanese UI. The top item appeared in four PRs and can be replaced with an ESLint rule.</sub>
+</p>
+
+See [Diagnose recent PR reviews](#diagnose-recent-pr-reviews) for the steps.
+
 ## 🚀 Installation
 
 ### Download (macOS, Apple Silicon / Intel)
@@ -251,7 +275,7 @@ Grab the latest build from **[GitHub Releases](https://github.com/karamage/cc-ha
 |---|---|
 | `CC-Harness-Studio-<ver>-macos-arm64.dmg` | Native `.app` (drag into Applications) |
 | `CC-Harness-Studio-<ver>-macos-arm64.zip` | Same `.app`, zipped |
-| `cc-harness-studio-<ver>-macos-arm64.tar.gz` | Standalone CLI binary (`studio` / `check` / `compile` / `run`) |
+| `cc-harness-studio-<ver>-macos-arm64.tar.gz` | Standalone CLI binary (`studio` / `check` / `doctor` / `review` / `compile` / `run`) |
 
 For Intel Macs, use the same files with `x86_64` in place of `arm64`.
 
@@ -261,7 +285,8 @@ Release builds are signed with a Developer ID and notarized by Apple, so they op
 
 - **macOS 13+** (Apple Silicon or Intel) for the native `.app` bundle
 - **Rust** (`stable`, pinned via [rust-toolchain.toml](rust-toolchain.toml)) and **Node.js 20+**
-- **[Claude Code](https://claude.com/claude-code)** (`claude`) — *optional*; only required for the AI Co-Design Lab
+- **[Claude Code](https://claude.com/claude-code)** (`claude`) — *optional*; only required for AI features (AI Co-Design Lab, AI fixes and the AI options in PR Review Diagnosis)
+- **[GitHub CLI](https://cli.github.com/)** (`gh`) — *optional*; required to scan real pull requests in PR Review Diagnosis
 
 ### Build from source
 
@@ -297,8 +322,38 @@ Open a repository → Review the top finding → Inspect evidence or preview a f
 ```
 
 1. **Start with one finding.** Run `cargo run -p cc-harness-studio -- desktop examples/pocket-ledger`. The main console combines Studio and Doctor results. Open the first finding to inspect the missing reference on line 22 of `AGENTS.md`.
-2. **Choose what to do next.** Use **Defer** to set an item aside for this session, or **View all** to filter by priority, source, impact or action. **All tools** and **Cmd+K** open the nine workspaces. Existing links such as `?view=topology` still work.
+2. **Choose what to do next.** Use **Defer** to set an item aside for this session, or **View all** to filter by priority, source, impact or action. **All tools** and **Cmd+K** open the ten workspaces. Existing links such as `?view=topology` still work.
 3. **Review changes.** Previewing a fix leaves the files untouched. Check the proposed changes in **Diff Review** before choosing **Apply with Snapshot**. The console refreshes after application.
+
+### Diagnose recent PR reviews
+
+In Studio, open **PR Review**, check the repository and period, then start the scan with the purple button on the right. To look around first, choose the demo data button (**デモデータで試す**), which does not contact GitHub.
+
+From the terminal:
+
+```bash
+# Try the built-in sample PRs (no GitHub access)
+cc-harness-studio review examples/pocket-ledger --demo
+
+# Scan the last 30 days (needs a signed-in GitHub CLI)
+gh auth login
+cc-harness-studio review path/to/repo
+
+# Change the period (1–180 days), PR limit (1–200) or repository
+cc-harness-studio review path/to/repo --days 90 --max-prs 200 --include-bots
+cc-harness-studio review path/to/repo --repo-slug owner/repo
+
+# Save a Markdown report, or print JSON
+cc-harness-studio review path/to/repo --markdown > pr-review.md
+cc-harness-studio review path/to/repo --json
+
+# Check the setup, then classify the comments with claude -p (needs Claude Code)
+cc-harness-studio review path/to/repo --ai --ai-preflight --model sonnet
+```
+
+- Text output is in Japanese for now. See the note in [PR Review Diagnosis](#11-pr-review-diagnosis--turn-repeated-review-comments-into-checks).
+- The exit code is `0` even when there are findings, so this command does not work as a CI gate.
+- The latest result and backlog are saved per repository in your local Studio settings folder, outside the Git tree. They include review comments and reviewer names. Demo runs are saved too. **Reset** in the PR Review view deletes them.
 
 ### Headless CLI (CI & scripting)
 
@@ -320,6 +375,9 @@ cc-harness-studio doctor examples/pocket-ledger
 cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critical
 cc-harness-studio doctor examples/pocket-ledger --format prompt --scope context,guardrails
 cc-harness-studio doctor --explain VER-004
+
+# Find repeated review comments in recent PRs (output in Japanese)
+cc-harness-studio review examples/pocket-ledger --demo
 
 # Compile loop graphs into /run-<name> commands & gate scripts
 cc-harness-studio compile examples/pocket-ledger --workflow feature-loop          # dry-run
@@ -390,7 +448,7 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 2. **Scoped Harness Sandbox**: general edits use `hc_core::sandbox::is_allowed_path`. MCP Sync also permits reviewed additions to project `.codex/config.toml` and `.gemini/settings.json` and restoration from local snapshots. Snapshots contain the complete previous files, so keep them private. Application source code (`src/**`, `packages/*/src/**`), `.git/**`, `.env*`, `CLAUDE.local.md`, private keys (`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`), and symlink escapes outside the repository are unconditionally rejected. Outside the harness files, the only writable paths are specifications: `*.meta` and rubicon-style Markdown specs (`spec.md`, `*.spec.md`, `*.feature(.md)`, `specs/**/*.md`). No code file is ever writable.
 3. **Pre-write syntax & schema validation**: `.json` files are parsed and schema-checked (`.claude/settings.json` merges only `hooks` and `permissions`, preserving unknown keys); `.sh` scripts are validated with `sh -n` before any byte is written.
 4. **Strict Read-Only AI isolation**: when invoking `claude -p`, `hc-runtime` runs in an empty temporary working directory with `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` and `LOCKDOWN_SETTINGS` denying `.env*`, `.ssh`, `.aws`, keys, and `CLAUDE.local.md`. `Write`, `Edit`, and `Bash` are never granted.
-5. **No telemetry**: zero analytics or background network calls. Everything stays on your machine (and only talks to Anthropic via your local `claude` CLI when you explicitly start an AI lab run).
+5. **No telemetry**: zero analytics or background network calls. Two features use the network through your own CLIs. PR Review Diagnosis uses `gh` to check your sign-in when you open the view and to fetch PRs when you start a scan. AI features use `claude` when you start them, and the AI options in PR Review Diagnosis send review comments to Anthropic. Creating a PR from Studio also uses `git` and `gh`.
 
 ## 🛠 Development
 

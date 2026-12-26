@@ -69,9 +69,11 @@
   - [8. Prose Studio（Markdown 仕様書の論理検査）](#8-prose-studiomarkdown-仕様書の論理検査)
   - [9. MCP Sync](#9-mcp-sync)
   - [10. Harness Doctor IDE（7領域43ルールのハーネス環境診断）](#10-harness-doctor-ide7領域43ルールのハーネス環境診断)
+  - [11. PR レビュー診断（繰り返す指摘をチェックに置き換える）](#11-pr-レビュー診断繰り返す指摘をチェックに置き換える)
 - [🚀 インストール](#-インストール)
 - [📖 使い方](#-使い方)
   - [スタジオでの作業フロー](#スタジオでの作業フロー)
+  - [直近の PR レビューを診断する](#直近の-pr-レビューを診断する)
   - [ヘッドレス CLI（CI・自動化向け）](#ヘッドレス-clici自動化向け)
   - [対応するハーネス資産](#対応するハーネス資産)
   - [組み込み自律ループテンプレート](#組み込み自律ループテンプレート)
@@ -241,6 +243,25 @@ AI エージェントに開発を任せる前に、リポジトリのハーネ�
   <sub>Harness Doctor IDE — <code>examples/pocket-ledger</code> の 7 領域 43 ルールを静的診断し、<code>AGENTS.md</code> 22 行目の参照切れへ直接ジャンプしてインライン修正や 1 クリック Quick Fix を適用できる</sub>
 </p>
 
+### 11. PR レビュー診断（繰り返す指摘をチェックに置き換える）
+
+レビューで何度も出る指摘を見つけ、Linter・CI・フック・テストに置き換えるための機能です。**PR診断** 画面と `review` コマンドは、GitHub CLI（`gh`）で直近の PR を読み取り、似た指摘をまとめて改善バックログを作ります。
+
+- **調べるもの**: 行ごとのレビューコメント、レビュー本文、PR の会話コメント、2 件以上の PR に出てくる手作業のチェックリスト項目を調べます。既定では、直近 30 日に更新された PR を最大 80 件まで読みます。Bot のコメントは、指定しない限り含めません。
+- **過去の障害とバグ**: バグ修正・障害対応・リバートの PR を原因ごとにまとめ、合うものがあれば静的チェックの案を出します。1 件だけでも一覧に載ります。PR の文章から原因が分からないものは、人が調べる項目として残します。
+- **指摘ごとに分かること**: 完全に機械化できるか、半自動化できるか、人に残すべきかを判定します。根拠の PR、既存チェックの不足、チェックの具体案も確認できます。
+- **指摘から変更まで**: `.claude/rules/` のルール、`Stop` フック付きのチェックスクリプト、`specs/*.spec.md` の決定表を作れます。どれも適用前に差分を確認できます。Claude Code や Codex に渡す修正プロンプトもコピーできます。Linter の設定、CI ワークフロー、アプリ本体のコードは自動では変更しません。
+- **効果の確認**: 項目を「導入済」にして、後日もう一度調査します。導入後に同じ指摘が出れば再発として知らせ、出なければ「検証可能」と表示します。
+- **AI モード（任意）**: 既定の分類は固定のルールで行うため、Claude Code は不要です。AI モードでは、集めた指摘を読み取り専用の `claude -p` に渡して分類します。件数・PR 番号・優先度は AI に任せず、Studio が計算します。
+
+<p align="center">
+  <img src="docs/images/pr-review.png" alt="PR レビュー診断の画面: 集計カード、改善バックログ、根拠になった過去の PR の指摘、ESLint ルールの具体案" width="880">
+  <br>
+  <sub>内蔵デモデータで診断した例。先頭の項目は 4 件の PR で繰り返された指摘で、ESLint のルールに置き換えられる</sub>
+</p>
+
+手順は [直近の PR レビューを診断する](#直近の-pr-レビューを診断する) を参照してください。
+
 ## 🚀 インストール
 
 ### ダウンロード（macOS / Apple Silicon・Intel）
@@ -251,7 +272,7 @@ AI エージェントに開発を任せる前に、リポジトリのハーネ�
 |---|---|
 | `CC-Harness-Studio-<ver>-macos-arm64.dmg` | ネイティブ `.app`（Applications へドラッグ） |
 | `CC-Harness-Studio-<ver>-macos-arm64.zip` | 同じ `.app` の zip 版 |
-| `cc-harness-studio-<ver>-macos-arm64.tar.gz` | 単体 CLI バイナリ（`studio` / `check` / `compile` / `run`） |
+| `cc-harness-studio-<ver>-macos-arm64.tar.gz` | 単体 CLI バイナリ（`studio` / `check` / `doctor` / `review` / `compile` / `run`） |
 
 Intel Mac 向けには、ファイル名の `arm64` が `x86_64` になった同じ構成のファイルを用意しています。
 
@@ -261,7 +282,8 @@ Intel Mac 向けには、ファイル名の `arm64` が `x86_64` になった同
 
 - **macOS 13 以降**（Apple Silicon / Intel）
 - **Rust**（`stable`、`rust-toolchain.toml` で固定）および **Node.js 20 以降**
-- **[Claude Code](https://claude.com/claude-code)**（`claude`）— *任意*（AI 共同設計ラボを使う場合のみ必要）
+- **[Claude Code](https://claude.com/claude-code)**（`claude`）— *任意*（AI 共同設計ラボ・AI 修正・PR レビュー診断の AI 機能を使う場合のみ必要）
+- **[GitHub CLI](https://cli.github.com/)**（`gh`）— *任意*（PR レビュー診断で実際の PR を調べる場合に必要）
 
 ### ソースからビルドする
 
@@ -301,8 +323,37 @@ open "target/CC Harness Studio.app"
 ```
 
 1. **最初の1件を確認する。** `cargo run -p cc-harness-studio -- desktop examples/pocket-ledger` で同梱サンプルを開きます。メインコンソールは通常診断とDoctorの結果をまとめて表示します。先頭のボタンを押すと、参照切れがある `AGENTS.md` の22行目を確認できます。
-2. **次の作業を選ぶ。** 「今回は保留」で項目を一時的に外せます。「すべて見る」では優先度・診断元・影響範囲・対応方法で絞り込めます。「すべての機能」と **Cmd+K** から既存の9画面を開けます。`?view=topology` などの直接リンクも使えます。
+2. **次の作業を選ぶ。** 「今回は保留」で項目を一時的に外せます。「すべて見る」では優先度・診断元・影響範囲・対応方法で絞り込めます。「すべての機能」と **Cmd+K** から10画面を開けます。`?view=topology` などの直接リンクも使えます。
 3. **差分を確認する。** 「修正差分を見る」ではファイルは変更されません。下部の「変更 Diff レビュー」で内容と対象ファイルを確認し、「スナップショット保存して適用」を押すと、コンソールの診断結果が更新されます。
+
+### 直近の PR レビューを診断する
+
+Studio では **PR診断** を開き、対象リポジトリと期間を確認して「直近30日のPRを調査」を押します。「デモデータで試す」を選べば、GitHub に接続せずに画面を確認できます。
+
+ターミナルでは次のように実行します。
+
+```bash
+# 内蔵のサンプル PR で試す（GitHub には接続しない）
+cc-harness-studio review examples/pocket-ledger --demo
+
+# 直近 30 日を調べる（GitHub CLI へのログインが必要）
+gh auth login
+cc-harness-studio review path/to/repo
+
+# 期間（1〜180 日）・PR の上限（1〜200 件）・対象リポジトリを変える
+cc-harness-studio review path/to/repo --days 90 --max-prs 200 --include-bots
+cc-harness-studio review path/to/repo --repo-slug owner/repo
+
+# Markdown レポートを保存する、または JSON で出力する
+cc-harness-studio review path/to/repo --markdown > pr-review.md
+cc-harness-studio review path/to/repo --json
+
+# 環境を確認してから、claude -p で指摘を分類する（Claude Code が必要）
+cc-harness-studio review path/to/repo --ai --ai-preflight --model sonnet
+```
+
+- 指摘が見つかっても終了コードは `0` です。CI を失敗させる用途には使えません。
+- 最新の結果とバックログは、リポジトリごとに Git ツリー外の Studio 設定フォルダへ保存します。レビューコメントとレビュアー名も含みます。デモの結果も保存されます。消すには PR診断 画面の「リセット」を使ってください。
 
 ### ヘッドレス CLI（CI・自動化向け）
 
@@ -322,6 +373,9 @@ cc-harness-studio doctor examples/pocket-ledger
 cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critical
 cc-harness-studio doctor examples/pocket-ledger --format prompt --scope context,guardrails
 cc-harness-studio doctor --explain VER-004
+
+# 直近の PR で繰り返されたレビュー指摘を診断
+cc-harness-studio review examples/pocket-ledger --demo
 
 # ワークフローを /run-<name> コマンド＆ゲートスクリプトへコンパイル
 cc-harness-studio compile examples/pocket-ledger --workflow feature-loop          # ドライラン
@@ -392,7 +446,7 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 2. **Scoped Harness Sandbox**: 通常の編集は `hc_core::sandbox::is_allowed_path` を経由します。MCP Sync はプロジェクトの `.codex/config.toml` と `.gemini/settings.json` への不足分の追加と復元も許可します。ローカルのスナップショットは変更前のファイル全体を保存するため、共有しないでください。アプリ本体コード（`src/**` 等）、`.git/**`、`.env*`、`CLAUDE.local.md`、秘密鍵（`*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`）、およびシンボリックリンクによるリポジトリ外脱出を完全に遮断します。ハーネス関連ファイル以外で書き込めるのは仕様書（`*.meta` と rubicon 規約の Markdown 仕様書 `spec.md` / `*.spec.md` / `*.feature(.md)` / `specs/**/*.md`）だけで、コードのファイルには書き込みません。
 3. **書き込み前バリデーション**: `.json` は構文・スキーマ検証（`.claude/settings.json` は `hooks` と `permissions` のみ構造化マージして未知キーを保持）、`.sh` は `sh -n` 構文検査を通過したもののみ書き込みます。
 4. **AI サブプロセスの厳格な読み取り専用隔離**: `claude -p` は空の一時ディレクトリ上で `--restricted --strict-mcp-config --tools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence` と `LOCKDOWN_SETTINGS`（`.env*`, `.ssh`, `.aws`, 鍵ファイル, `CLAUDE.local.md` 遮断）を付けて実行し、`Write` / `Edit` / `Bash` は一切許可しません。
-5. **テレメトリなし**: 利用状況の送信やバックグラウンド通信は一切行いません（AI 実行ボタンを押したときのみ、手元の `claude` CLI 経由で通信します）。
+5. **テレメトリなし**: 利用状況の送信やバックグラウンド通信は一切行いません。通信するのは、手元の CLI を使う次の機能だけです。PR レビュー診断は、画面を開いたときのログイン確認と、調査を始めたときの PR 取得に `gh` を使います。AI 機能は、実行したときに `claude` を使います。PR レビュー診断の AI 機能では、レビューの指摘も Anthropic に送られます。Studio から PR を作る場合は `git` と `gh` を使います。
 
 ## 🛠 開発
 
