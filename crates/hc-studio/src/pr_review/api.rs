@@ -4,18 +4,20 @@ use super::model::{
     ImprovementStatus, Mechanizability, MechanismKind, PatternCategory, PrReviewPreflight,
     PrReviewWorkspaceState, RawPullRequest, ScanEngine,
 };
+use super::localize::localize_state;
 use super::plan_gen::ApplyTargetKind;
 use super::{
     CreateImprovementInput, ScanRequest, UpdateImprovementPatch, ai_deep, ai_plan, analyze_collected,
     collect_import, collect_scan, collector, create_improvement, delete_improvement,
     load_or_init_state, plan_gen, run_ai_preflight, store, update_improvement,
 };
-use crate::server::{ApiResult, err_resp};
+use crate::server::{ApiResult, err_resp, extract_locale};
 use crate::state::StudioState;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use hc_core::i18n::{Locale, with_locale};
 use hc_core::ir::{ModelChoice, TransactionPlan};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -52,21 +54,26 @@ async fn repo_of(st: &StudioState) -> PathBuf {
     st.repo_root.read().await.clone()
 }
 
-async fn blocking<T, F>(f: F) -> ApiResult<T>
+/// リクエストの言語を引き継いで、ブロッキング処理を別スレッドで動かす。
+async fn blocking<T, F>(locale: Locale, f: F) -> ApiResult<T>
 where
     T: Send + 'static,
     F: FnOnce() -> anyhow::Result<T> + Send + 'static,
 {
-    tokio::task::spawn_blocking(f)
+    tokio::task::spawn_blocking(move || with_locale(locale, f))
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .map(Json)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
-async fn api_preflight(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewPreflight> {
+async fn api_preflight(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<PrReviewPreflight> {
     let repo = repo_of(&st).await;
-    blocking(move || Ok(collector::check_preflight(&repo))).await
+    let locale = extract_locale(&headers);
+    blocking(locale, move || Ok(collector::check_preflight(&repo))).await
 }
 
 #[derive(Deserialize)]
@@ -78,13 +85,15 @@ struct AiPreflightBody {
 
 async fn api_ai_preflight(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<AiPreflightBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
     let model = scan_model(&st, body.model).await;
-    run_ai_preflight(&repo, &model)
+    let locale = extract_locale(&headers);
+    run_ai_preflight(&repo, &model, locale)
         .await
-        .map(Json)
+        .map(|s| Json(with_locale(locale, || localize_state(s))))
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
@@ -95,9 +104,13 @@ async fn scan_model(st: &StudioState, requested: Option<ModelChoice>) -> ModelCh
     }
 }
 
-async fn api_get_state(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewWorkspaceState> {
+async fn api_get_state(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
-    blocking(move || Ok(load_or_init_state(&repo))).await
+    let locale = extract_locale(&headers);
+    blocking(locale, move || Ok(localize_state(load_or_init_state(&repo)))).await
 }
 
 #[derive(Deserialize)]
@@ -129,6 +142,7 @@ fn default_max_prs() -> usize {
 
 async fn api_scan(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<ScanBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
@@ -140,14 +154,15 @@ async fn api_scan(
         demo_mode: body.demo_mode,
     };
     let model = scan_model(&st, body.model).await;
-    let Json(collected) = blocking({
+    let locale = extract_locale(&headers);
+    let Json(collected) = blocking(locale, {
         let repo = repo.clone();
         move || collect_scan(&repo, &req)
     })
     .await?;
-    analyze_collected(&repo, collected, body.engine, &model)
+    analyze_collected(&repo, collected, body.engine, &model, locale)
         .await
-        .map(Json)
+        .map(|s| Json(with_locale(locale, || localize_state(s))))
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
@@ -168,19 +183,21 @@ struct ImportBody {
 
 async fn api_import(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<ImportBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
     let model = scan_model(&st, body.model).await;
     let engine = body.engine;
-    let Json(collected) = blocking({
+    let locale = extract_locale(&headers);
+    let Json(collected) = blocking(locale, {
         let repo = repo.clone();
         move || collect_import(&repo, body.prs, body.repo_slug, body.days, body.include_bots)
     })
     .await?;
-    analyze_collected(&repo, collected, engine, &model)
+    analyze_collected(&repo, collected, engine, &model, locale)
         .await
-        .map(Json)
+        .map(|s| Json(with_locale(locale, || localize_state(s))))
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
 }
 
@@ -193,6 +210,7 @@ struct AiAnalyzeBody {
 
 async fn api_ai_analyze(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<AiAnalyzeBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
@@ -207,7 +225,10 @@ async fn api_ai_analyze(
         Some(m) => m,
         None => st.settings.read().await.models.pr_review_deep.clone(),
     };
-    let insights = ai_deep::run_ai_deep_analysis(&repo, &state, &model)
+    let locale = extract_locale(&headers);
+    // 保存する `state` は元のまま残し、プロンプトには表示用の文言を使う
+    let localized = with_locale(locale, || localize_state(state.clone()));
+    let insights = ai_deep::run_ai_deep_analysis(&repo, &localized, &model, locale)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
@@ -218,7 +239,7 @@ async fn api_ai_analyze(
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    Ok(Json(state))
+    Ok(Json(with_locale(locale, || localize_state(state))))
 }
 
 #[derive(Deserialize)]
@@ -245,6 +266,7 @@ fn default_priority() -> String {
 
 async fn api_create_improvement(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<CreateImprovementBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
@@ -259,7 +281,8 @@ async fn api_create_improvement(
         suggested_check_snippet: body.suggested_check_snippet,
         evidence_prs: body.evidence_prs,
     };
-    blocking(move || create_improvement(&repo, input)).await
+    let locale = extract_locale(&headers);
+    blocking(locale, move || create_improvement(&repo, input).map(localize_state)).await
 }
 
 #[derive(Deserialize)]
@@ -281,6 +304,7 @@ struct UpdateImprovementBody {
 
 async fn api_update_improvement(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<UpdateImprovementBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
@@ -293,7 +317,8 @@ async fn api_update_improvement(
         title: body.title,
         suggested_check_snippet: body.suggested_check_snippet,
     };
-    blocking(move || update_improvement(&repo, patch)).await
+    let locale = extract_locale(&headers);
+    blocking(locale, move || update_improvement(&repo, patch).map(localize_state)).await
 }
 
 #[derive(Deserialize)]
@@ -303,10 +328,12 @@ struct DeleteImprovementBody {
 
 async fn api_delete_improvement(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<DeleteImprovementBody>,
 ) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
-    blocking(move || delete_improvement(&repo, &body.id)).await
+    let locale = extract_locale(&headers);
+    blocking(locale, move || delete_improvement(&repo, &body.id).map(localize_state)).await
 }
 
 #[derive(Deserialize)]
@@ -317,16 +344,26 @@ struct PreviewPlanBody {
 
 async fn api_preview_plan(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<PreviewPlanBody>,
 ) -> ApiResult<TransactionPlan> {
     let repo = repo_of(&st).await;
-    blocking(move || {
-        let state = load_or_init_state(&repo);
+    blocking(extract_locale(&headers), move || {
+        let state = localize_state(load_or_init_state(&repo));
         let item = state
             .improvements
             .iter()
             .find(|i| i.id == body.improvement_id)
-            .ok_or_else(|| anyhow::anyhow!("改善項目 `{}` が見つかりません", body.improvement_id))?;
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "{}",
+                    trf!(
+                        "改善項目 `{}` が見つかりません",
+                        "Improvement item `{}` was not found",
+                        body.improvement_id
+                    )
+                )
+            })?;
         let pattern = state
             .patterns
             .iter()
@@ -348,12 +385,14 @@ struct AiPlanBody {
 /// 返すのは Diff プレビュー用の計画だけで、ここではファイルを書き込まない。
 async fn api_ai_plan(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<AiPlanBody>,
 ) -> ApiResult<ai_plan::AiPlanResult> {
     let repo = repo_of(&st).await;
+    let locale = extract_locale(&headers);
     let state = tokio::task::spawn_blocking({
         let repo = repo.clone();
-        move || load_or_init_state(&repo)
+        move || with_locale(locale, || localize_state(load_or_init_state(&repo)))
     })
     .await
     .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -362,7 +401,7 @@ async fn api_ai_plan(
         Some(m) => m,
         None => st.settings.read().await.models.pr_review_plan.clone(),
     };
-    ai_plan::run_ai_plan(&repo, &state, &body.improvement_id, &model)
+    ai_plan::run_ai_plan(&repo, &state, &body.improvement_id, &model, locale)
         .await
         .map(Json)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
@@ -384,11 +423,12 @@ struct FixPromptResp {
 /// 改善項目・反復パターン・未対応一覧から、Claude Code / Codex へそのまま貼れる修正プロンプトを返す。
 async fn api_fix_prompt(
     State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
     Json(body): Json<FixPromptBody>,
 ) -> ApiResult<FixPromptResp> {
     let repo = repo_of(&st).await;
-    blocking(move || {
-        let state = load_or_init_state(&repo);
+    blocking(extract_locale(&headers), move || {
+        let state = localize_state(load_or_init_state(&repo));
         let imp_id = body
             .improvement_id
             .as_deref()
@@ -415,10 +455,13 @@ struct ExportMarkdownResp {
     filename: String,
 }
 
-async fn api_export_markdown(State(st): State<Arc<StudioState>>) -> ApiResult<ExportMarkdownResp> {
+async fn api_export_markdown(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<ExportMarkdownResp> {
     let repo = repo_of(&st).await;
-    blocking(move || {
-        let state = load_or_init_state(&repo);
+    blocking(extract_locale(&headers), move || {
+        let state = localize_state(load_or_init_state(&repo));
         let markdown = plan_gen::export_markdown_report(&state);
         let slug = state
             .repo_slug
@@ -433,11 +476,14 @@ async fn api_export_markdown(State(st): State<Arc<StudioState>>) -> ApiResult<Ex
     .await
 }
 
-async fn api_reset_state(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewWorkspaceState> {
+async fn api_reset_state(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<PrReviewWorkspaceState> {
     let repo = repo_of(&st).await;
-    blocking(move || {
+    blocking(extract_locale(&headers), move || {
         store::clear_state(&repo)?;
-        Ok(load_or_init_state(&repo))
+        Ok(localize_state(load_or_init_state(&repo)))
     })
     .await
 }

@@ -9,6 +9,7 @@ use super::model::{
     Mechanizability, MechanismKind, PatternCategory, RawPullRequest, RecurringPattern,
     RepoCheckInventory, ReviewSignal, SignalSource,
 };
+use hc_core::i18n::tr;
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -18,32 +19,58 @@ pub const PAST_BUG_PATTERN_PREFIX: &str = "pat-bug-";
 /// PR の記載から原因を読み取れなかったもののキー。
 const UNCLASSIFIED_KEY: &str = "unclassified";
 
+/// シグナル本文に付ける見出し。英語表示では `localize` が置き換える。
+pub(super) const CHANGED_FILES_LABEL: &str = "変更ファイル: ";
+pub(super) const CAUSE_LABEL: &str = "原因: ";
+pub(super) const RELATED_ISSUE_LABEL: &str = "関連 Issue #";
+
 const RUST: &str = "Rust";
 const TS: &str = "TypeScript / JavaScript";
 const PYTHON: &str = "Python";
 const GO: &str = "Go";
 
+/// 日本語と英語の固定文。
+struct Text {
+    ja: &'static str,
+    en: &'static str,
+}
+
+impl Text {
+    fn get(&self) -> &'static str {
+        tr(self.ja, self.en)
+    }
+}
+
+const fn text(ja: &'static str, en: &'static str) -> Text {
+    Text { ja, en }
+}
+
+/// コマンドや設定だけで、言語によらない文字列。
+const fn same(s: &'static str) -> Text {
+    Text { ja: s, en: s }
+}
+
 /// 静的チェックで防ぐ観点で分けた、バグの原因の種類。
 struct BugClass {
     key: &'static str,
-    title: &'static str,
+    title: Text,
     category: PatternCategory,
     mechanizability: Mechanizability,
     mechanism: MechanismKind,
     terms: &'static [&'static str],
     /// 何を静的に検出でき、何が残るか。
-    rationale: &'static str,
+    rationale: Text,
     /// 言語ごとのチェック案。リポジトリで検出した言語の分だけ使う。
-    checks: &'static [(&'static str, &'static str)],
+    checks: &'static [(&'static str, Text)],
     /// 言語によらないチェック案。
-    common_check: &'static str,
+    common_check: Text,
 }
 
 /// 同点の場合は先に書いたものを優先するため、具体的な原因から順に並べる。
 const BUG_CLASSES: &[BugClass] = &[
     BugClass {
         key: "migration",
-        title: "マイグレーション・後方互換性の破壊",
+        title: text("マイグレーション・後方互換性の破壊", "Broken migration or backward compatibility"),
         category: PatternCategory::SchemaMigration,
         mechanizability: Mechanizability::FullAuto,
         mechanism: MechanismKind::CiCheck,
@@ -51,13 +78,19 @@ const BUG_CLASSES: &[BugClass] = &[
             "マイグレーション", "migration", "not null", "alter table", "カラム追加", "カラム削除",
             "後方互換", "backward compat",
         ],
-        rationale: "DEFAULT なしの NOT NULL 追加やロックを伴う変更は SQL を見るだけで見つかります。",
+        rationale: text(
+            "DEFAULT なしの NOT NULL 追加やロックを伴う変更は SQL を見るだけで見つかります。",
+            "Adding NOT NULL without DEFAULT and changes that take locks can be found just by looking at the SQL.",
+        ),
         checks: &[],
-        common_check: "# PostgreSQL の場合: 危険な DDL を CI で検出する\nnpx squawk-cli db/migrations/*.sql",
+        common_check: text(
+            "# PostgreSQL の場合: 危険な DDL を CI で検出する\nnpx squawk-cli db/migrations/*.sql",
+            "# For PostgreSQL: detect dangerous DDL in CI\nnpx squawk-cli db/migrations/*.sql",
+        ),
     },
     BugClass {
         key: "config",
-        title: "環境変数・設定の漏れ",
+        title: text("環境変数・設定の漏れ", "Missing environment variables or configuration"),
         category: PatternCategory::SchemaMigration,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::CiCheck,
@@ -65,16 +98,28 @@ const BUG_CLASSES: &[BugClass] = &[
             "環境変数", "env var", "environment variable", ".env", "設定漏れ", "設定ミス",
             "missing config", "misconfig",
         ],
-        rationale: "コードが使う環境変数と設定テンプレートのズレは機械で比べられます。本番の値が正しいかまでは分からないので別に確認してください。",
+        rationale: text(
+            "コードが使う環境変数と設定テンプレートのズレは機械で比べられます。本番の値が正しいかまでは分からないので別に確認してください。",
+            "A machine can compare the environment variables used in code with the config template. It cannot tell whether production values are correct, so verify those separately.",
+        ),
         checks: &[
-            (TS, "# process.env.X のうち .env.example にない名前を検出する\ngit grep -hoE 'process\\.env\\.[A-Z0-9_]+' -- '*.ts' '*.tsx' '*.js' | sed 's/.*\\.//' | sort -u > /tmp/used-env\ngrep -oE '^[A-Z0-9_]+' .env.example | sort -u > /tmp/known-env\ntest -z \"$(comm -23 /tmp/used-env /tmp/known-env | tee /dev/stderr)\""),
-            (RUST, "# env::var(\"X\") のうち .env.example にない名前を検出する\ngit grep -hoE 'env::var(_os)?\\(\"[A-Z0-9_]+\"' -- '*.rs' | sed -E 's/.*\"([A-Z0-9_]+)\"/\\1/' | sort -u > /tmp/used-env\ngrep -oE '^[A-Z0-9_]+' .env.example | sort -u > /tmp/known-env\ntest -z \"$(comm -23 /tmp/used-env /tmp/known-env | tee /dev/stderr)\""),
+            (TS, text(
+                "# process.env.X のうち .env.example にない名前を検出する\ngit grep -hoE 'process\\.env\\.[A-Z0-9_]+' -- '*.ts' '*.tsx' '*.js' | sed 's/.*\\.//' | sort -u > /tmp/used-env\ngrep -oE '^[A-Z0-9_]+' .env.example | sort -u > /tmp/known-env\ntest -z \"$(comm -23 /tmp/used-env /tmp/known-env | tee /dev/stderr)\"",
+                "# Detect process.env.X names that are missing from .env.example\ngit grep -hoE 'process\\.env\\.[A-Z0-9_]+' -- '*.ts' '*.tsx' '*.js' | sed 's/.*\\.//' | sort -u > /tmp/used-env\ngrep -oE '^[A-Z0-9_]+' .env.example | sort -u > /tmp/known-env\ntest -z \"$(comm -23 /tmp/used-env /tmp/known-env | tee /dev/stderr)\"",
+            )),
+            (RUST, text(
+                "# env::var(\"X\") のうち .env.example にない名前を検出する\ngit grep -hoE 'env::var(_os)?\\(\"[A-Z0-9_]+\"' -- '*.rs' | sed -E 's/.*\"([A-Z0-9_]+)\"/\\1/' | sort -u > /tmp/used-env\ngrep -oE '^[A-Z0-9_]+' .env.example | sort -u > /tmp/known-env\ntest -z \"$(comm -23 /tmp/used-env /tmp/known-env | tee /dev/stderr)\"",
+                "# Detect env::var(\"X\") names that are missing from .env.example\ngit grep -hoE 'env::var(_os)?\\(\"[A-Z0-9_]+\"' -- '*.rs' | sed -E 's/.*\"([A-Z0-9_]+)\"/\\1/' | sort -u > /tmp/used-env\ngrep -oE '^[A-Z0-9_]+' .env.example | sort -u > /tmp/known-env\ntest -z \"$(comm -23 /tmp/used-env /tmp/known-env | tee /dev/stderr)\"",
+            )),
         ],
-        common_check: "# コードが参照する環境変数名を抽出し、設定テンプレートにない名前があれば CI を失敗させる",
+        common_check: text(
+            "# コードが参照する環境変数名を抽出し、設定テンプレートにない名前があれば CI を失敗させる",
+            "# Extract the environment variable names used in code, and fail CI if any is missing from the config template",
+        ),
     },
     BugClass {
         key: "security",
-        title: "認可漏れ・入力検証漏れ",
+        title: text("認可漏れ・入力検証漏れ", "Missing authorization or input validation"),
         category: PatternCategory::Security,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::CiCheck,
@@ -83,16 +128,25 @@ const BUG_CLASSES: &[BugClass] = &[
             "sql インジェクション", "xss", "csrf", "脆弱性", "vulnerability", "unauthorized",
             "permission check", "情報漏",
         ],
-        rationale: "SQL の文字列連結や認可関数の呼び忘れは静的に見つかります。認可の条件が正しいかはテストで確かめるしかありません。",
+        rationale: text(
+            "SQL の文字列連結や認可関数の呼び忘れは静的に見つかります。認可の条件が正しいかはテストで確かめるしかありません。",
+            "SQL built by string concatenation and missing calls to authorization functions can be found statically. Only tests can confirm that the authorization conditions are correct.",
+        ),
         checks: &[
-            (PYTHON, "# 文字列連結で組み立てた SQL を禁止する\nruff check --extend-select S608 ."),
-            (GO, "# .golangci.yml で有効にする\ngosec"),
+            (PYTHON, text(
+                "# 文字列連結で組み立てた SQL を禁止する\nruff check --extend-select S608 .",
+                "# Forbid SQL built by string concatenation\nruff check --extend-select S608 .",
+            )),
+            (GO, text("# .golangci.yml で有効にする\ngosec", "# Enable in .golangci.yml\ngosec")),
         ],
-        common_check: "# 既知の危険なパターンを検出する。認可関数の呼び忘れは、このリポジトリ用の Semgrep ルールを追加する\nsemgrep scan --config p/security-audit --error",
+        common_check: text(
+            "# 既知の危険なパターンを検出する。認可関数の呼び忘れは、このリポジトリ用の Semgrep ルールを追加する\nsemgrep scan --config p/security-audit --error",
+            "# Detect known dangerous patterns. For missing calls to authorization functions, add a Semgrep rule specific to this repository\nsemgrep scan --config p/security-audit --error",
+        ),
     },
     BugClass {
         key: "datetime",
-        title: "日付・タイムゾーンの扱いの誤り",
+        title: text("日付・タイムゾーンの扱いの誤り", "Date or time zone mistakes"),
         category: PatternCategory::BusinessLogic,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -100,17 +154,32 @@ const BUG_CLASSES: &[BugClass] = &[
             "タイムゾーン", "timezone", "time zone", "utc", "jst", "日本時間", "日付", "日時",
             "月初", "月末", "うるう", "daylight saving",
         ],
-        rationale: "タイムゾーンなしの日時生成は Linter で禁止できます。月末や締め日のルールは境界値テストで確かめてください。",
+        rationale: text(
+            "タイムゾーンなしの日時生成は Linter で禁止できます。月末や締め日のルールは境界値テストで確かめてください。",
+            "A linter can forbid creating dates without a time zone. Check month-end and cutoff date rules with boundary tests.",
+        ),
         checks: &[
-            (TS, "// ESLint: 日時の生成を共通関数に限定する（共通関数のファイルだけ除外する）\n\"no-restricted-syntax\": [\"error\", {\n  \"selector\": \"NewExpression[callee.name='Date'][arguments.length=0]\",\n  \"message\": \"タイムゾーンを扱う共通関数を使ってください\"\n}]"),
-            (RUST, "# clippy.toml: 端末の時刻帯に依存する呼び出しを禁止する\ndisallowed-methods = [\n  { path = \"chrono::Local::now\", reason = \"Utc::now を使い、表示時に変換する\" },\n]"),
-            (PYTHON, "# タイムゾーンなしの datetime を禁止する\nruff check --extend-select DTZ ."),
+            (TS, text(
+                "// ESLint: 日時の生成を共通関数に限定する（共通関数のファイルだけ除外する）\n\"no-restricted-syntax\": [\"error\", {\n  \"selector\": \"NewExpression[callee.name='Date'][arguments.length=0]\",\n  \"message\": \"タイムゾーンを扱う共通関数を使ってください\"\n}]",
+                "// ESLint: create dates only through a shared function (exclude only that function's file)\n\"no-restricted-syntax\": [\"error\", {\n  \"selector\": \"NewExpression[callee.name='Date'][arguments.length=0]\",\n  \"message\": \"Use the shared function that handles time zones\"\n}]",
+            )),
+            (RUST, text(
+                "# clippy.toml: 端末の時刻帯に依存する呼び出しを禁止する\ndisallowed-methods = [\n  { path = \"chrono::Local::now\", reason = \"Utc::now を使い、表示時に変換する\" },\n]",
+                "# clippy.toml: forbid calls that depend on the machine's time zone\ndisallowed-methods = [\n  { path = \"chrono::Local::now\", reason = \"Use Utc::now and convert when displaying\" },\n]",
+            )),
+            (PYTHON, text(
+                "# タイムゾーンなしの datetime を禁止する\nruff check --extend-select DTZ .",
+                "# Forbid datetime values without a time zone\nruff check --extend-select DTZ .",
+            )),
         ],
-        common_check: "# タイムゾーンを指定しない日時生成を検出し、共通関数の利用に限定する",
+        common_check: text(
+            "# タイムゾーンを指定しない日時生成を検出し、共通関数の利用に限定する",
+            "# Detect dates created without a time zone and require the shared function",
+        ),
     },
     BugClass {
         key: "race",
-        title: "競合・二重実行",
+        title: text("競合・二重実行", "Race conditions or duplicate execution"),
         category: PatternCategory::ErrorHandling,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -119,17 +188,26 @@ const BUG_CLASSES: &[BugClass] = &[
             "二重送信", "二重登録", "二重起動", "二重実行", "重複実行", "べき等", "冪等", "idempoten",
             "同時実行", "排他",
         ],
-        rationale: "静的に見つかるのはロックを持ったままの await など一部だけです。残りは一意制約と並行実行のテストで防ぎます。",
+        rationale: text(
+            "静的に見つかるのはロックを持ったままの await など一部だけです。残りは一意制約と並行実行のテストで防ぎます。",
+            "Static checks find only some cases, such as holding a lock across an await. Prevent the rest with unique constraints and concurrency tests.",
+        ),
         checks: &[
-            (RUST, "cargo clippy --workspace --all-targets -- -D clippy::await_holding_lock"),
-            (TS, "// ESLint\n\"require-atomic-updates\": \"error\""),
-            (PYTHON, "# 参照を保持しない asyncio タスクを検出する\nruff check --extend-select RUF006 ."),
+            (RUST, same("cargo clippy --workspace --all-targets -- -D clippy::await_holding_lock")),
+            (TS, same("// ESLint\n\"require-atomic-updates\": \"error\"")),
+            (PYTHON, text(
+                "# 参照を保持しない asyncio タスクを検出する\nruff check --extend-select RUF006 .",
+                "# Detect asyncio tasks whose reference is not kept\nruff check --extend-select RUF006 .",
+            )),
         ],
-        common_check: "# 二重実行を防ぐ一意制約・べき等キーと、並行実行のテストを追加する",
+        common_check: text(
+            "# 二重実行を防ぐ一意制約・べき等キーと、並行実行のテストを追加する",
+            "# Add unique constraints or idempotency keys that prevent duplicate execution, plus concurrency tests",
+        ),
     },
     BugClass {
         key: "stale-ui",
-        title: "画面状態の更新漏れ・再描画ループ",
+        title: text("画面状態の更新漏れ・再描画ループ", "Stale UI state or re-render loops"),
         category: PatternCategory::Performance,
         mechanizability: Mechanizability::FullAuto,
         mechanism: MechanismKind::LinterRule,
@@ -137,13 +215,22 @@ const BUG_CLASSES: &[BugClass] = &[
             "useeffect", "usememo", "usecallback", "依存配列", "stale closure", "stale state",
             "再レンダリング", "再描画", "infinite render", "無限レンダリング",
         ],
-        rationale: "React Hooks の依存配列の漏れは Linter で見つかります。",
-        checks: &[(TS, "// ESLint（eslint-plugin-react-hooks）\n\"react-hooks/rules-of-hooks\": \"error\",\n\"react-hooks/exhaustive-deps\": \"error\"")],
-        common_check: "# 状態と依存の対応漏れを検出する Linter ルールを有効にする",
+        rationale: text(
+            "React Hooks の依存配列の漏れは Linter で見つかります。",
+            "A linter can find missing React Hooks dependencies.",
+        ),
+        checks: &[(TS, text(
+            "// ESLint（eslint-plugin-react-hooks）\n\"react-hooks/rules-of-hooks\": \"error\",\n\"react-hooks/exhaustive-deps\": \"error\"",
+            "// ESLint (eslint-plugin-react-hooks)\n\"react-hooks/rules-of-hooks\": \"error\",\n\"react-hooks/exhaustive-deps\": \"error\"",
+        ))],
+        common_check: text(
+            "# 状態と依存の対応漏れを検出する Linter ルールを有効にする",
+            "# Enable a linter rule that detects missing state dependencies",
+        ),
     },
     BugClass {
         key: "encoding",
-        title: "文字コード・文字列境界の誤り",
+        title: text("文字コード・文字列境界の誤り", "Character encoding or string boundary mistakes"),
         category: PatternCategory::TypeSafety,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -151,16 +238,25 @@ const BUG_CLASSES: &[BugClass] = &[
             "文字化け", "エンコード", "エンコーディング", "encoding", "utf-8", "utf-16", "utf8",
             "マルチバイト", "multibyte", "char boundary", "文字境界", "サロゲート", "surrogate",
         ],
-        rationale: "文字列をバイト単位で切る書き方や文字コードを省略した読み込みは Linter で見つかります。",
+        rationale: text(
+            "文字列をバイト単位で切る書き方や文字コードを省略した読み込みは Linter で見つかります。",
+            "A linter can find code that slices strings by bytes or reads files without specifying the encoding.",
+        ),
         checks: &[
-            (RUST, "cargo clippy --workspace --all-targets -- -D clippy::string_slice"),
-            (PYTHON, "# encoding を省略した open() を検出する\nruff check --preview --extend-select PLW1514 ."),
+            (RUST, same("cargo clippy --workspace --all-targets -- -D clippy::string_slice")),
+            (PYTHON, text(
+                "# encoding を省略した open() を検出する\nruff check --preview --extend-select PLW1514 .",
+                "# Detect open() calls without encoding\nruff check --preview --extend-select PLW1514 .",
+            )),
         ],
-        common_check: "# 日本語・絵文字を含む入力の回帰テストを追加する",
+        common_check: text(
+            "# 日本語・絵文字を含む入力の回帰テストを追加する",
+            "# Add regression tests whose input includes non-ASCII text and emoji",
+        ),
     },
     BugClass {
         key: "numeric",
-        title: "丸め・桁・計算の誤り",
+        title: text("丸め・桁・計算の誤り", "Rounding, precision or calculation mistakes"),
         category: PatternCategory::BusinessLogic,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -169,16 +265,28 @@ const BUG_CLASSES: &[BugClass] = &[
             "integer overflow", "rounding", "nan", "ゼロ除算", "division by zero", "divide by zero",
             "浮動小数", "floating point",
         ],
-        rationale: "小数での金額計算や桁落ちする型変換は Linter で見つかります。計算式が正しいかは期待値を固定したテストで確かめてください。",
+        rationale: text(
+            "小数での金額計算や桁落ちする型変換は Linter で見つかります。計算式が正しいかは期待値を固定したテストで確かめてください。",
+            "A linter can find money calculated with floating point numbers and type conversions that lose digits. Check that formulas are correct with tests that fix the expected values.",
+        ),
         checks: &[
-            (RUST, "# 金額計算のクレートだけに適用する\ncargo clippy -p <金額計算のクレート> -- -D clippy::float_arithmetic -D clippy::cast_possible_truncation"),
-            (TS, "// ESLint: 金額計算のディレクトリだけに適用する\n\"no-restricted-syntax\": [\"error\", {\n  \"selector\": \"CallExpression[callee.name='parseFloat']\",\n  \"message\": \"金額は最小単位の整数か Decimal 型で計算してください\"\n}]"),
+            (RUST, text(
+                "# 金額計算のクレートだけに適用する\ncargo clippy -p <金額計算のクレート> -- -D clippy::float_arithmetic -D clippy::cast_possible_truncation",
+                "# Apply only to the crate that calculates money\ncargo clippy -p <money-crate> -- -D clippy::float_arithmetic -D clippy::cast_possible_truncation",
+            )),
+            (TS, text(
+                "// ESLint: 金額計算のディレクトリだけに適用する\n\"no-restricted-syntax\": [\"error\", {\n  \"selector\": \"CallExpression[callee.name='parseFloat']\",\n  \"message\": \"金額は最小単位の整数か Decimal 型で計算してください\"\n}]",
+                "// ESLint: apply only to the directory that calculates money\n\"no-restricted-syntax\": [\"error\", {\n  \"selector\": \"CallExpression[callee.name='parseFloat']\",\n  \"message\": \"Calculate money with integers in the smallest unit or a Decimal type\"\n}]",
+            )),
         ],
-        common_check: "# 金額計算での浮動小数の利用を検出し、期待値を固定した回帰テストを追加する",
+        common_check: text(
+            "# 金額計算での浮動小数の利用を検出し、期待値を固定した回帰テストを追加する",
+            "# Detect floating point numbers in money calculations, and add regression tests with fixed expected values",
+        ),
     },
     BugClass {
         key: "bounds",
-        title: "範囲外アクセス・境界条件の誤り",
+        title: text("範囲外アクセス・境界条件の誤り", "Out-of-range access or boundary condition mistakes"),
         category: PatternCategory::TypeSafety,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -186,16 +294,22 @@ const BUG_CLASSES: &[BugClass] = &[
             "範囲外", "境界値", "境界条件", "off-by-one", "off by one", "out of bounds",
             "out of range", "index out", "空配列", "空の配列", "empty array", "empty list", "添字",
         ],
-        rationale: "添字で取った値を確認せずに使う書き方は静的に見つかります。条件式が 1 つずれるミスは境界値テストで確かめてください。",
+        rationale: text(
+            "添字で取った値を確認せずに使う書き方は静的に見つかります。条件式が 1 つずれるミスは境界値テストで確かめてください。",
+            "Using an indexed value without checking it can be found statically. Check off-by-one conditions with boundary tests.",
+        ),
         checks: &[
-            (TS, "// tsconfig.json の compilerOptions\n\"noUncheckedIndexedAccess\": true"),
-            (RUST, "cargo clippy --workspace -- -D clippy::indexing_slicing"),
+            (TS, text(
+                "// tsconfig.json の compilerOptions\n\"noUncheckedIndexedAccess\": true",
+                "// compilerOptions in tsconfig.json\n\"noUncheckedIndexedAccess\": true",
+            )),
+            (RUST, same("cargo clippy --workspace -- -D clippy::indexing_slicing")),
         ],
-        common_check: "# 0 件・1 件・上限の境界値テストを追加する",
+        common_check: text("# 0 件・1 件・上限の境界値テストを追加する", "# Add boundary tests for 0 items, 1 item and the upper limit"),
     },
     BugClass {
         key: "exhaustive",
-        title: "分岐・状態の考慮漏れ",
+        title: text("分岐・状態の考慮漏れ", "Unhandled branches or states"),
         category: PatternCategory::TypeSafety,
         mechanizability: Mechanizability::FullAuto,
         mechanism: MechanismKind::LinterRule,
@@ -203,18 +317,30 @@ const BUG_CLASSES: &[BugClass] = &[
             "分岐漏れ", "考慮漏れ", "考慮されて", "網羅", "未対応の", "unhandled case", "exhaustive",
             "想定外のステータス", "未知のステータス",
         ],
-        rationale: "列挙型の分岐の書き漏れは網羅性チェックで見つかります。",
+        rationale: text(
+            "列挙型の分岐の書き漏れは網羅性チェックで見つかります。",
+            "An exhaustiveness check finds missing branches for enum types.",
+        ),
         checks: &[
-            (TS, "// typescript-eslint（型情報を使う設定が必要）\n\"@typescript-eslint/switch-exhaustiveness-check\": \"error\""),
-            (RUST, "# `_ =>` で新しい列挙子を見落とす書き方を禁止する\ncargo clippy --workspace -- -D clippy::wildcard_enum_match_arm"),
-            (PYTHON, "# match の最後に typing.assert_never を置き、型検査で漏れを検出する\nmypy --strict ."),
-            (GO, "# .golangci.yml で有効にする\nexhaustive"),
+            (TS, text(
+                "// typescript-eslint（型情報を使う設定が必要）\n\"@typescript-eslint/switch-exhaustiveness-check\": \"error\"",
+                "// typescript-eslint (requires type-aware configuration)\n\"@typescript-eslint/switch-exhaustiveness-check\": \"error\"",
+            )),
+            (RUST, text(
+                "# `_ =>` で新しい列挙子を見落とす書き方を禁止する\ncargo clippy --workspace -- -D clippy::wildcard_enum_match_arm",
+                "# Forbid `_ =>` arms that hide newly added variants\ncargo clippy --workspace -- -D clippy::wildcard_enum_match_arm",
+            )),
+            (PYTHON, text(
+                "# match の最後に typing.assert_never を置き、型検査で漏れを検出する\nmypy --strict .",
+                "# Put typing.assert_never at the end of match, and let the type checker find missing cases\nmypy --strict .",
+            )),
+            (GO, text("# .golangci.yml で有効にする\nexhaustive", "# Enable in .golangci.yml\nexhaustive")),
         ],
-        common_check: "# 状態を列挙型にし、網羅性チェックを有効にする",
+        common_check: text("# 状態を列挙型にし、網羅性チェックを有効にする", "# Model states as an enum and enable an exhaustiveness check"),
     },
     BugClass {
         key: "contract",
-        title: "データ形式・型の不一致",
+        title: text("データ形式・型の不一致", "Data format or type mismatches"),
         category: PatternCategory::TypeSafety,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -223,16 +349,25 @@ const BUG_CLASSES: &[BugClass] = &[
             "type mismatch", "deserializ", "デシリアライズ", "パースエラー", "パースに失敗", "parse error",
             "json parse", "as any",
         ],
-        rationale: "型検査をすり抜ける書き方は Linter で見つかります。外から届くデータは受け取る所でスキーマ検証してください。",
+        rationale: text(
+            "型検査をすり抜ける書き方は Linter で見つかります。外から届くデータは受け取る所でスキーマ検証してください。",
+            "A linter can find code that bypasses type checking. Validate external data against a schema where it is received.",
+        ),
         checks: &[
-            (TS, "// typescript-eslint（型情報を使う設定が必要）\n\"@typescript-eslint/no-explicit-any\": \"error\",\n\"@typescript-eslint/no-unsafe-assignment\": \"error\",\n\"@typescript-eslint/no-unsafe-member-access\": \"error\""),
-            (PYTHON, "mypy --strict ."),
+            (TS, text(
+                "// typescript-eslint（型情報を使う設定が必要）\n\"@typescript-eslint/no-explicit-any\": \"error\",\n\"@typescript-eslint/no-unsafe-assignment\": \"error\",\n\"@typescript-eslint/no-unsafe-member-access\": \"error\"",
+                "// typescript-eslint (requires type-aware configuration)\n\"@typescript-eslint/no-explicit-any\": \"error\",\n\"@typescript-eslint/no-unsafe-assignment\": \"error\",\n\"@typescript-eslint/no-unsafe-member-access\": \"error\"",
+            )),
+            (PYTHON, same("mypy --strict .")),
         ],
-        common_check: "# API スキーマから型を生成し、生成結果と差があれば CI を失敗させる",
+        common_check: text(
+            "# API スキーマから型を生成し、生成結果と差があれば CI を失敗させる",
+            "# Generate types from the API schema, and fail CI if they differ from the committed result",
+        ),
     },
     BugClass {
         key: "performance",
-        title: "タイムアウト・リソース枯渇",
+        title: text("タイムアウト・リソース枯渇", "Timeouts or resource exhaustion"),
         category: PatternCategory::Performance,
         mechanizability: Mechanizability::SemiAuto,
         mechanism: MechanismKind::LinterRule,
@@ -240,17 +375,29 @@ const BUG_CLASSES: &[BugClass] = &[
             "n+1", "タイムアウト", "timeout", "timed out", "メモリリーク", "memory leak",
             "out of memory", "oom", "メモリ不足", "高負荷", "slow query", "スロークエリ", "接続枯渇",
         ],
-        rationale: "ループ内の await やタイムアウトなしの通信は Linter で見つかります。実際の負荷は測ってみないと分かりません。",
+        rationale: text(
+            "ループ内の await やタイムアウトなしの通信は Linter で見つかります。実際の負荷は測ってみないと分かりません。",
+            "A linter can find awaits inside loops and network calls without a timeout. Actual load has to be measured.",
+        ),
         checks: &[
-            (TS, "// ESLint: ループ内の逐次 I/O を検出する\n\"no-await-in-loop\": \"error\""),
-            (PYTHON, "# timeout を指定しない requests 呼び出しを検出する\nruff check --extend-select S113 ."),
-            (GO, "# .golangci.yml で有効にする\nnoctx\nbodyclose"),
+            (TS, text(
+                "// ESLint: ループ内の逐次 I/O を検出する\n\"no-await-in-loop\": \"error\"",
+                "// ESLint: detect sequential I/O inside loops\n\"no-await-in-loop\": \"error\"",
+            )),
+            (PYTHON, text(
+                "# timeout を指定しない requests 呼び出しを検出する\nruff check --extend-select S113 .",
+                "# Detect requests calls without a timeout\nruff check --extend-select S113 .",
+            )),
+            (GO, text("# .golangci.yml で有効にする\nnoctx\nbodyclose", "# Enable in .golangci.yml\nnoctx\nbodyclose")),
         ],
-        common_check: "# タイムアウトを指定しない通信とループ内のクエリを検出する",
+        common_check: text(
+            "# タイムアウトを指定しない通信とループ内のクエリを検出する",
+            "# Detect network calls without a timeout and queries inside loops",
+        ),
     },
     BugClass {
         key: "unhandled-error",
-        title: "エラーの握りつぶし・未処理の例外",
+        title: text("エラーの握りつぶし・未処理の例外", "Swallowed errors or unhandled exceptions"),
         category: PatternCategory::ErrorHandling,
         mechanizability: Mechanizability::FullAuto,
         mechanism: MechanismKind::LinterRule,
@@ -258,18 +405,27 @@ const BUG_CLASSES: &[BugClass] = &[
             "握りつぶ", "例外", "エラーハンドリング", "エラー処理", "error handling", "unhandled",
             "uncaught", "catch", "await漏れ", "await 漏れ", "missing await", "swallow",
         ],
-        rationale: "空の catch や await 忘れや無視された戻り値は Linter で見つかります。",
+        rationale: text(
+            "空の catch や await 忘れや無視された戻り値は Linter で見つかります。",
+            "A linter can find empty catch blocks, missing awaits and ignored return values.",
+        ),
         checks: &[
-            (TS, "// ESLint + typescript-eslint（型情報を使う設定が必要）\n\"no-empty\": [\"error\", { \"allowEmptyCatch\": false }],\n\"@typescript-eslint/no-floating-promises\": \"error\",\n\"@typescript-eslint/no-misused-promises\": \"error\""),
-            (RUST, "cargo clippy --workspace -- -D clippy::let_underscore_must_use -D clippy::unused_result_ok"),
-            (PYTHON, "ruff check --extend-select E722,BLE001,S110 ."),
-            (GO, "# .golangci.yml で有効にする\nerrcheck\nnilerr"),
+            (TS, text(
+                "// ESLint + typescript-eslint（型情報を使う設定が必要）\n\"no-empty\": [\"error\", { \"allowEmptyCatch\": false }],\n\"@typescript-eslint/no-floating-promises\": \"error\",\n\"@typescript-eslint/no-misused-promises\": \"error\"",
+                "// ESLint + typescript-eslint (requires type-aware configuration)\n\"no-empty\": [\"error\", { \"allowEmptyCatch\": false }],\n\"@typescript-eslint/no-floating-promises\": \"error\",\n\"@typescript-eslint/no-misused-promises\": \"error\"",
+            )),
+            (RUST, same("cargo clippy --workspace -- -D clippy::let_underscore_must_use -D clippy::unused_result_ok")),
+            (PYTHON, same("ruff check --extend-select E722,BLE001,S110 .")),
+            (GO, text("# .golangci.yml で有効にする\nerrcheck\nnilerr", "# Enable in .golangci.yml\nerrcheck\nnilerr")),
         ],
-        common_check: "# 空の例外処理と、無視された戻り値を検出する Linter ルールを有効にする",
+        common_check: text(
+            "# 空の例外処理と、無視された戻り値を検出する Linter ルールを有効にする",
+            "# Enable linter rules that detect empty exception handlers and ignored return values",
+        ),
     },
     BugClass {
         key: "null-deref",
-        title: "null / undefined・想定外の値による異常終了",
+        title: text("null / undefined・想定外の値による異常終了", "Crashes from null / undefined or unexpected values"),
         category: PatternCategory::TypeSafety,
         mechanizability: Mechanizability::FullAuto,
         mechanism: MechanismKind::LinterRule,
@@ -277,27 +433,45 @@ const BUG_CLASSES: &[BugClass] = &[
             "null", "undefined", "nil", "nullpointer", "npe", "ぬるぽ", "cannot read propert",
             "unwrap", "panic", "パニック", "nonetype",
         ],
-        rationale: "値がない場合を確認せずに使う書き方は型検査と Linter で見つかります。",
+        rationale: text(
+            "値がない場合を確認せずに使う書き方は型検査と Linter で見つかります。",
+            "Type checking and a linter can find code that uses a value without checking whether it is missing.",
+        ),
         checks: &[
-            (TS, "// tsconfig.json の compilerOptions\n\"strict\": true,\n\"noUncheckedIndexedAccess\": true\n\n// typescript-eslint\n\"@typescript-eslint/no-non-null-assertion\": \"error\""),
-            (RUST, "# --all-targets を付けず、テストコードの unwrap は対象から外す\ncargo clippy --workspace -- -D clippy::unwrap_used -D clippy::expect_used"),
-            (PYTHON, "mypy --strict ."),
+            (TS, text(
+                "// tsconfig.json の compilerOptions\n\"strict\": true,\n\"noUncheckedIndexedAccess\": true\n\n// typescript-eslint\n\"@typescript-eslint/no-non-null-assertion\": \"error\"",
+                "// compilerOptions in tsconfig.json\n\"strict\": true,\n\"noUncheckedIndexedAccess\": true\n\n// typescript-eslint\n\"@typescript-eslint/no-non-null-assertion\": \"error\"",
+            )),
+            (RUST, text(
+                "# --all-targets を付けず、テストコードの unwrap は対象から外す\ncargo clippy --workspace -- -D clippy::unwrap_used -D clippy::expect_used",
+                "# Omit --all-targets so that unwrap in test code is not checked\ncargo clippy --workspace -- -D clippy::unwrap_used -D clippy::expect_used",
+            )),
+            (PYTHON, same("mypy --strict .")),
         ],
-        common_check: "# 値がない場合の確認漏れを検出する型検査・Linter ルールを有効にする",
+        common_check: text(
+            "# 値がない場合の確認漏れを検出する型検査・Linter ルールを有効にする",
+            "# Enable type checking and linter rules that detect unchecked missing values",
+        ),
     },
 ];
 
 /// 原因を読み取れなかったもの。静的チェックを推測で勧めず、人の原因調査に回す。
 const UNCLASSIFIED: BugClass = BugClass {
     key: UNCLASSIFIED_KEY,
-    title: "原因を PR から読み取れない障害・バグ",
+    title: text("原因を PR から読み取れない障害・バグ", "Incidents and bugs whose cause is not stated in the PR"),
     category: PatternCategory::BusinessLogic,
     mechanizability: Mechanizability::HumanOnly,
     mechanism: MechanismKind::RegressionTest,
     terms: &[],
-    rationale: "PR の文章だけでは原因が分かりませんでした。どの静的チェックで防げるかもまだ判断できていません。修正の差分を見て原因を調べてください。AI モードで調査すると変更ファイルまで読んで分類します。",
+    rationale: text(
+        "PR の文章だけでは原因が分かりませんでした。どの静的チェックで防げるかもまだ判断できていません。修正の差分を見て原因を調べてください。AI モードで調査すると変更ファイルまで読んで分類します。",
+        "The PR text alone did not reveal the cause, so it is not yet known which static check could prevent it. Look at the fix's diff to find the cause. Scanning in AI mode also reads the changed files when classifying.",
+    ),
     checks: &[],
-    common_check: "# 1. 修正差分を読み、原因を PR 本文の「原因」見出しに書く\n# 2. 同じ原因のコードを静的に検出できるか判断する\n# 3. 検出できない場合は、不具合を再現する回帰テストを追加する",
+    common_check: text(
+        "# 1. 修正差分を読み、原因を PR 本文の「原因」見出しに書く\n# 2. 同じ原因のコードを静的に検出できるか判断する\n# 3. 検出できない場合は、不具合を再現する回帰テストを追加する",
+        "# 1. Read the fix's diff and write the cause under a \"Cause\" heading in the PR body\n# 2. Decide whether code with the same cause can be detected statically\n# 3. If not, add a regression test that reproduces the bug",
+    ),
 };
 
 static CONVENTIONAL_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -473,16 +647,16 @@ pub fn extract_signal(pr: &RawPullRequest) -> Option<ReviewSignal> {
     let mut body = pr.title.trim().to_string();
     if !pr.files.is_empty() {
         let files: Vec<&str> = pr.files.iter().take(5).map(String::as_str).collect();
-        body.push_str(&format!("\n変更ファイル: {}", files.join(", ")));
+        body.push_str(&format!("\n{CHANGED_FILES_LABEL}{}", files.join(", ")));
     }
     if !cause.is_empty() {
-        body.push_str(&format!("\n{}{cause}", if from_heading { "原因: " } else { "" }));
+        body.push_str(&format!("\n{}{cause}", if from_heading { CAUSE_LABEL } else { "" }));
     }
     for issue in &pr.linked_issues {
         let (issue_cause, _) = extract_cause(&issue.body);
         weighted.push((issue.title.to_lowercase(), 2));
         weighted.push((issue_cause.to_lowercase(), 1));
-        body.push_str(&format!("\n関連 Issue #{} {}\n{issue_cause}", issue.number, issue.title));
+        body.push_str(&format!("\n{RELATED_ISSUE_LABEL}{} {}\n{issue_cause}", issue.number, issue.title));
     }
 
     let (class, keywords) = classify(&weighted);
@@ -549,6 +723,15 @@ pub fn build_patterns(
         .collect()
 }
 
+/// 保存済みのシグナルから、同じ原因のパターンを現在のロケールで作り直す。
+pub(super) fn build_pattern_for(
+    signals: &[ReviewSignal],
+    inventory: &RepoCheckInventory,
+) -> Option<RecurringPattern> {
+    let class = class_of(signals.first()?);
+    Some(build_pattern(class, signals.to_vec(), inventory))
+}
+
 fn build_pattern(
     class: &BugClass,
     mut group: Vec<ReviewSignal>,
@@ -564,20 +747,27 @@ fn build_pattern(
         .checks
         .iter()
         .filter(|(lang, _)| inventory.languages.iter().any(|l| l == lang))
-        .map(|(_, snippet)| *snippet)
+        .map(|(_, snippet)| snippet.get())
         .collect();
     let snippet = if snippets.is_empty() {
-        class.common_check.to_string()
+        class.common_check.get().to_string()
     } else {
         snippets.join("\n\n")
     };
     let existing_gap = if !classified {
-        "原因が分からないので今のチェックとの差は見ていません。".to_string()
+        tr(
+            "原因が分からないので今のチェックとの差は見ていません。",
+            "The cause is unknown, so it was not compared with the current checks.",
+        ).to_string()
     } else if inventory.linters.is_empty() {
-        "Linter や型検査の設定が見つかりませんでした。この原因を止めるチェックがないかもしれません。".to_string()
+        tr(
+            "Linter や型検査の設定が見つかりませんでした。この原因を止めるチェックがないかもしれません。",
+            "No linter or type checker configuration was found. There may be no check that stops this cause.",
+        ).to_string()
     } else {
-        format!(
+        trf!(
             "Linter（{}）は入っています。下のルールが有効になっているかは設定ファイルで確認してください。",
+            "A linter is installed ({}). Check its configuration to see whether the rule below is enabled.",
             inventory.linters.join(", ")
         )
     };
@@ -592,15 +782,16 @@ fn build_pattern(
 
     RecurringPattern {
         id: format!("{PAST_BUG_PATTERN_PREFIX}{}", class.key),
-        title: format!("過去の障害・バグ: {}", class.title),
-        summary: format!(
+        title: trf!("過去の障害・バグ: {}", "Past incident/bug: {}", class.title.get()),
+        summary: trf!(
             "障害対応 {incidents} 件とバグ修正 {} 件の PR がこの原因でした。",
+            "This was the cause in {incidents} incident fix PR(s) and {} bug fix PR(s).",
             group.len() - incidents
         ),
         category: class.category,
         mechanizability: class.mechanizability,
         recommended_mechanism: class.mechanism,
-        rationale: class.rationale.to_string(),
+        rationale: class.rationale.get().to_string(),
         existing_gap,
         occurrence_count: group.len(),
         pr_count: prs.len(),
@@ -611,13 +802,17 @@ fn build_pattern(
         priority_score,
         priority: priority_label(priority_score).to_string(),
         suggested_check_title: if classified {
-            format!("同じバグを静的チェックで止める: {}", class.title)
+            trf!("同じバグを静的チェックで止める: {}", "Stop the same bug with a static check: {}", class.title.get())
         } else {
-            "まず原因を調べる: 原因が分からない障害・バグ".to_string()
+            tr(
+                "まず原因を調べる: 原因が分からない障害・バグ",
+                "Find the cause first: incidents and bugs with an unknown cause",
+            ).to_string()
         },
         suggested_check_snippet: snippet,
         can_apply_to_harness: true,
         signals: group,
+        text_en: None,
     }
 }
 
@@ -736,6 +931,34 @@ mod tests {
         let inv = crate::pr_review::collector::scan_repo_inventory(dir.path());
         for lang in [RUST, TS, PYTHON, GO] {
             assert!(inv.languages.iter().any(|l| l == lang), "{lang}");
+        }
+    }
+
+    #[test]
+    fn english_text_covers_every_bug_class_and_language() {
+        use crate::pr_review::localize::contains_japanese;
+        use hc_core::i18n::{Locale, with_locale};
+        let raw = with_locale(Locale::En, || build_demo_dataset("acme/app"));
+        let no_checks = RepoCheckInventory::default();
+        let out = crate::pr_review::analyzer::analyze_pull_requests(&raw, &no_checks, false);
+        let bug = |source| out.signals.iter().find(|s| s.source == source).unwrap().clone();
+        let signals = [bug(SignalSource::BugFix), bug(SignalSource::IncidentFix)];
+        for class in BUG_CLASSES {
+            let langs = class.checks.iter().map(|(lang, _)| lang.to_string()).collect();
+            let all_langs = RepoCheckInventory { languages: langs, ..Default::default() };
+            for inv in [&no_checks, &all_langs] {
+                for group in [&signals[..1], &signals[1..], &signals[..]] {
+                    let texts = || {
+                        let p = build_pattern(class, group.to_vec(), inv);
+                        [p.title, p.summary, p.rationale, p.existing_gap, p.suggested_check_title, p.suggested_check_snippet]
+                    };
+                    for text in with_locale(Locale::En, texts) {
+                        assert!(!text.is_empty() && !contains_japanese(&text), "{}: {text}", class.key);
+                    }
+                    let ja = with_locale(Locale::Ja, texts);
+                    assert!(ja[..4].iter().all(|t| contains_japanese(t)), "{}: {ja:?}", class.key);
+                }
+            }
         }
     }
 }
