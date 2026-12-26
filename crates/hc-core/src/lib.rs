@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod rules;
 pub mod sandbox;
 pub mod scan;
+mod shell;
 pub mod simulator;
 pub mod tokens;
 pub mod wiring;

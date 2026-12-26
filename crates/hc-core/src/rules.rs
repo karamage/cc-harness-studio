@@ -8,6 +8,7 @@ use crate::ir::{
     TransactionPlan,
 };
 use crate::sandbox::{build_transaction_plan, merge_settings_json};
+use crate::shell::{path_glob_to_ere, sh_quote};
 use anyhow::{Result, bail};
 use regex::Regex;
 use std::fs;
@@ -296,7 +297,11 @@ fn find_enforcement(
                 }
                 if let Some(h) = hooks
                     .iter()
-                    .find(|h| h.stage == HookStage::PreToolUse && hook_matches_target(h, target))
+                    .find(|h| {
+                        h.stage == HookStage::PreToolUse
+                            && hook_matches_target(h, target)
+                            && !is_outdated_edit_guard(repo_root, h)
+                    })
                 {
                     return Some(format!(
                         "PreToolUse Hook ({})",
@@ -324,6 +329,31 @@ fn find_enforcement(
         }
         SoftRuleKind::Convention => None,
     }
+}
+
+/// `$FILE_PATH` が編集禁止の対象かを調べるシェルの条件式を作る。
+fn edit_match_condition(pattern: &str) -> String {
+    if pattern.contains(['*', '?', '{']) {
+        format!(
+            "printf '%s\\n' \"$FILE_PATH\" | grep -Eq {}",
+            sh_quote(&path_glob_to_ere(pattern))
+        )
+    } else {
+        // パターン文字がない指定は、これまでどおり部分一致で調べる
+        format!(
+            "case \"$FILE_PATH\" in *{}*) true ;; *) false ;; esac",
+            sh_quote(pattern)
+        )
+    }
+}
+
+/// v0.6.4 以前に生成した編集禁止フックか。
+/// `**` などの指定が効かず、ルール文のバッククォート内を実行してしまうので、作り直しの対象にする。
+fn is_outdated_edit_guard(repo_root: &Path, hook: &GuardrailHook) -> bool {
+    hook.script_path
+        .as_ref()
+        .and_then(|sp| fs::read_to_string(repo_root.join(sp)).ok())
+        .is_some_and(|src| src.contains("echo \"[guardrail] Blocked direct edit to '"))
 }
 
 /// 未保護の Soft Rule を決定論的ガードレール（フックスクリプト＋`.claude/settings.json`）へコンパイルする。
@@ -354,19 +384,22 @@ set -eu
 PAYLOAD="$(cat)"
 FILE_PATH="$(printf '%s' "$PAYLOAD" | python3 -c 'import json,sys; d=json.load(sys.stdin); ti=d.get("tool_input") or {{}}; print(ti.get("file_path") or ti.get("path") or "")' 2>/dev/null || true)"
 
-case "$FILE_PATH" in
-  *"{pattern}"*)
-    echo "[guardrail] Blocked direct edit to '{pattern}' ($FILE_PATH). Follow the harness rule: {rule_text}" >&2
-    exit 2
-    ;;
-esac
+if {condition}; then
+  printf '%s\n' {message}"($FILE_PATH)" >&2
+  exit 2
+fi
 
 exit 0
 "#,
                 source = rule.source_path,
                 line = rule.line_number,
-                rule_text = rule.text.replace('"', "'"),
-                pattern = pattern.replace('"', "")
+                rule_text = rule.text,
+                condition = edit_match_condition(&pattern),
+                // ルール文のバッククォートや `$()` がコマンドとして実行されないようにする
+                message = sh_quote(&format!(
+                    "[guardrail] Blocked direct edit to '{pattern}'. Follow the harness rule: {} ",
+                    rule.text
+                )),
             );
             writes.push((script_rel.clone(), script_content));
 
@@ -379,13 +412,16 @@ exit 0
                 .entry("PreToolUse".to_string())
                 .or_insert_with(|| serde_json::json!([]));
             if let Some(arr) = pre_arr.as_array_mut() {
-                arr.push(serde_json::json!({
-                    "matcher": "Edit|Write|MultiEdit",
-                    "hooks": [{
-                        "type": "command",
-                        "command": format!("sh {script_rel}")
-                    }]
-                }));
+                // 旧版のスクリプトを作り直すときは、すでにある登録をそのまま使う
+                if !arr.iter().any(|entry| entry.to_string().contains(&script_rel)) {
+                    arr.push(serde_json::json!({
+                        "matcher": "Edit|Write|MultiEdit",
+                        "hooks": [{
+                            "type": "command",
+                            "command": format!("sh {script_rel}")
+                        }]
+                    }));
+                }
             }
             let merged = merge_settings_json(
                 existing_settings.as_deref(),
@@ -446,14 +482,16 @@ if printf '%s' "$PAYLOAD" | grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]
   exit 0
 fi
 
-echo "[guardrail] Stop blocked: '{cmd_label}' failed. Fix failures before stopping." >&2
+printf '%s\n' {blocked} >&2
 exit 2
 "#,
                 source = rule.source_path,
                 line = rule.line_number,
                 rule_text = rule.text.replace('"', "'"),
                 cmd = cmd,
-                cmd_label = cmd.replace('\'', ""),
+                blocked = sh_quote(&format!(
+                    "[guardrail] Stop blocked: '{cmd}' failed. Fix failures before stopping."
+                )),
                 // シングルクォート内の JSON 文字列に埋め込むため、壊す文字を除く
                 cmd_json = cmd.replace(['\'', '"', '\\'], "")
             );
@@ -739,5 +777,105 @@ mod tests {
         // 成功していれば常に終了を許す
         let (code, stdout) = run_stop_gate("true", r#"{"stop_hook_active":false}"#);
         assert_eq!((code, stdout.as_str()), (0, ""));
+    }
+
+    fn forbid_edit_rule(text: &str) -> SoftRule {
+        let (kind, target_pattern) = classify(text).unwrap();
+        assert_eq!(kind, SoftRuleKind::ForbidEditPath, "{text}");
+        SoftRule {
+            id: "soft-rule-1".into(),
+            source_path: "AGENTS.md".into(),
+            line_number: 1,
+            text: text.into(),
+            kind,
+            target_pattern,
+            enforced: false,
+            enforced_by: None,
+            suggested_stage: HookStage::PreToolUse,
+        }
+    }
+
+    /// 生成した編集禁止フックを `dir` で実行し、終了コードと標準エラーを返す。
+    fn run_edit_guard(dir: &Path, text: &str, file_path: &str) -> (Option<i32>, String) {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let plan = compile_soft_rule_to_guardrail(dir, &forbid_edit_rule(text)).unwrap();
+        let script = dir.join("guard.sh");
+        fs::write(&script, &plan.changes[0].new_content).unwrap();
+        let mut child = Command::new("sh")
+            .arg(&script)
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let payload = serde_json::json!({"tool_input": {"file_path": file_path}}).to_string();
+        child.stdin.take().unwrap().write_all(payload.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    }
+
+    #[test]
+    fn edit_guard_blocks_only_paths_that_match_the_pattern() {
+        let tmp = TempDir::new().unwrap();
+        for (pattern, path, blocked) in [
+            ("src/generated/**", "src/generated/a.ts", true),
+            ("src/generated/**", "/repo/src/generated/deep/a.ts", true),
+            ("src/generated/**", "src/app.ts", false),
+            ("src/generated/**", "mysrc/generated/a.ts", false),
+            ("**/*.gen.ts", "a.gen.ts", true),
+            ("**/*.gen.ts", "/repo/src/a.gen.ts", true),
+            ("**/*.gen.ts", "src/aXgen.ts", false),
+            ("src/*.ts", "src/a.ts", true),
+            ("src/*.ts", "src/sub/a.ts", false),
+            ("src/*.ts", "src/a.tsx", false),
+            ("src/*.{js,ts}", "src/a.js", true),
+            ("src/*.{js,ts}", "src/a.rs", false),
+            ("app/[id]/*.ts", "app/[id]/page.ts", true),
+            ("app/[id]/*.ts", "app/i/page.ts", false),
+            ("dist/", "/repo/dist/a.js", true),
+            ("dist/", "src/a.js", false),
+        ] {
+            let (code, stderr) = run_edit_guard(tmp.path(), &format!("Never edit `{pattern}`"), path);
+            assert_eq!(code, Some(if blocked { 2 } else { 0 }), "{pattern} {path}: {stderr}");
+        }
+    }
+
+    #[test]
+    fn edit_guard_shows_the_rule_text_without_running_it() {
+        let tmp = TempDir::new().unwrap();
+        let text = "Never edit `dist/`; run `touch ran` or $(touch ran), don't touch \"it\"";
+        let (code, stderr) = run_edit_guard(tmp.path(), text, "dist/a.js");
+        assert_eq!(code, Some(2));
+        assert!(stderr.contains(text), "{stderr}");
+        assert!(stderr.contains("(dist/a.js)"), "{stderr}");
+        assert!(!tmp.path().join("ran").exists());
+    }
+
+    #[test]
+    fn edit_guard_from_older_versions_is_regenerated_without_duplicate_registration() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("AGENTS.md"), "- Never edit `src/generated/**`\n").unwrap();
+        let write = |plan: &TransactionPlan| {
+            for c in &plan.changes {
+                let full = root.join(&c.rel_path);
+                fs::create_dir_all(full.parent().unwrap()).unwrap();
+                fs::write(full, &c.new_content).unwrap();
+            }
+        };
+        let rule = || crate::scan::scan_repository(root).unwrap().soft_rules.remove(0);
+        let plan = compile_soft_rule_to_guardrail(root, &rule()).unwrap();
+        write(&plan);
+        assert!(rule().enforced);
+
+        let old = "case \"$FILE_PATH\" in\n  *\"src/generated/**\"*)\n    echo \"[guardrail] Blocked direct edit to 'src/generated/**'\" >&2\n    exit 2\n    ;;\nesac\n";
+        fs::write(root.join(&plan.changes[0].rel_path), old).unwrap();
+        assert!(!rule().enforced);
+
+        write(&compile_soft_rule_to_guardrail(root, &rule()).unwrap());
+        assert!(rule().enforced);
+        let settings = fs::read_to_string(root.join(".claude/settings.json")).unwrap();
+        assert_eq!(settings.matches("block-edit-").count(), 1);
     }
 }
