@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..600&family=Shippori+Mincho:wght@500;600&family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="../style.css?v=5">
+<link rel="stylesheet" href="../style.css?v=6">
 <script src="../site.js?v=2" defer></script>
 <script src="../stars.js?v=2" defer></script>
 </head>
@@ -108,6 +108,7 @@
           <button type="button" aria-pressed="false" data-view-tab data-src="../images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — 6 段階ライフサイクルフックの GUI 編集、模擬 JSON によるテストベンチ、自然言語ルールのフック自動生成。" data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="../images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker / Warning / Optimization 別の構造診断と 1 クリック Quick Fix、読み取り専用隔離 AI 監査のライブ観測。" data-alt="Execution Lab and Diagnostics">5. Lab</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="../images/mcp.png" data-caption="6. MCP Sync — Claude Code・Codex・Gemini CLI の設定を比較し、追加する定義だけを差分で確認。" data-alt="MCP Sync">6. MCP Sync</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="../images/pr-review.png" data-caption="7. PR レビュー診断 — 何度も出るレビュー指摘を見つけ、Linter・CI・フック・テストに置き換える案を確認。" data-alt="PR レビュー診断">7. PR 診断</button>
         </div>
         <figcaption data-screen-caption>1. System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多を即座に診断。</figcaption>
       </div>
@@ -234,6 +235,36 @@
     </div>
   </section>
 
+  <section class="sec" id="pr-review">
+    <header class="sec-head">
+      <h2>同じレビュー指摘を、<wbr>繰り返していませんか？</h2>
+      <p class="intro">PR レビュー診断は、直近の PR から繰り返された指摘と過去のバグ修正を集め、代わりになるチェックの案を出します。</p>
+    </header>
+    <div class="pg-grid">
+      <div class="pg-card">
+        <p>指摘ごとに、根拠の PR、既存チェックの不足、Linter・CI・フック・テストの具体案を表示します。人の判断が必要なものは、そのように分類します。</p>
+        <p>ルール・フック・仕様書は、差分を確認してから適用できます。チェックを導入した後に再調査すると、同じ指摘が再発したかを確認できます。</p>
+        <p>実際の PR を調べるには GitHub CLI（<code>gh</code>）が必要です。Claude Code は、任意の AI 機能を使う場合だけ必要です。</p>
+        <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.ja.md#%E7%9B%B4%E8%BF%91%E3%81%AE-pr-%E3%83%AC%E3%83%93%E3%83%A5%E3%83%BC%E3%82%92%E8%A8%BA%E6%96%AD%E3%81%99%E3%82%8B">手順とオプションを見る →</a>
+      </div>
+      <div class="pg-card">
+        <div>
+          <span class="pg-label">内蔵のサンプル PR で試す</span>
+          <pre>cc-harness-studio review --demo</pre>
+        </div>
+        <div>
+          <span class="pg-label">直近 30 日を調べる</span>
+          <pre>gh auth login
+cc-harness-studio review path/to/repo</pre>
+        </div>
+        <div>
+          <span class="pg-label">90 日分を Markdown で保存する</span>
+          <pre>cc-harness-studio review path/to/repo --days 90 --markdown &gt; pr-review.md</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec playground" id="playground">
     <header class="sec-head">
       <h2>コンテキスト積層と<wbr>フック判定をブラウザで試す。</h2>
@@ -301,7 +332,7 @@
           <li class="n"><span class="s">−</span><span class="v">書込</span><span class="d">アプリケーション本体ソース（<code>src/**</code>、<code>packages/*/src/**</code>）</span></li>
           <li class="n"><span class="s">−</span><span class="v">参照</span><span class="d"><code>.env*</code>、<code>CLAUDE.local.md</code>、<code>*.pem</code>、<code>*.key</code>、<code>.git/**</code>、シンボリックリンク脱出</span></li>
           <li class="n"><span class="s">−</span><span class="v">付与</span><span class="d">裏で呼ぶ <code>claude -p</code> への <code>Write</code> / <code>Edit</code> / <code>Bash</code> 権限</span></li>
-          <li class="n"><span class="s">−</span><span class="v">送信</span><span class="d">テレメトリ・利用状況データ（<code>127.0.0.1</code> のローカル完結）</span></li>
+          <li class="n"><span class="s">−</span><span class="v">送信</span><span class="d">テレメトリ・利用状況データ（<code>127.0.0.1</code> で動作。通信するのは PR 関連の <code>gh</code> と AI 機能の <code>claude</code> だけ）</span></li>
         </ul>
       </div>
     </div>
@@ -326,7 +357,7 @@
       <li><span class="s" aria-hidden="true">+</span><div><h3>ロックインゼロの Git-Native</h3><p>独自 DB に閉じ込めません。設計結果はすべて人間にも AI にも読めるリポジトリ内の標準ファイルへ出力します。</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>組み込みループテンプレート 4 種</h3><p>Feature TDD・CI 自動修復・安全な DB マイグレーション・マルチエージェント Spec-to-PR を即座に展開できます。</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Skill ＋ Script 一体型エディタ</h3><p><code>SKILL.md</code> と同梱の <code>scripts/*.sh</code>・<code>scripts/*.py</code>・<code>references/</code> を CodeMirror 6 で一体管理。</p></div></li>
-      <li><span class="s" aria-hidden="true">+</span><div><h3>CI 向けヘッドレス CLI</h3><p><code>cc-harness-studio check</code> / <code>compile</code> / <code>run</code> を GitHub Actions や git フックへそのまま組み込めます。</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>CI 向けヘッドレス CLI</h3><p><code>cc-harness-studio check</code> / <code>compile</code> / <code>run</code> を GitHub Actions や git フックへそのまま組み込めます。<code>review</code> では直近の PR のレポートを出力できます。</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>リアルタイムファイル監視</h3><p>外部エディタでの編集やブランチ切替を検知し、WebSocket 経由でキャンバスのグラフを即座に同期します。</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>約 6.7 MB の軽量 macOS アプリ</h3><p>React 19 UI を単一 Rust バイナリに完全内蔵。<code>tao</code> + <code>wry</code> WKWebView と <code>axum</code> で軽快に動作します。</p></div></li>
     </ul>
@@ -336,7 +367,7 @@
   <section class="sec" id="faq">
     <h2>よくある質問。</h2>
     <div class="faq">
-      <details><summary>Claude Code が入っていなくても使えますか？</summary><p>はい。静的診断・Topology Canvas・Loop Studio ＆ コンパイラ・Context Stack Simulator・Skill バンドル編集・Hook テストベンチはすべて API キーや <code>claude</code> CLI なしで 100% ローカル動作します。<code>claude -p</code> は任意の AI 監査／共同設計ラボを実行するときだけ使います。</p></details>
+      <details><summary>Claude Code が入っていなくても使えますか？</summary><p>はい。静的診断・Topology Canvas・Loop Studio ＆ コンパイラ・Context Stack Simulator・Skill バンドル編集・Hook テストベンチはすべて API キーや <code>claude</code> CLI なしで 100% ローカル動作します。PR レビュー診断も Claude Code なしで使えますが、実際の PR を調べるには GitHub CLI と通信が必要です。<code>claude -p</code> は任意の AI 機能を実行するときだけ使います。</p></details>
       <details><summary>Claude Code 以外にも AGENTS.md や Codex / Cursor で使えますか？</summary><p>はい。Claude Code（<code>CLAUDE.md</code>、<code>.claude/**</code>、<code>.mcp.json</code>）に加え、汎用エージェント標準（<code>AGENTS.md</code>、<code>GEMINI.md</code>、<code>SKILL.md</code>、<code>.cursor/rules/</code>、<code>.github/copilot-instructions.md</code>、<code>.harness/</code>）をネイティブにサポートしています。</p></details>
       <details><summary>.claude/settings.json の既存設定が消えることはありますか？</summary><p>ありません。<code>hc_core::sandbox::merge_settings_json</code> が <code>hooks</code> と <code>permissions</code> だけを構造化マージし、未知のキー（モデル設定など）を一切破壊しません。書き戻し前には必ず統一 Diff を確認できます。</p></details>
       <details><summary>CI でハーネスの健全性チェックを自動化できますか？</summary><p>はい。<code>cc-harness-studio check --json</code> を実行すると同じ Rust 診断エンジンがヘッドレスで走り、リンク切れ <code>@import</code> や壊れたフックなどの <code>Blocker</code> を検出した場合は終了コード <code>2</code> で失敗します。</p></details>

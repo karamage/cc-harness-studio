@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,300..600&family=Newsreader:opsz,wght@6..72,200..500&family=Schibsted+Grotesk:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="site.js?v=2" defer></script>
 <script src="stars.js?v=2" defer></script>
 </head>
@@ -108,6 +108,7 @@
           <button type="button" aria-pressed="false" data-view-tab data-src="images/guardrails.png" data-caption="4. Guardrails &amp; Hook Pipeline — edit 6 Claude Code lifecycle stages, dry-run hooks against simulated JSON payloads, and compile Soft Rules into shell hooks." data-alt="Guardrails and Hook Pipeline">4. Guardrails</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="images/lab.png" data-caption="5. Execution Lab &amp; Diagnostics — Blocker/Warning/Optimization findings with 1-click Quick Fix diffs and read-only isolated claude -p stream tracing." data-alt="Execution Lab and Diagnostics">5. Lab</button>
           <button type="button" aria-pressed="false" data-view-tab data-src="images/mcp.png" data-caption="6. MCP Sync — compare Claude Code, Codex and Gemini CLI project files and preview missing definitions." data-alt="MCP Sync">6. MCP Sync</button>
+          <button type="button" aria-pressed="false" data-view-tab data-src="images/pr-review.png" data-caption="7. PR Review Diagnosis — find review comments that keep coming back and turn them into linter rules, CI checks, hooks or tests. Shown in the Japanese UI; results are currently in Japanese only." data-alt="PR Review Diagnosis in the Japanese UI">7. PR Review</button>
         </div>
         <figcaption data-screen-caption>1. System Topology Canvas — inspect all 5 harness gears, drag to wire @imports / Skills / MCPs, and spot broken references at a glance.</figcaption>
       </div>
@@ -233,6 +234,37 @@
     </div>
   </section>
 
+  <section class="sec" id="pr-review">
+    <header class="sec-head">
+      <h2>Which review comments keep coming back?</h2>
+      <p class="intro">PR Review Diagnosis reads recent pull requests, groups repeated feedback and past bug fixes, and suggests checks that can take over.</p>
+    </header>
+    <div class="pg-grid">
+      <div class="pg-card">
+        <p>Each finding shows the PRs behind it, the gap in your current checks and a suggested linter rule, CI check, hook or test. Findings that need human judgment are marked as such.</p>
+        <p>Preview a rule, hook or spec before applying it. After you add a check, scan again to see whether the same feedback returns.</p>
+        <p><strong>Results are currently in Japanese only</strong>, even when Studio is set to English. Review comments written in English can still be scanned.</p>
+        <p>Scanning real PRs needs the GitHub CLI (<code>gh</code>). Claude Code is only needed for the optional AI features.</p>
+        <a href="https://github.com/karamage/cc-harness-studio/blob/main/README.md#diagnose-recent-pr-reviews">Read the steps and options →</a>
+      </div>
+      <div class="pg-card">
+        <div>
+          <span class="pg-label">Try the built-in sample PRs</span>
+          <pre>cc-harness-studio review --demo</pre>
+        </div>
+        <div>
+          <span class="pg-label">Scan the last 30 days</span>
+          <pre>gh auth login
+cc-harness-studio review path/to/repo</pre>
+        </div>
+        <div>
+          <span class="pg-label">Save 90 days as a Markdown report</span>
+          <pre>cc-harness-studio review path/to/repo --days 90 --markdown &gt; pr-review.md</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec playground" id="playground">
     <header class="sec-head">
       <h2>Try the Context &amp; Guardrail Simulator.</h2>
@@ -300,7 +332,7 @@
           <li class="n"><span class="s">−</span><span class="v">write</span><span class="d">application source code (<code>src/**</code>, <code>packages/*/src/**</code>)</span></li>
           <li class="n"><span class="s">−</span><span class="v">touch</span><span class="d"><code>.env*</code>, <code>CLAUDE.local.md</code>, <code>*.pem</code>, <code>*.key</code>, <code>.git/**</code>, symlink escapes</span></li>
           <li class="n"><span class="s">−</span><span class="v">grant</span><span class="d"><code>Write</code>, <code>Edit</code>, or <code>Bash</code> to background <code>claude -p</code> runs</span></li>
-          <li class="n"><span class="s">−</span><span class="v">send</span><span class="d">telemetry or analytics — everything stays local on <code>127.0.0.1</code></span></li>
+          <li class="n"><span class="s">−</span><span class="v">send</span><span class="d">telemetry or analytics. Studio runs on <code>127.0.0.1</code>; only PR features (<code>gh</code>) and AI features (<code>claude</code>) go online</span></li>
         </ul>
       </div>
     </div>
@@ -325,7 +357,7 @@
       <li><span class="s" aria-hidden="true">+</span><div><h3>Zero lock-in, Git-native</h3><p>No proprietary cloud DB. Every diagram, rule, and hook is stored as human-readable standard files inside your repository.</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>4 built-in loop templates</h3><p>Start immediately with Feature TDD Loop, CI Auto-Repair, Safe DB Migration, or Multi-Agent Spec-to-PR Pipeline.</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Skill + Script Bundles</h3><p>Manage <code>SKILL.md</code> alongside executable <code>scripts/*.sh</code>, <code>scripts/*.py</code>, and <code>references/</code> in a CodeMirror 6 workspace.</p></div></li>
-      <li><span class="s" aria-hidden="true">+</span><div><h3>Headless CI CLI</h3><p>Run <code>cc-harness-studio check</code>, <code>compile</code>, and <code>run</code> in GitHub Actions or local git hooks with deterministic exit codes.</p></div></li>
+      <li><span class="s" aria-hidden="true">+</span><div><h3>Headless CI CLI</h3><p>Run <code>cc-harness-studio check</code>, <code>compile</code>, and <code>run</code> in GitHub Actions or local git hooks with deterministic exit codes. Use <code>review</code> for a report on recent PRs.</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>Live file watcher</h3><p>Edit a file in VS Code, Neovim, or git checkout a branch — the studio graph updates instantaneously over WebSocket.</p></div></li>
       <li><span class="s" aria-hidden="true">+</span><div><h3>~6.7 MB native macOS app</h3><p>Single compiled Rust binary with embedded React 19 UI, powered by <code>tao</code> + <code>wry</code> WKWebView and <code>axum</code>.</p></div></li>
     </ul>
@@ -335,7 +367,7 @@
   <section class="sec" id="faq">
     <h2>Questions.</h2>
     <div class="faq">
-      <details><summary>Do I need Claude Code installed to use CC Harness Studio?</summary><p>No. Static diagnostics, Topology Canvas, Loop Studio &amp; Compiler, Context Stack Simulator, Skill Bundle Editor, and the Hook Testbench all work 100% locally offline without an API key or Claude CLI. Only the optional AI Audit / Co-Design Lab invokes your local <code>claude -p</code>.</p></details>
+      <details><summary>Do I need Claude Code installed to use CC Harness Studio?</summary><p>No. Static diagnostics, Topology Canvas, Loop Studio &amp; Compiler, Context Stack Simulator, Skill Bundle Editor, and the Hook Testbench all work 100% locally offline without an API key or Claude CLI. PR Review Diagnosis also works without Claude Code, but needs the GitHub CLI and a network connection to scan real PRs. Only the optional AI features invoke your local <code>claude -p</code>.</p></details>
       <details><summary>Does it work only with Claude Code, or also AGENTS.md / Codex / Cursor?</summary><p>Both. It natively supports Claude Code (<code>CLAUDE.md</code>, <code>.claude/{rules,skills,agents,commands,settings.json}</code>, <code>.mcp.json</code>) as well as cross-agent standards (<code>AGENTS.md</code>, <code>GEMINI.md</code>, <code>SKILL.md</code>, <code>.cursor/rules/</code>, <code>.github/copilot-instructions.md</code>, and <code>.harness/</code>).</p></details>
       <details><summary>Will it overwrite my custom keys in .claude/settings.json?</summary><p>Never. <code>hc_core::sandbox::merge_settings_json</code> structurally merges only the <code>hooks</code> and <code>permissions</code> objects, preserving every other key untouched—and shows a unified Hunk Diff before writing.</p></details>
       <details><summary>Can I run harness checks in CI?</summary><p>Yes. <code>cc-harness-studio check --json</code> runs the exact same Rust diagnostic engine headlessly and exits with code <code>2</code> whenever a <code>Blocker</code> issue (like a broken <code>@import</code> or invalid hook variable) is detected.</p></details>
