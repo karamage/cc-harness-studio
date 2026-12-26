@@ -6,6 +6,7 @@
 use crate::i18n::current_locale;
 use crate::ir::{ContextIsolationMode, LoopGraph, LoopNodeKind, TransactionPlan};
 use crate::sandbox::{build_transaction_plan, merge_settings_json};
+use crate::shell::sh_quote;
 use crate::workflow::serialize_workflow_md;
 use anyhow::Result;
 use std::fs;
@@ -161,9 +162,12 @@ fn render_gate_script(graph: &LoopGraph, commands: &[(String, String)]) -> Strin
     s.push_str("# Exit 0 = all gates passed; Exit 2 = gate failed (blocks Stop hook & feeds stderr back to AI).\n");
     s.push_str("set -eu\n\n");
     for (node_id, cmd) in commands {
-        s.push_str(&format!("echo \"[harness-gate:{node_id}] Running: {cmd}\"\n"));
+        let running = sh_quote(&format!("[harness-gate:{node_id}] Running: {cmd}"));
+        let failed = sh_quote(&format!("[harness-gate:{node_id}] FAILED: {cmd}"));
+        // `!` は直後の 1 コマンドにしか効かないので、`&&` などを含むコマンド全体を括弧で囲む。
+        // 末尾のコメントで閉じ括弧が消えないよう、改行してから閉じる
         s.push_str(&format!(
-            "if ! {cmd}; then\n  echo \"[harness-gate:{node_id}] FAILED: {cmd}\" >&2\n  exit 2\nfi\n\n"
+            "echo {running}\nif ! (\n{cmd}\n); then\n  echo {failed} >&2\n  exit 2\nfi\n\n"
         ));
     }
     s.push_str("echo \"[harness-gate] All deterministic checks passed.\"\nexit 0\n");
@@ -311,5 +315,50 @@ mod tests {
         assert!(plan.changes.iter().any(|c| c.rel_path == ".claude/commands/run-feature-tdd-loop.md"));
         assert!(plan.changes.iter().any(|c| c.rel_path == ".harness/scripts/run-feature-tdd-loop-gate.sh" && c.executable));
         assert!(plan.changes.iter().any(|c| c.rel_path == ".claude/settings.json"));
+    }
+
+    /// 1 つの ScriptGate からゲートスクリプトを生成して sh で実行し、終了コードと標準エラーを返す。
+    fn run_gate(cmd: &str) -> (Option<i32>, String) {
+        let tmp = TempDir::new().unwrap();
+        let mut graph = builtin_templates().remove(0);
+        for node in &mut graph.nodes {
+            if node.kind == LoopNodeKind::ScriptGate {
+                node.command = Some(cmd.into());
+            }
+        }
+        let plan = compile_loop_graph(tmp.path(), &graph, &CompileOptions::default()).unwrap();
+        let gate = plan.changes.iter().find(|c| c.rel_path.ends_with("-gate.sh")).unwrap();
+        let script = tmp.path().join("gate.sh");
+        fs::write(&script, &gate.new_content).unwrap();
+        let out = std::process::Command::new("sh")
+            .arg(&script)
+            .current_dir(tmp.path())
+            .output()
+            .unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+    }
+
+    #[test]
+    fn gate_fails_when_any_chained_command_fails() {
+        for (cmd, expected) in [
+            ("true", 0),
+            ("true && true", 0),
+            ("true && false", 2),
+            ("false && true", 2),
+            ("false && false", 2),
+            ("false || true", 0),
+            ("true && false # 補足", 2),
+        ] {
+            assert_eq!(run_gate(cmd).0, Some(expected), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn gate_messages_show_the_command_without_running_it() {
+        let cmd = r#"test "$(echo x >> count)" = 'y'"#;
+        let (code, stderr) = run_gate(&format!("{cmd} || test \"$(wc -l < count)\" -ne 1"));
+        // メッセージの表示でも実行されると、count は 2 行以上になって合格してしまう
+        assert_eq!(code, Some(2), "{stderr}");
+        assert!(stderr.contains(cmd), "{stderr}");
     }
 }
