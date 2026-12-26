@@ -175,6 +175,18 @@ pub async fn run_ai_preflight(
     .await?
 }
 
+/// AI 深掘り分析の結果を保存する。
+/// 分析中に行われたバックログの変更を失わないよう、保存直前に読み直す。
+pub fn save_ai_insights(
+    repo_root: &Path,
+    insights: model::AiDeepAnalysis,
+) -> Result<PrReviewWorkspaceState> {
+    let mut state = load_or_init_state(repo_root);
+    state.ai_insights = Some(insights);
+    store::save_state(repo_root, &state)?;
+    Ok(state)
+}
+
 /// 直近 N 日の PR を収集する。
 pub fn collect_scan(repo_root: &Path, req: &ScanRequest) -> Result<CollectedPrs> {
     let days = req.days.clamp(1, 180);
@@ -474,6 +486,37 @@ pub fn delete_improvement(repo_root: &Path, id: &str) -> Result<PrReviewWorkspac
 mod tests {
     use super::*;
     use hc_core::sandbox::apply_transaction;
+
+    #[test]
+    fn saving_ai_insights_keeps_edits_made_during_the_analysis() {
+        let cfg_dir = tempfile::tempdir().unwrap();
+        let repo_dir = tempfile::tempdir().unwrap();
+        store::set_test_store_dir(Some(cfg_dir.path().to_path_buf()));
+        let req = ScanRequest { demo_mode: true, ..Default::default() };
+        let id = run_scan(repo_dir.path(), &req).unwrap().improvements[0].id.clone();
+
+        // 分析が始まったあとに担当者とステータスを変える
+        let patch = UpdateImprovementPatch {
+            id: id.clone(),
+            status: Some(ImprovementStatus::InProgress),
+            owner: Some("alice".into()),
+            ..Default::default()
+        };
+        update_improvement(repo_dir.path(), patch).unwrap();
+        let insights = model::AiDeepAnalysis {
+            generated_at: Utc::now().to_rfc3339(),
+            model: "Sonnet".into(),
+            executive_summary: "x".into(),
+            findings: vec![],
+        };
+        save_ai_insights(repo_dir.path(), insights).unwrap();
+
+        let saved = load_or_init_state(repo_dir.path());
+        store::set_test_store_dir(None);
+        assert!(saved.ai_insights.is_some());
+        let item = saved.improvements.iter().find(|i| i.id == id).unwrap();
+        assert_eq!((item.owner.as_str(), item.status), ("alice", ImprovementStatus::InProgress));
+    }
 
     #[test]
     fn full_improvement_cycle_persists_and_generates_safe_harness_plans() {

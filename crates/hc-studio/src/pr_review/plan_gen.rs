@@ -11,7 +11,7 @@ use super::model::{
     ImprovementActionItem, ImprovementStatus, Mechanizability, MechanismKind, PatternCategory,
     PrReviewWorkspaceState, RecurringPattern, RepoCheckInventory, ReviewSignal,
 };
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use hc_core::i18n::tr;
 use hc_core::ir::TransactionPlan;
 use hc_core::sandbox::build_transaction_plan;
@@ -325,38 +325,33 @@ fi"#,
 }
 
 pub(super) fn merge_stop_hook_into_settings(existing_raw: Option<&str>, script_rel: &str) -> Result<String> {
-    let mut root: serde_json::Value = existing_raw
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
-
-    if !root.is_object() {
-        root = serde_json::json!({});
-    }
+    // 読めない設定を空とみなすと、既存の設定をすべて消してしまうため中止する
+    let mut root: serde_json::Value = match existing_raw {
+        Some(raw) if !raw.trim().is_empty() => serde_json::from_str(raw).context(tr(
+            "`.claude/settings.json` が正しい JSON ではないため、フックを登録できません。コメントや余分なカンマを取り除いてからやり直してください",
+            "Cannot register the hook because `.claude/settings.json` is not valid JSON. Remove comments or trailing commas and try again",
+        ))?,
+        _ => serde_json::json!({}),
+    };
     let command_str = format!("sh {script_rel}");
-    let hooks_obj = root
+    let stop_arr = root
         .as_object_mut()
-        .unwrap()
-        .entry("hooks")
-        .or_insert_with(|| serde_json::json!({}));
-    if !hooks_obj.is_object() {
-        *hooks_obj = serde_json::json!({});
-    }
-    let stop_arr = hooks_obj
-        .as_object_mut()
-        .unwrap()
-        .entry("Stop")
-        .or_insert_with(|| serde_json::json!([]));
-    if !stop_arr.is_array() {
-        *stop_arr = serde_json::json!([]);
-    }
+        .map(|obj| obj.entry("hooks").or_insert_with(|| serde_json::json!({})))
+        .and_then(|hooks| hooks.as_object_mut())
+        .map(|hooks| hooks.entry("Stop").or_insert_with(|| serde_json::json!([])))
+        .and_then(|stop| stop.as_array_mut())
+        .ok_or_else(|| {
+            anyhow!("{}", tr(
+                "`.claude/settings.json` の `hooks.Stop` の形式が想定と異なるため、フックを登録できません",
+                "Cannot register the hook because `hooks.Stop` in `.claude/settings.json` has an unexpected format",
+            ))
+        })?;
 
     let already_exists = stop_arr
-        .as_array()
-        .unwrap()
         .iter()
         .any(|entry| entry.to_string().contains(&command_str));
     if !already_exists {
-        stop_arr.as_array_mut().unwrap().push(serde_json::json!({
+        stop_arr.push(serde_json::json!({
             "matcher": "*",
             "hooks": [{
                 "type": "command",
@@ -1130,5 +1125,15 @@ mod tests {
         state.improvements[0].recurrence_alert = true;
         let recurrent_prompt = build_workspace_fix_prompt(&state).unwrap();
         assert!(recurrent_prompt.contains("再発検知"));
+    }
+
+    #[test]
+    fn stop_hook_is_not_merged_into_unreadable_settings() {
+        for raw in ["{\n  // team\n  \"model\": \"opus\"\n}", "[]", r#"{"hooks": []}"#, r#"{"hooks": {"Stop": {}}}"#] {
+            assert!(merge_stop_hook_into_settings(Some(raw), "a.sh").is_err(), "{raw}");
+        }
+        let merged = merge_stop_hook_into_settings(Some(r#"{"model": "opus"}"#), "a.sh").unwrap();
+        assert!(merged.contains("opus") && merged.contains("sh a.sh"));
+        assert!(merge_stop_hook_into_settings(Some(" "), "a.sh").is_ok());
     }
 }

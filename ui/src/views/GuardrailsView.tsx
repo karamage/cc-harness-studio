@@ -35,7 +35,8 @@ interface EditableHook {
 interface GuardrailsViewProps {
   graph: HarnessGraph;
   onSaveGuardrails: (payload: {
-    hooks: Array<{ stage: HookStage; matcher: string; command: string; timeout_secs?: number | null }>;
+    hooks: Array<{ id?: string; stage: HookStage; matcher: string; command: string }>;
+    base_hooks: Array<{ id: string; command: string }>;
     permissions: PermissionPolicy;
   }) => Promise<void>;
   onTestHook: (payload: {
@@ -154,11 +155,14 @@ export function GuardrailsView({
           <button
             onClick={() =>
               onSaveGuardrails({
+                // 既存のフックは ID で対応づけ、画面にない項目（timeout など）をサーバー側で残す
                 hooks: hooks.map((h) => ({
+                  id: graph.hooks.some((g) => g.id === h.id) ? h.id : undefined,
                   stage: h.stage,
                   matcher: h.matcher,
                   command: h.command,
                 })),
+                base_hooks: graph.hooks.map((h) => ({ id: h.id, command: h.command })),
                 permissions: perms,
               })
             }

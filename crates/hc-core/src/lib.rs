@@ -5,6 +5,7 @@
 //! Scoped Harness Sandbox 経由で安全に書き戻す。
 
 pub mod compiler;
+pub mod consolidate;
 pub mod diff;
 pub mod frontmatter;
 pub mod i18n;
