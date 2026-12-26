@@ -172,6 +172,7 @@ pub async fn run_doctor_ai_fix(
         model,
         AI_FIX_TIMEOUT,
         &label,
+        locale,
     )
     .await?;
 

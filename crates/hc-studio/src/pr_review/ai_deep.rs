@@ -10,6 +10,7 @@ use super::model::{
 };
 use anyhow::{Context, Result, bail};
 use chrono::Utc;
+use hc_core::i18n::{Locale, tr, tr_loc, with_locale};
 use hc_core::ir::ModelChoice;
 use hc_runtime::ai_runner::run_readonly_claude_json;
 use serde::Deserialize;
@@ -75,23 +76,38 @@ pub async fn run_ai_deep_analysis(
     repo_root: &Path,
     state: &PrReviewWorkspaceState,
     model: &ModelChoice,
+    locale: Locale,
 ) -> Result<AiDeepAnalysis> {
     if state.prs.is_empty() {
-        bail!("先に PR 調査を実行してから AI 深掘り分析を行ってください。");
+        bail!(
+            "{}",
+            tr_loc(
+                locale,
+                "先に PR 調査を実行してから AI 深掘り分析を行ってください。",
+                "Scan PRs before running the AI deep analysis.",
+            )
+        );
     }
 
-    let prompt = build_prompt(state);
+    let prompt = with_locale(locale, || build_prompt(state));
     let json_text = run_readonly_claude_json(
         repo_root,
         &prompt,
         AI_DEEP_SCHEMA,
         model,
         Duration::from_secs(180),
-        "AI 深掘り分析",
+        tr_loc(locale, "AI 深掘り分析", "AI deep analysis"),
+        locale,
     )
     .await?;
     let parsed: RawAiResponse =
-        serde_json::from_str(&json_text).context("AI 応答の JSON 解析に失敗しました")?;
+        serde_json::from_str(&json_text).with_context(|| {
+            tr_loc(
+                locale,
+                "AI 応答の JSON 解析に失敗しました",
+                "Failed to parse the AI response as JSON",
+            )
+        })?;
 
     Ok(AiDeepAnalysis {
         generated_at: Utc::now().to_rfc3339(),
@@ -123,9 +139,9 @@ fn build_prompt(state: &PrReviewWorkspaceState) -> String {
             }
             comments_digest.push_str(&format!(
                 "- [{}] PR #{} [{}] ({}): {}\n",
-                sig.source.label_ja(),
+                sig.source.label(),
                 sig.pr_number,
-                sig.file_path.as_deref().unwrap_or("PR全体"),
+                sig.file_path.as_deref().unwrap_or(tr("PR全体", "whole PR")),
                 sig.author,
                 sig.excerpt
             ));
@@ -133,7 +149,7 @@ fn build_prompt(state: &PrReviewWorkspaceState) -> String {
         }
     }
 
-    format!(
+    trf!(
         r#"あなたはソフトウェア品質と CI / AI 開発ハーネス設計の専門家です。
 対象リポジトリの直近 {} 日間の PR レビュー指摘と、障害・バグの修正 PR を分析し、「同じ指摘や手確認、過去に起きた障害・バグの原因を機械的チェック（Linter / CI / Claude Hook / 回帰テスト / 仕様決定表）に置き換えるための改善点」を日本語で提案してください。
 
@@ -153,6 +169,25 @@ fn build_prompt(state: &PrReviewWorkspaceState) -> String {
 3. 「障害対応 PR」「バグ修正 PR」がある場合は、同じ原因のコードを実行せずに検出できる静的チェックを優先して提案すること。静的に検出できないものは、その理由を `rationale` に書くこと。
 4. 必ず指定された JSON スキーマのみで回答すること。
 "#,
+        r#"You are an expert in software quality and in CI / AI development harness design.
+Analyze the PR review feedback and the incident and bug fix PRs of the target repository from the last {} days, and propose, in English, improvements that replace repeated feedback, manual checks, and the causes of past incidents and bugs with automated checks (linter / CI / Claude Hook / regression test / spec decision table).
+
+Existing checks:
+- Languages: {}
+- CI workflows: {}
+- Linters: {}
+- Test runners: {}
+- Existing harness hooks: {}
+
+Excerpts of recent review feedback and checks, incident fix PRs and bug fix PRs:
+{}
+
+Instructions:
+1. Read the configuration files in the repository (`.github/workflows/*`, `package.json`, `Cargo.toml`, `.claude/settings.json` and so on) in read-only mode, and find out specifically why existing checks do not prevent these problems.
+2. Narrow the proposals down to the 3 to 6 with the highest priority, and write a concrete setting, command or rule that can be introduced as it is in `suggested_check` for each.
+3. If there are "Incident fix PR" or "Bug fix PR" entries, prefer static checks that detect code with the same cause without running it. If something cannot be detected statically, write the reason in `rationale`.
+4. Write all text in English, and answer only with the specified JSON schema.
+"#,
         state.days,
         state.inventory.languages.join(", "),
         state.inventory.ci_workflows.join(", "),
@@ -161,4 +196,21 @@ fn build_prompt(state: &PrReviewWorkspaceState) -> String {
         state.inventory.harness_hooks.join(", "),
         comments_digest,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pr_review::{analyzer, collector, localize};
+
+    #[test]
+    fn english_prompt_has_no_japanese() {
+        with_locale(Locale::En, || {
+            let raw = collector::build_demo_dataset("acme/billing-api");
+            let mut state = PrReviewWorkspaceState::empty("/tmp/repo", None, Default::default());
+            state.patterns = analyzer::analyze_pull_requests(&raw, &state.inventory, false).patterns;
+            let prompt = build_prompt(&localize::localize_state(state));
+            assert!(!localize::contains_japanese(&prompt), "{prompt}");
+        });
+    }
 }
