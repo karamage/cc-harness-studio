@@ -284,6 +284,8 @@ export type AutoExclusionReason =
   | 'existing_value_change'
   | 'other_fields_missing'
   | 'limit_mismatch'
+  | 'content_mismatch'
+  | 'imports_not_preserved'
   | 'not_yet_allowed'
   | 'conflict_or_dirty';
 

@@ -9,7 +9,10 @@ use hc_core::ir::{
 use hc_core::mcp::{self, Addition, Client, Issue as McpIssue, Selection, Status as McpStatus};
 use hc_core::sandbox::sha256_hex;
 use hc_core::scan::scan_repository;
-use hc_doctor::quickfix::{Lop001AutoRejection, plan_lop001_auto_single_file};
+use hc_doctor::quickfix::{
+    Ctx005AutoRejection, Lop001AutoRejection, plan_ctx005_auto_exact_match,
+    plan_lop001_auto_single_file,
+};
 use hc_doctor::{BaselineMatch, DoctorReport};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,6 +87,8 @@ pub enum AutoExclusionReason {
     ExistingValueChange,
     OtherFieldsMissing,
     LimitMismatch,
+    ContentMismatch,
+    ImportsNotPreserved,
     NotYetAllowed,
     ConflictOrDirty,
 }
@@ -487,6 +492,18 @@ pub(crate) fn collect_core_and_doctor(
                     item.sources.push(SourceKind::Doctor);
                 }
                 item.field = field;
+                item.is_new = is_new;
+                continue;
+            }
+            // 通常診断の重複と Doctor の二重管理は、同じ CLAUDE.md の同じ原因を指す。
+            if rule.id == "CTX-005"
+                && rule.status == "fail"
+                && let Some(item) = items.values_mut().find(|i: &&mut Improvement| {
+                    i.path == path && i.code.as_deref() == Some("DUPLICATE_ROOT_CONTEXT")
+                })
+            {
+                item.rule_id = Some(rule.id);
+                item.sources.push(SourceKind::Doctor);
                 item.is_new = is_new;
                 continue;
             }
@@ -985,6 +1002,12 @@ fn collect_runs(
     out
 }
 
+/// 候補の書き込み先か、その前提になるファイルが編集中・未適用差分の対象か。
+pub(crate) fn is_auto_target_busy(rule_id: &str, path: &str, busy: &BTreeSet<&str>) -> bool {
+    // 指示書の統合は AGENTS.md を正本にするため、AGENTS.md の編集中も始めない。
+    busy.contains(path) || (rule_id == "CTX-005" && busy.contains("AGENTS.md"))
+}
+
 fn is_permission_or_guardrail_item(item: &Improvement, graph: &HarnessGraph) -> bool {
     if item.rule_id.is_some_and(|id| id.starts_with("GRD-")) {
         return true;
@@ -1146,6 +1169,56 @@ pub(crate) fn evaluate_auto_preview(
                         path: item.path.clone(),
                         code: code_label,
                         reason: AutoExclusionReason::NeedsHumanJudgment,
+                    });
+                }
+            }
+            continue;
+        }
+
+        if item.rule_id == Some("CTX-005") {
+            let planned = if is_auto_target_busy("CTX-005", &item.path, &busy) {
+                Err(AutoExclusionReason::ConflictOrDirty)
+            } else {
+                match plan_ctx005_auto_exact_match(repo) {
+                    Ok(Ok(draft)) => Ok(draft),
+                    Ok(Err(Ctx005AutoRejection::ContentMismatch)) => {
+                        Err(AutoExclusionReason::ContentMismatch)
+                    }
+                    Ok(Err(Ctx005AutoRejection::ImportsNotPreserved)) => {
+                        Err(AutoExclusionReason::ImportsNotPreserved)
+                    }
+                    Ok(Err(Ctx005AutoRejection::UnsupportedFile)) | Err(_) => {
+                        Err(AutoExclusionReason::NeedsHumanJudgment)
+                    }
+                }
+            };
+            match planned {
+                Ok(draft) => {
+                    item.auto_eligible = true;
+                    item.auto_exclusion = None;
+                    item.preview = true;
+                    candidates.push(AutoCandidate {
+                        item_key: item.key.clone(),
+                        rule_id: "CTX-005".into(),
+                        path: draft.path,
+                        title: draft.plan.title.clone(),
+                        before_sha256: draft.before_sha256,
+                        after_sha256: draft.after_sha256,
+                        verification: format!(
+                            "{}: CLAUDE.md → @AGENTS.md",
+                            tr("解消条件", "Verification")
+                        ),
+                        plan: draft.plan,
+                    });
+                }
+                Err(reason) => {
+                    item.auto_eligible = false;
+                    item.auto_exclusion = Some(reason);
+                    excluded.push(AutoExcludedItem {
+                        item_key: item.key.clone(),
+                        path: item.path.clone(),
+                        code: code_label,
+                        reason,
                     });
                 }
             }
@@ -1326,6 +1399,44 @@ Stop after 5 failed attempts.
             .find(|i| i.rule_id == Some("LOP-001") && i.path == rel)
             .unwrap();
         assert_eq!(item.auto_exclusion, Some(AutoExclusionReason::ConflictOrDirty));
+    }
+
+    #[test]
+    fn identical_root_guides_are_one_auto_candidate_and_near_duplicates_are_not() {
+        let dir = tempdir().unwrap();
+        let guide = "# Guide\n\n- Keep the public interface stable.\n- Run `cargo test`.\n";
+        fs::write(dir.path().join("AGENTS.md"), guide).unwrap();
+        fs::write(dir.path().join("CLAUDE.md"), guide).unwrap();
+
+        let result = scan_full(dir.path(), None, &[], &[], 1).unwrap();
+        let merged: Vec<_> = result
+            .items
+            .iter()
+            .filter(|i| {
+                i.rule_id == Some("CTX-005") || i.code.as_deref() == Some("DUPLICATE_ROOT_CONTEXT")
+            })
+            .collect();
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].sources, vec![SourceKind::Core, SourceKind::Doctor]);
+        assert!(merged[0].auto_eligible);
+        assert_eq!(result.auto_preview.candidates.len(), 1);
+        assert_eq!(result.auto_preview.candidates[0].path, "CLAUDE.md");
+        assert_eq!(fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(), guide);
+
+        // 正本の AGENTS.md が編集中でも候補にしない
+        for busy in ["AGENTS.md", "CLAUDE.md"] {
+            let result = scan_full(dir.path(), None, &[], &[busy.into()], 2).unwrap();
+            assert!(result.auto_preview.candidates.is_empty());
+            let item = result.items.iter().find(|i| i.rule_id == Some("CTX-005")).unwrap();
+            assert_eq!(item.auto_exclusion, Some(AutoExclusionReason::ConflictOrDirty));
+        }
+
+        // Doctor が同一とみなす空白だけの違いも、Auto では対象外にする
+        fs::write(dir.path().join("CLAUDE.md"), format!("{guide}\n")).unwrap();
+        let result = scan_full(dir.path(), None, &[], &[], 3).unwrap();
+        assert!(result.auto_preview.candidates.is_empty());
+        let item = result.items.iter().find(|i| i.rule_id == Some("CTX-005")).unwrap();
+        assert_eq!(item.auto_exclusion, Some(AutoExclusionReason::ContentMismatch));
     }
 
     #[test]

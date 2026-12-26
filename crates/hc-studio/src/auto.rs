@@ -5,7 +5,7 @@
 
 use crate::improvements::{
     AUTO_MAX_ITEMS, AUTO_MAX_MINUTES, AutoCandidate, AutoExclusionReason, AutoStopConditions,
-    collect_core_and_doctor, evaluate_auto_preview, sort_items,
+    collect_core_and_doctor, evaluate_auto_preview, is_auto_target_busy, sort_items,
 };
 use crate::server::{ApiResult, err_resp, extract_locale, find_sample_repo};
 use crate::state::{StudioState, WsEvent};
@@ -694,7 +694,7 @@ async fn execute_auto_loop(
     locale: Locale,
 ) {
     let started_instant = Instant::now();
-    let busy_set: BTreeSet<String> = busy_paths.iter().cloned().collect();
+    let busy_set: BTreeSet<&str> = busy_paths.iter().map(String::as_str).collect();
 
     // 未保存・未適用差分と競合する候補は準備段階で除外し「人の判断待ち」へ振り分ける
     let mut remaining_approved: Vec<ApprovedAutoCandidate> = Vec::new();
@@ -703,7 +703,7 @@ async fn execute_auto_loop(
         if !seen_approved_keys.insert(cand.item_key.clone()) {
             continue;
         }
-        if busy_set.contains(&cand.path) {
+        if is_auto_target_busy(&cand.rule_id, &cand.path, &busy_set) {
             run.items.push(AutoStepRecord {
                 item_key: cand.item_key,
                 rule_id: cand.rule_id,
@@ -1451,6 +1451,20 @@ fn verify_applied_step(
         }
     }
 
+    // CTX-005 固有検証: 統合前と同じ指示が @AGENTS.md 経由で読み込まれること
+    if candidate.rule_id == "CTX-005" {
+        let consolidated =
+            hc_doctor::quickfix::verify_ctx005_consolidated(repo, &candidate.before_sha256)
+                .map_err(|e| e.to_string())?;
+        if !consolidated {
+            return Err(tr(
+                "統合後の指示内容が統合前と同じであることを確認できませんでした",
+                "Could not confirm that the consolidated instructions match the original",
+            )
+            .into());
+        }
+    }
+
     // 新たな失敗が 1 件も増えていないこと（挿入による行番号ずれでの誤検知を防ぎつつ増分を厳密検査）
     let post_counts = count_issue_signatures(&post_items);
     let mut new_failures: Vec<String> = Vec::new();
@@ -1541,6 +1555,18 @@ fn exclusion_detail(reason: Option<AutoExclusionReason>, locale: Locale) -> Stri
             locale,
             "説明・引き継ぎ条件の上限指定が既定値5と一致しなくなったため見送りました",
             "Description or escalation limit no longer matches default 5",
+        )
+        .into(),
+        Some(AutoExclusionReason::ContentMismatch) => tr_loc(
+            locale,
+            "AGENTS.md と CLAUDE.md が完全一致しなくなったため見送りました",
+            "AGENTS.md and CLAUDE.md are no longer identical",
+        )
+        .into(),
+        Some(AutoExclusionReason::ImportsNotPreserved) => tr_loc(
+            locale,
+            "@参照の展開後に同じ指示が保たれると確認できないため見送りました",
+            "Could not confirm that @imports would still expand to the same instructions",
         )
         .into(),
         _ => tr_loc(
@@ -1706,6 +1732,96 @@ Stop after 5 failed attempts.
             fs::read_to_string(repo.join(".harness/workflows/b-loop.md")).unwrap(),
             after_b
         );
+    }
+
+    const ROOT_GUIDE: &str = "# Guide\n\n- Never edit generated files.\n- Run `cargo test` before finishing.\n\n@docs/style.md\n";
+
+    fn setup_identical_guides() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/style.md"), "Use short names.\n").unwrap();
+        fs::write(dir.path().join("AGENTS.md"), ROOT_GUIDE).unwrap();
+        fs::write(dir.path().join("CLAUDE.md"), ROOT_GUIDE).unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        (dir, root)
+    }
+
+    async fn run_auto(
+        state: &Arc<StudioState>,
+        repo: &Path,
+        approved: Vec<ApprovedAutoCandidate>,
+        busy_paths: Vec<String>,
+    ) -> AutoRunRecord {
+        let req = AutoStartRequest {
+            repo_root: repo.to_string_lossy().into(),
+            approved_candidates: approved,
+            busy_paths,
+        };
+        start_auto_run(state.clone(), req, Locale::Ja).await.unwrap();
+        state.auto.wait_until_idle().await;
+        state.auto.status_for_repo(repo).await.unwrap().latest_run.unwrap()
+    }
+
+    #[tokio::test]
+    async fn identical_root_guides_are_consolidated_and_can_be_restored() {
+        let (_dir, repo) = setup_identical_guides();
+        let state = StudioState::new_for_test(repo.clone());
+        let approved = approved_from_preview(&repo);
+        assert_eq!(approved.len(), 1);
+
+        let run = run_auto(&state, &repo, approved, vec![]).await;
+        assert_eq!(run.status, AutoRunStatus::Completed, "{:?}", run.items);
+        assert_eq!(run.items[0].status, AutoItemStatus::Resolved);
+        assert_eq!(fs::read_to_string(repo.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
+        assert_eq!(fs::read_to_string(repo.join("AGENTS.md")).unwrap(), ROOT_GUIDE);
+        assert!(approved_from_preview(&repo).is_empty());
+
+        rollback_snapshot(&repo, run.items[0].snapshot_id.as_deref().unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(repo.join("CLAUDE.md")).unwrap(), ROOT_GUIDE);
+    }
+
+    #[tokio::test]
+    async fn guides_that_differ_or_are_being_edited_after_approval_are_not_written() {
+        let (_dir, repo) = setup_identical_guides();
+        let state = StudioState::new_for_test(repo.clone());
+        let approved = approved_from_preview(&repo);
+
+        let run = run_auto(&state, &repo, approved.clone(), vec!["AGENTS.md".into()]).await;
+        assert_eq!(run.items[0].status, AutoItemStatus::NeedsHuman);
+        assert_eq!(fs::read_to_string(repo.join("CLAUDE.md")).unwrap(), ROOT_GUIDE);
+
+        // 承認後に正本だけが変わると、CLAUDE.md のハッシュは同じでも統合しない
+        let edited = format!("{ROOT_GUIDE}\n");
+        fs::write(repo.join("AGENTS.md"), &edited).unwrap();
+        let run = run_auto(&state, &repo, approved, vec![]).await;
+        assert_eq!(run.stop_reason, Some(AutoStopReason::ConflictOrChanged));
+        assert_eq!(run.items[0].status, AutoItemStatus::NeedsHuman);
+        assert_eq!(fs::read_to_string(repo.join("CLAUDE.md")).unwrap(), ROOT_GUIDE);
+        assert_eq!(fs::read_to_string(repo.join("AGENTS.md")).unwrap(), edited);
+    }
+
+    #[tokio::test]
+    async fn consolidation_is_rolled_back_when_agents_md_changes_before_verification() {
+        let (_dir, repo) = setup_identical_guides();
+        let state = StudioState::new_for_test(repo.clone());
+        let approved = approved_from_preview(&repo);
+        state
+            .auto
+            .set_test_hooks(AutoTestHooks {
+                after_apply_before_verify: Some(Arc::new(|_, _, repo| {
+                    Box::pin(async move {
+                        fs::write(repo.join("AGENTS.md"), "# Replaced\n").unwrap();
+                    })
+                })),
+                ..Default::default()
+            })
+            .await;
+
+        let run = run_auto(&state, &repo, approved, vec![]).await;
+        assert_eq!(run.stop_reason, Some(AutoStopReason::VerificationFailedRolledBack));
+        assert_eq!(run.items[0].status, AutoItemStatus::RolledBack);
+        assert_eq!(fs::read_to_string(repo.join("CLAUDE.md")).unwrap(), ROOT_GUIDE);
+        assert_eq!(fs::read_to_string(repo.join("AGENTS.md")).unwrap(), "# Replaced\n");
     }
 
     #[tokio::test]
