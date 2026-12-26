@@ -6,13 +6,14 @@
 
 use crate::pr_review::collector;
 use crate::pr_review::model::PrReviewPreflight;
-use crate::server::{ApiResult, err_resp};
+use crate::server::{ApiResult, err_resp, extract_locale};
 use crate::state::StudioState;
 use anyhow::{Context, Result, anyhow, bail};
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use hc_core::i18n::with_locale;
 use hc_core::ir::TransactionPlan;
 use hc_core::sandbox::write_plan_into_checkout;
 use serde::{Deserialize, Serialize};
@@ -47,9 +48,13 @@ pub struct CreatePrResult {
     pub committed_files: Vec<String>,
 }
 
-async fn api_pr_preflight(State(st): State<Arc<StudioState>>) -> ApiResult<PrReviewPreflight> {
+async fn api_pr_preflight(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+) -> ApiResult<PrReviewPreflight> {
     let repo = st.repo_root.read().await.clone();
-    tokio::task::spawn_blocking(move || collector::check_preflight(&repo))
+    let locale = extract_locale(&headers);
+    tokio::task::spawn_blocking(move || with_locale(locale, || collector::check_preflight(&repo)))
         .await
         .map(Json)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))

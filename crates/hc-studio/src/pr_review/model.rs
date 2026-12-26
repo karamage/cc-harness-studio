@@ -1,5 +1,6 @@
 //! PRレビュー診断・機械化判定・改善サイクル管理のデータモデル定義。
 
+use hc_core::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 /// 調査前の環境チェック結果（git / gh / remote / claude の利用可否）。
@@ -75,13 +76,13 @@ impl SignalSource {
         matches!(self, Self::BugFix | Self::IncidentFix)
     }
 
-    pub fn label_ja(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::ReviewThread | Self::ReviewBody => "レビュー指摘",
-            Self::IssueComment => "PR コメント",
-            Self::PrChecklist => "PR チェックリスト",
-            Self::BugFix => "バグ修正 PR",
-            Self::IncidentFix => "障害対応 PR",
+            Self::ReviewThread | Self::ReviewBody => tr("レビュー指摘", "Review feedback"),
+            Self::IssueComment => tr("PR コメント", "PR comment"),
+            Self::PrChecklist => tr("PR チェックリスト", "PR checklist"),
+            Self::BugFix => tr("バグ修正 PR", "Bug fix PR"),
+            Self::IncidentFix => tr("障害対応 PR", "Incident fix PR"),
         }
     }
 }
@@ -118,18 +119,18 @@ impl PatternCategory {
         }
     }
 
-    pub fn label_ja(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::FormattingStyle => "フォーマット・スタイル・命名",
-            Self::TypeSafety => "型安全性・Null/境界チェック",
-            Self::TestCoverage => "テスト不足・回帰テスト・動作確認",
-            Self::Security => "セキュリティ・秘密情報・入力検証",
-            Self::ErrorHandling => "エラーハンドリング・例外・ログ",
-            Self::ArchitectureBoundary => "アーキテクチャ・依存境界・責務",
-            Self::SchemaMigration => "スキーマ・マイグレーション・互換性",
-            Self::DocsPrHygiene => "ドキュメント・PR説明・変更根拠",
-            Self::Performance => "パフォーマンス・N+1・リソース管理",
-            Self::BusinessLogic => "業務ロジック・仕様例外・手確認",
+            Self::FormattingStyle => tr("フォーマット・スタイル・命名", "Formatting, style & naming"),
+            Self::TypeSafety => tr("型安全性・Null/境界チェック", "Type safety & null/boundary checks"),
+            Self::TestCoverage => tr("テスト不足・回帰テスト・動作確認", "Missing, regression & manual tests"),
+            Self::Security => tr("セキュリティ・秘密情報・入力検証", "Security, secrets & input validation"),
+            Self::ErrorHandling => tr("エラーハンドリング・例外・ログ", "Error handling, exceptions & logging"),
+            Self::ArchitectureBoundary => tr("アーキテクチャ・依存境界・責務", "Architecture, dependency boundaries & responsibilities"),
+            Self::SchemaMigration => tr("スキーマ・マイグレーション・互換性", "Schema, migration & compatibility"),
+            Self::DocsPrHygiene => tr("ドキュメント・PR説明・変更根拠", "Docs, PR description & rationale"),
+            Self::Performance => tr("パフォーマンス・N+1・リソース管理", "Performance, N+1 & resource management"),
+            Self::BusinessLogic => tr("業務ロジック・仕様例外・手確認", "Business logic, spec exceptions & manual checks"),
         }
     }
 }
@@ -160,15 +161,15 @@ pub enum MechanismKind {
 }
 
 impl MechanismKind {
-    pub fn label_ja(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::LinterRule => "Linter / Formatter ルール",
-            Self::CiCheck => "CI 必須チェック",
-            Self::ClaudeHook => "Claude Hook / 検証スクリプト",
-            Self::HarnessRule => "ハーネスルール (.claude/rules)",
-            Self::RegressionTest => "回帰テスト / 契約テスト",
-            Self::SpecGate => "仕様・決定表ゲート (Prose/Spec)",
-            Self::PrGuard => "PR テンプレート / 差分ガード",
+            Self::LinterRule => tr("Linter / Formatter ルール", "Linter / formatter rule"),
+            Self::CiCheck => tr("CI 必須チェック", "Required CI check"),
+            Self::ClaudeHook => tr("Claude Hook / 検証スクリプト", "Claude Hook / verification script"),
+            Self::HarnessRule => tr("ハーネスルール (.claude/rules)", "Harness rule (.claude/rules)"),
+            Self::RegressionTest => tr("回帰テスト / 契約テスト", "Regression / contract test"),
+            Self::SpecGate => tr("仕様・決定表ゲート (Prose/Spec)", "Spec / decision table gate (Prose/Spec)"),
+            Self::PrGuard => tr("PR テンプレート / 差分ガード", "PR template / diff guard"),
         }
     }
 }
@@ -217,6 +218,20 @@ pub struct RecurringPattern {
     pub suggested_check_snippet: String,
     pub can_apply_to_harness: bool,
     pub signals: Vec<ReviewSignal>,
+    /// 英語表示用の文言。保存ファイルだけに持ち、`localize_state` が取り除く。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_en: Option<PatternTextEn>,
+}
+
+/// ルールベースで作ったパターンの英語の文言（AI が書いた文章には付かない）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PatternTextEn {
+    pub title: String,
+    pub summary: String,
+    pub rationale: String,
+    pub existing_gap: String,
+    pub suggested_check_title: String,
+    pub suggested_check_snippet: String,
 }
 
 /// 改善バックログ項目のステータス（改善サイクルを回すための状態）。
@@ -266,6 +281,18 @@ pub struct ImprovementActionItem {
     pub updated_at: String,
     pub status_changed_at: Option<String>,
     pub implemented_at: Option<String>,
+    /// 英語表示用の文言。保存ファイルだけに持ち、`localize_state` が取り除く。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_en: Option<ImprovementTextEn>,
+}
+
+/// 改善アイテムの英語の文言。人が編集した項目には日本語側と同じ文字列が入る。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImprovementTextEn {
+    pub title: String,
+    pub description: String,
+    pub existing_gap: String,
+    pub suggested_check_snippet: String,
 }
 
 /// 時系列の診断スナップショット（改善の推移を追跡）。

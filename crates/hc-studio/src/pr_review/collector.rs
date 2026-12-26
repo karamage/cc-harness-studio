@@ -6,6 +6,7 @@ use super::model::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Duration, Utc};
+use hc_core::i18n::tr;
 use hc_core::scan::scan_repository;
 use regex::Regex;
 use serde_json::Value;
@@ -293,21 +294,30 @@ pub fn check_preflight(repo_root: &Path) -> PrReviewPreflight {
                 }
             } else {
                 warnings.push(
-                    "`gh` CLI が未ログインです。ターミナルで `gh auth login` を実行すると対象リポジトリのPRを自動取得できます。"
+                    tr(
+                        "`gh` CLI が未ログインです。ターミナルで `gh auth login` を実行すると対象リポジトリのPRを自動取得できます。",
+                        "The `gh` CLI is not logged in. Run `gh auth login` in a terminal to fetch the target repository's PRs automatically.",
+                    )
                         .into(),
                 );
             }
         }
     } else {
         warnings.push(
-            "GitHub CLI (`gh`) が見つかりません。`brew install gh && gh auth login` で導入するか、デモデータ・JSONインポートを利用してください。"
+            tr(
+                "GitHub CLI (`gh`) が見つかりません。`brew install gh && gh auth login` で導入するか、デモデータ・JSONインポートを利用してください。",
+                "GitHub CLI (`gh`) was not found. Install it with `brew install gh && gh auth login`, or use demo data or JSON import.",
+            )
                 .into(),
         );
     }
 
     if detected_repo.is_none() {
         warnings.push(
-            "Git リモートから GitHub リポジトリ (`owner/repo`) を自動検出できませんでした。対象リポジトリを手動入力するか、デモデータで試せます。"
+            tr(
+                "Git リモートから GitHub リポジトリ (`owner/repo`) を自動検出できませんでした。対象リポジトリを手動入力するか、デモデータで試せます。",
+                "Could not detect a GitHub repository (`owner/repo`) from the Git remote. Enter the target repository manually, or try demo data.",
+            )
                 .into(),
         );
     }
@@ -556,7 +566,7 @@ pub fn fetch_github_prs(
 ) -> Result<Vec<RawPullRequest>> {
     let slug = repo_slug.trim();
     if !is_valid_slug(slug) {
-        bail!("リポジトリ指定 `{slug}` の形式が不正です (`owner/repo` 形式で指定してください)");
+        bail!("{}", trf!("リポジトリ指定 `{slug}` の形式が不正です (`owner/repo` 形式で指定してください)", "Invalid repository `{slug}` (use the `owner/repo` format)"));
     }
     let (owner, name) = slug
         .split_once('/')
@@ -587,23 +597,27 @@ pub fn fetch_github_prs(
 
         let output = cmd
             .output()
-            .context("`gh` CLI の起動に失敗しました。GitHub CLI がインストールされているか確認してください。")?;
+            .context(tr(
+                "`gh` CLI の起動に失敗しました。GitHub CLI がインストールされているか確認してください。",
+                "Failed to start the `gh` CLI. Check that GitHub CLI is installed.",
+            ))?;
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
             if stderr.contains("not logged") || stderr.contains("auth login") {
-                bail!("GitHub CLI が未ログインです。`gh auth login` を実行してください。({stderr})");
+                bail!("{}", trf!("GitHub CLI が未ログインです。`gh auth login` を実行してください。({stderr})", "GitHub CLI is not logged in. Run `gh auth login`. ({stderr})"));
             }
             if stderr.contains("Could not resolve to a Repository") {
-                bail!(
-                    "リポジトリ `{slug}` にアクセスできません。名前・権限・SSO認可を確認してください。({stderr})"
-                );
+                bail!("{}", trf!(
+                    "リポジトリ `{slug}` にアクセスできません。名前・権限・SSO認可を確認してください。({stderr})",
+                    "Cannot access repository `{slug}`. Check its name, your permissions and SSO authorization. ({stderr})"
+                ));
             }
-            bail!("GitHub API からの PR 取得に失敗しました: {stderr}");
+            bail!("{}", trf!("GitHub API からの PR 取得に失敗しました: {stderr}", "Failed to fetch PRs from the GitHub API: {stderr}"));
         }
 
         let root: Value =
-            serde_json::from_slice(&output.stdout).context("GitHub GraphQL 応答の JSON 解析に失敗")?;
+            serde_json::from_slice(&output.stdout).context(tr("GitHub GraphQL 応答の JSON 解析に失敗", "Failed to parse the GitHub GraphQL response as JSON"))?;
         if let Some(errors) = root.get("errors").and_then(|v| v.as_array()) {
             if !errors.is_empty() {
                 let msg = errors
@@ -611,13 +625,13 @@ pub fn fetch_github_prs(
                     .filter_map(|e| e.get("message").and_then(|m| m.as_str()))
                     .collect::<Vec<_>>()
                     .join("; ");
-                bail!("GitHub GraphQL エラー: {msg}");
+                bail!("{}", trf!("GitHub GraphQL エラー: {msg}", "GitHub GraphQL error: {msg}"));
             }
         }
 
         let pr_conn = root
             .pointer("/data/repository/pullRequests")
-            .ok_or_else(|| anyhow!("GitHub 応答に pullRequests が含まれていません"))?;
+            .ok_or_else(|| anyhow!("{}", trf!("GitHub 応答に pullRequests が含まれていません", "The GitHub response does not contain pullRequests")))?;
 
         let nodes = pr_conn
             .get("nodes")
@@ -958,11 +972,17 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
     vec![
         RawPullRequest {
             number: 415,
-            title: "hotfix(billing): 取消明細がある請求の詳細画面が 500 になる障害を修正".into(),
+            title: tr(
+                "hotfix(billing): 取消明細がある請求の詳細画面が 500 になる障害を修正",
+                "hotfix(billing): fix 500 on the detail page of invoices with cancelled lines",
+            ).into(),
             url: pr_url(415),
             state: "MERGED".into(),
             author: "yuta-be".into(),
-            body: "## 影響\n取消明細を含む請求の詳細画面が約 40 分間開けなかった\n\n## 原因\n取消明細の `customer` が null になる場合を確認せず `customer!.name` を参照していた".into(),
+            body: tr(
+                "## 影響\n取消明細を含む請求の詳細画面が約 40 分間開けなかった\n\n## 原因\n取消明細の `customer` が null になる場合を確認せず `customer!.name` を参照していた",
+                "## Impact\nThe detail page of invoices with cancelled lines could not be opened for about 40 minutes\n\n## Cause\nReferenced `customer!.name` without checking that `customer` can be null on cancelled lines",
+            ).into(),
             created_at: ts(1),
             updated_at: ts(1),
             merged_at: Some(ts(1)),
@@ -984,7 +1004,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 403,
-            title: "fix(report): 月次集計から月初のデータが抜ける不具合を修正".into(),
+            title: tr(
+                "fix(report): 月次集計から月初のデータが抜ける不具合を修正",
+                "fix(report): fix monthly report missing data from the first day of the month",
+            ).into(),
             url: pr_url(403),
             state: "MERGED".into(),
             author: "mika-fe".into(),
@@ -1005,18 +1028,27 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
             head_ref: "fix/monthly-report".into(),
             linked_issues: vec![RawLinkedIssue {
                 number: 398,
-                title: "月次集計が 1 日ずれる".into(),
-                body: "## 原因\n集計開始日時を日本時間ではなく UTC で作っている".into(),
+                title: tr("月次集計が 1 日ずれる", "Monthly report is shifted by a day").into(),
+                body: tr(
+                    "## 原因\n集計開始日時を日本時間ではなく UTC で作っている",
+                    "## Cause\nWrong time zone: the start of the report period is created in UTC instead of JST",
+                ).into(),
                 labels: vec!["bug".into()],
             }],
         },
         RawPullRequest {
             number: 412,
-            title: "feat(billing): 請求CSVに取消明細フィルタを追加".into(),
+            title: tr(
+                "feat(billing): 請求CSVに取消明細フィルタを追加",
+                "feat(billing): add a cancelled line filter to the invoice CSV",
+            ).into(),
             url: pr_url(412),
             state: "MERGED".into(),
             author: "kenji-dev".into(),
-            body: "## 変更概要\n取消済み請求をCSVから除外\n\n## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した\n- [x] .env.example の差分を目視確認した".into(),
+            body: tr(
+                "## 変更概要\n取消済み請求をCSVから除外\n\n## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した\n- [x] .env.example の差分を目視確認した",
+                "## Summary\nExclude cancelled invoices from the CSV\n\n## Checks\n- [x] Manually opened the CSV output locally and verified the total with a calculator\n- [x] Visually checked the .env.example diff",
+            ).into(),
             created_at: ts(2),
             updated_at: ts(1),
             merged_at: Some(ts(1)),
@@ -1033,14 +1065,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "sato-lead".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "取消行の除外と合計金額の一致をテストで担保してください。毎回レビューで手計算するのは限界です。".into(),
+                body: tr(
+                    "取消行の除外と合計金額の一致をテストで担保してください。毎回レビューで手計算するのは限界です。",
+                    "Please add tests that cover excluding cancelled rows and matching the total. We cannot keep recalculating this in every review.",
+                ).into(),
                 submitted_at: ts(2),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "ここ `any` 型が使われています。`InvoiceRow` 型を明示してください（`any` 禁止ルール）。".into(),
+                    body: tr(
+                        "ここ `any` 型が使われています。`InvoiceRow` 型を明示してください（`any` 禁止ルール）。",
+                        "This uses the `any` type. Please specify the `InvoiceRow` type (`any` is not allowed).",
+                    ).into(),
                     path: Some("src/billing/csv_export.ts".into()),
                     line: Some(48),
                     created_at: ts(2),
@@ -1049,7 +1087,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "境界値テストが抜けています。確定1,000円＋取消300円で合計1,000円になる回帰テストを追加してください。".into(),
+                    body: tr(
+                        "境界値テストが抜けています。確定1,000円＋取消300円で合計1,000円になる回帰テストを追加してください。",
+                        "A boundary value case is missing. Please add a regression test where 1,000 yen confirmed + 300 yen cancelled gives a total of 1,000 yen.",
+                    ).into(),
                     path: Some("src/billing/csv_export.ts".into()),
                     line: Some(72),
                     created_at: ts(2),
@@ -1063,11 +1104,14 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 409,
-            title: "fix(api): 請求詳細APIのエラーハンドリング修正".into(),
+            title: tr("fix(api): 請求詳細APIのエラーハンドリング修正", "fix(api): fix error handling in the invoice detail API").into(),
             url: pr_url(409),
             state: "MERGED".into(),
             author: "mika-fe".into(),
-            body: "## 変更概要\nAPI失敗時のリトライ\n\n## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した".into(),
+            body: tr(
+                "## 変更概要\nAPI失敗時のリトライ\n\n## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した",
+                "## Summary\nRetry when the API fails\n\n## Checks\n- [x] Manually opened the CSV output locally and verified the total with a calculator",
+            ).into(),
             created_at: ts(5),
             updated_at: ts(4),
             merged_at: Some(ts(4)),
@@ -1081,14 +1125,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "tanaka-sr".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "catch ブロックでエラーを握りつぶしているので、必ず構造化ログを出して呼び出し元へ返してください。".into(),
+                body: tr(
+                    "catch ブロックでエラーを握りつぶしているので、必ず構造化ログを出して呼び出し元へ返してください。",
+                    "The catch block swallows the error. Always write a structured log and return the error to the caller.",
+                ).into(),
                 submitted_at: ts(5),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "ここも `catch (e) {}` でエラーを握りつぶしています。エラーハンドリングとログ出力を漏らさないでください。".into(),
+                    body: tr(
+                        "ここも `catch (e) {}` でエラーを握りつぶしています。エラーハンドリングとログ出力を漏らさないでください。",
+                        "`catch (e) {}` swallows the error here too. Please do not skip error handling and logging.",
+                    ).into(),
                     path: Some("src/api/invoices.ts".into()),
                     line: Some(91),
                     created_at: ts(5),
@@ -1097,7 +1147,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "API レスポンスを `as any` でキャストしています。型安全のため Zod スキーマか明示的な型定義を使ってください。".into(),
+                    body: tr(
+                        "API レスポンスを `as any` でキャストしています。型安全のため Zod スキーマか明示的な型定義を使ってください。",
+                        "The API response is cast with `as any`. For type safety, use a Zod schema or an explicit type definition.",
+                    ).into(),
                     path: Some("src/api/invoices.ts".into()),
                     line: Some(34),
                     created_at: ts(5),
@@ -1111,11 +1164,11 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 405,
-            title: "feat(orders): 注文一覧エンドポイントのページング追加".into(),
+            title: tr("feat(orders): 注文一覧エンドポイントのページング追加", "feat(orders): add paging to the order list endpoint").into(),
             url: pr_url(405),
             state: "MERGED".into(),
             author: "kenji-dev".into(),
-            body: "ページング追加しました。".into(),
+            body: tr("ページング追加しました。", "Added paging.").into(),
             created_at: ts(9),
             updated_at: ts(8),
             merged_at: Some(ts(8)),
@@ -1133,14 +1186,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "tanaka-sr".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "PR説明に変更理由と動作確認手順がありません。マイグレーションのロールバック手順も書いてください。".into(),
+                body: tr(
+                    "PR説明に変更理由と動作確認手順がありません。マイグレーションのロールバック手順も書いてください。",
+                    "The PR description has no reason for the change, screenshots or changelog entry. Please also describe the rollback steps.",
+                ).into(),
                 submitted_at: ts(9),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "ループ内で `findCustomerById` を呼んでおり N+1 クエリになっています。JOIN か一括取得にしてください。".into(),
+                    body: tr(
+                        "ループ内で `findCustomerById` を呼んでおり N+1 クエリになっています。JOIN か一括取得にしてください。",
+                        "`findCustomerById` is called inside the loop, which causes N+1 queries. Use a JOIN or fetch the rows in one query.",
+                    ).into(),
                     path: Some("src/db/orders_repo.ts".into()),
                     line: Some(64),
                     created_at: ts(9),
@@ -1149,7 +1208,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "ページ番号が負数や 0 のときのエッジケースのユニットテストが不足しています。テスト追加をお願いします。".into(),
+                    body: tr(
+                        "ページ番号が負数や 0 のときのエッジケースのユニットテストが不足しています。テスト追加をお願いします。",
+                        "There is no unit test for edge cases such as a negative or zero page number. Please add tests.",
+                    ).into(),
                     path: Some("src/api/orders.ts".into()),
                     line: Some(29),
                     created_at: ts(9),
@@ -1158,7 +1220,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "マイグレーション SQL にダウンマイグレーション／ロールバック手順と後方互換性の確認がありません。".into(),
+                    body: tr(
+                        "マイグレーション SQL にダウンマイグレーション／ロールバック手順と後方互換性の確認がありません。",
+                        "The migration SQL has no down migration or rollback steps, and backward compatibility was not confirmed.",
+                    ).into(),
                     path: Some("db/migrations/20261210_orders_idx.sql".into()),
                     line: Some(1),
                     created_at: ts(9),
@@ -1172,11 +1237,14 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 401,
-            title: "feat(auth): 管理者向けエクスポート権限チェック".into(),
+            title: tr("feat(auth): 管理者向けエクスポート権限チェック", "feat(auth): check export permissions for administrators").into(),
             url: pr_url(401),
             state: "MERGED".into(),
             author: "yuta-be".into(),
-            body: "## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した\n- [x] .env.example の差分を目視確認した".into(),
+            body: tr(
+                "## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した\n- [x] .env.example の差分を目視確認した",
+                "## Checks\n- [x] Manually opened the CSV output locally and verified the total with a calculator\n- [x] Visually checked the .env.example diff",
+            ).into(),
             created_at: ts(13),
             updated_at: ts(12),
             merged_at: Some(ts(12)),
@@ -1190,14 +1258,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "sato-lead".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "権限チェック漏れと未認可アクセスのテストを追加してください。".into(),
+                body: tr(
+                    "権限チェック漏れと未認可アクセスのテストを追加してください。",
+                    "Permission checks are missing. Please also cover unauthorized access in the tests.",
+                ).into(),
                 submitted_at: ts(13),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "クエリパラメータ `orgId` のバリデーションと認可チェックが抜けています。他テナントのデータが参照できるセキュリティリスクがあります。".into(),
+                    body: tr(
+                        "クエリパラメータ `orgId` のバリデーションと認可チェックが抜けています。他テナントのデータが参照できるセキュリティリスクがあります。",
+                        "Validation and authorization of the `orgId` parameter are missing. This is a security risk because data of other tenants can be read.",
+                    ).into(),
                     path: Some("src/api/admin_export.ts".into()),
                     line: Some(22),
                     created_at: ts(13),
@@ -1206,7 +1280,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "未使用の import が残っています。フォーマットもプロジェクト規約とずれているので lint を通してください。".into(),
+                    body: tr(
+                        "未使用の import が残っています。フォーマットもプロジェクト規約とずれているので lint を通してください。",
+                        "An unused import is left. The formatting also differs from the project rules, so please make lint pass.",
+                    ).into(),
                     path: Some("src/auth/guard.ts".into()),
                     line: Some(3),
                     created_at: ts(13),
@@ -1220,11 +1297,11 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 396,
-            title: "refactor(ui): 請求フィルタコンポーネント分割".into(),
+            title: tr("refactor(ui): 請求フィルタコンポーネント分割", "refactor(ui): split the invoice filter component").into(),
             url: pr_url(396),
             state: "MERGED".into(),
             author: "mika-fe".into(),
-            body: "コンポーネント分割".into(),
+            body: tr("コンポーネント分割", "Split the component").into(),
             created_at: ts(17),
             updated_at: ts(16),
             merged_at: Some(ts(16)),
@@ -1241,14 +1318,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "sato-lead".into(),
                 is_bot: false,
                 state: "COMMENTED".into(),
-                body: "UI変更ですが変更前後のスクリーンショットとPR説明が抜けています。".into(),
+                body: tr(
+                    "UI変更ですが変更前後のスクリーンショットとPR説明が抜けています。",
+                    "This changes the UI, but the before/after screenshots and the PR description are missing.",
+                ).into(),
                 submitted_at: ts(17),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "props の型定義に `any` が残っています。明示的なインターフェースにしてください。".into(),
+                    body: tr(
+                        "props の型定義に `any` が残っています。明示的なインターフェースにしてください。",
+                        "`any` is still used in the props type definition. Please use an explicit interface.",
+                    ).into(),
                     path: Some("src/ui/BillingFilter.tsx".into()),
                     line: Some(14),
                     created_at: ts(17),
@@ -1257,7 +1340,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "UI層から `src/db/*` を直接 import しています。アーキテクチャの依存境界違反なので API サービス経由にしてください。".into(),
+                    body: tr(
+                        "UI層から `src/db/*` を直接 import しています。アーキテクチャの依存境界違反なので API サービス経由にしてください。",
+                        "The UI layer imports `src/db/*` directly. This is an architecture boundary violation, so please go through the API service.",
+                    ).into(),
                     path: Some("src/ui/InvoiceTable.tsx".into()),
                     line: Some(8),
                     created_at: ts(17),
@@ -1271,11 +1357,17 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 391,
-            title: "feat(webhook): Stripe 決済失敗 Webhook ハンドラ".into(),
+            title: tr(
+                "feat(webhook): Stripe 決済失敗 Webhook ハンドラ",
+                "feat(webhook): Stripe payment failure webhook handler",
+            ).into(),
             url: pr_url(391),
             state: "MERGED".into(),
             author: "yuta-be".into(),
-            body: "## 確認チェック\n- [x] .env.example の差分を目視確認した".into(),
+            body: tr(
+                "## 確認チェック\n- [x] .env.example の差分を目視確認した",
+                "## Checks\n- [x] Visually checked the .env.example diff",
+            ).into(),
             created_at: ts(21),
             updated_at: ts(20),
             merged_at: Some(ts(20)),
@@ -1292,14 +1384,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "tanaka-sr".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "Webhook 署名検証と失敗時のエラーハンドリング、および回帰テストを追加してください。".into(),
+                body: tr(
+                    "Webhook 署名検証と失敗時のエラーハンドリング、および回帰テストを追加してください。",
+                    "Please add webhook signature verification, handle failures, and add a regression test.",
+                ).into(),
                 submitted_at: ts(21),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "Webhook の署名検証（シークレット検証）と入力バリデーションが必須です。セキュリティ要件を満たしていません。".into(),
+                    body: tr(
+                        "Webhook の署名検証（シークレット検証）と入力バリデーションが必須です。セキュリティ要件を満たしていません。",
+                        "Webhook signature verification (with the secret) and input validation are required. This does not meet the security requirements.",
+                    ).into(),
                     path: Some("src/api/webhook_stripe.ts".into()),
                     line: Some(19),
                     created_at: ts(21),
@@ -1308,7 +1406,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "例外を catch して `return null` で握りつぶしています。エラーログを残して 5xx を返さないとリトライされません。".into(),
+                    body: tr(
+                        "例外を catch して `return null` で握りつぶしています。エラーログを残して 5xx を返さないとリトライされません。",
+                        "The catch block swallows the exception with `return null`. Without an error log and a 5xx response, the event is never sent again.",
+                    ).into(),
                     path: Some("src/billing/retry.ts".into()),
                     line: Some(55),
                     created_at: ts(21),
@@ -1317,7 +1418,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "重複イベント受信時のべき等性テストが抜けています。ユニットテストを追加してください。".into(),
+                    body: tr(
+                        "重複イベント受信時のべき等性テストが抜けています。ユニットテストを追加してください。",
+                        "There is no idempotency test for duplicate events. Please add a unit test.",
+                    ).into(),
                     path: Some("src/api/webhook_stripe.ts".into()),
                     line: Some(41),
                     created_at: ts(21),
@@ -1331,11 +1435,17 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 386,
-            title: "fix(billing): 月またぎ取消の按分計算ロジック修正".into(),
+            title: tr(
+                "fix(billing): 月またぎ取消の按分計算ロジック修正",
+                "fix(billing): fix rounding in the proration of cancellations that cross a month",
+            ).into(),
             url: pr_url(386),
             state: "MERGED".into(),
             author: "kenji-dev".into(),
-            body: "## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した".into(),
+            body: tr(
+                "## 確認チェック\n- [x] ローカルでCSV出力を手動で開いて合計金額を電卓で検算した",
+                "## Checks\n- [x] Manually opened the CSV output locally and verified the total with a calculator",
+            ).into(),
             created_at: ts(25),
             updated_at: ts(24),
             merged_at: Some(ts(24)),
@@ -1349,14 +1459,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "sato-lead".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "月またぎ取消の例外仕様は経理担当との合意が必要です。仕様の境界条件をドキュメント化してテストも追加してください。".into(),
+                body: tr(
+                    "月またぎ取消の例外仕様は経理担当との合意が必要です。仕様の境界条件をドキュメント化してテストも追加してください。",
+                    "The spec for cancellations that cross a month needs agreement with accounting. Please write the exceptions into the spec and cover them.",
+                ).into(),
                 submitted_at: ts(25),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "月またぎの取消を前月相殺にするか当月マイナス行にするか、経理の業務仕様として未合意です。仕様確認してから進めてください。".into(),
+                    body: tr(
+                        "月またぎの取消を前月相殺にするか当月マイナス行にするか、経理の業務仕様として未合意です。仕様確認してから進めてください。",
+                        "Accounting has not agreed on the spec yet: offset the cancellation against the previous month, or add a negative line to the current month? Please confirm the spec before continuing.",
+                    ).into(),
                     path: Some("src/billing/proration.ts".into()),
                     line: Some(38),
                     created_at: ts(25),
@@ -1365,7 +1481,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "未使用変数が残っています。命名もキャメルケースに統一してください（フォーマット崩れあり）。".into(),
+                    body: tr(
+                        "未使用変数が残っています。命名もキャメルケースに統一してください（フォーマット崩れあり）。",
+                        "An unused variable is left. Please also use camel case for naming (the formatting is broken too).",
+                    ).into(),
                     path: Some("src/billing/proration.ts".into()),
                     line: Some(12),
                     created_at: ts(25),
@@ -1379,11 +1498,14 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
         },
         RawPullRequest {
             number: 381,
-            title: "chore(db): 請求テーブルに tenant_id カラム追加".into(),
+            title: tr(
+                "chore(db): 請求テーブルに tenant_id カラム追加",
+                "chore(db): add a tenant_id column to the invoice table",
+            ).into(),
             url: pr_url(381),
             state: "MERGED".into(),
             author: "yuta-be".into(),
-            body: "カラム追加".into(),
+            body: tr("カラム追加", "Add a column").into(),
             created_at: ts(28),
             updated_at: ts(27),
             merged_at: Some(ts(27)),
@@ -1400,14 +1522,20 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 author: "tanaka-sr".into(),
                 is_bot: false,
                 state: "CHANGES_REQUESTED".into(),
-                body: "マイグレーションの後方互換性（NOT NULL 制約の段階適用）と、PR説明への影響範囲記載をお願いします。".into(),
+                body: tr(
+                    "マイグレーションの後方互換性（NOT NULL 制約の段階適用）と、PR説明への影響範囲記載をお願いします。",
+                    "Please keep the migration backward compatible (apply the NOT NULL constraint in steps) and describe the scope of impact in the PR description.",
+                ).into(),
                 submitted_at: ts(28),
             }],
             review_comments: vec![
                 RawReviewComment {
                     author: "tanaka-sr".into(),
                     is_bot: false,
-                    body: "いきなり NOT NULL を追加するとデプロイ中に後方互換性が壊れます。マイグレーションのロールバック手順も書いてください。".into(),
+                    body: tr(
+                        "いきなり NOT NULL を追加するとデプロイ中に後方互換性が壊れます。マイグレーションのロールバック手順も書いてください。",
+                        "Adding NOT NULL right away breaks backward compatibility during deployment. Please also write the migration rollback steps.",
+                    ).into(),
                     path: Some("db/migrations/20261121_add_tenant_id.sql".into()),
                     line: Some(4),
                     created_at: ts(28),
@@ -1416,7 +1544,10 @@ pub fn build_demo_dataset(repo_slug: &str) -> Vec<RawPullRequest> {
                 RawReviewComment {
                     author: "sato-lead".into(),
                     is_bot: false,
-                    body: "リポジトリ層で `any` を使って行をマッピングしています。型安全のため明示的な型定義にしてください。".into(),
+                    body: tr(
+                        "リポジトリ層で `any` を使って行をマッピングしています。型安全のため明示的な型定義にしてください。",
+                        "The repository layer maps rows with `any`. For type safety, use an explicit type definition.",
+                    ).into(),
                     path: Some("src/db/invoices_repo.ts".into()),
                     line: Some(45),
                     created_at: ts(28),

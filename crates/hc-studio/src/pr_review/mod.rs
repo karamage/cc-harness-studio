@@ -5,6 +5,17 @@
 //! 改善バックログと時系列スナップショットで継続的に改善を回せるようにする。
 //! バグ修正・障害対応の PR も集め、同じ原因を静的チェックで防ぐ案を出す（`past_bugs`）。
 
+/// 現在のロケールに応じて日本語／英語の書式で `format!` する。
+macro_rules! trf {
+    ($ja:literal, $en:literal $(, $($arg:tt)*)?) => {
+        if hc_core::i18n::current_locale().is_en() {
+            format!($en $(, $($arg)*)?)
+        } else {
+            format!($ja $(, $($arg)*)?)
+        }
+    };
+}
+
 pub mod ai_deep;
 pub mod ai_plan;
 pub mod ai_preflight;
@@ -13,6 +24,7 @@ pub mod analyzer;
 pub mod api;
 pub mod cli;
 pub mod collector;
+pub mod localize;
 pub mod model;
 pub mod past_bugs;
 pub mod plan_gen;
@@ -20,9 +32,10 @@ pub mod store;
 
 use anyhow::{Result, anyhow, bail};
 use chrono::Utc;
+use hc_core::i18n::{Locale, with_locale};
 use hc_core::ir::ModelChoice;
 use model::{
-    ImprovementActionItem, ImprovementStatus, Mechanizability, MechanismKind, PatternCategory,
+    ImprovementActionItem, ImprovementStatus, ImprovementTextEn, Mechanizability, MechanismKind, PatternCategory,
     PrReviewWorkspaceState, RawPullRequest, ScanEngine,
 };
 use std::path::Path;
@@ -61,6 +74,8 @@ pub fn load_or_init_state(repo_root: &Path) -> PrReviewWorkspaceState {
         if saved.repo_slug.is_none() {
             saved.repo_slug = detected_slug;
         }
+        // 保存時のインベントリから文言を作り直すため、最新のもので置き換える前に補う
+        localize::backfill_text_en(&mut saved);
         saved.inventory = inventory;
         saved.summary = analyzer::compute_summary(&saved.prs, &saved.patterns, &saved.improvements);
         return saved;
@@ -97,6 +112,7 @@ pub async fn analyze_collected(
     collected: CollectedPrs,
     engine: ScanEngine,
     model: &ModelChoice,
+    locale: Locale,
 ) -> Result<PrReviewWorkspaceState> {
     let repo = repo_root.to_path_buf();
     if engine == ScanEngine::Rules {
@@ -111,6 +127,8 @@ pub async fn analyze_collected(
             collected.include_bots,
         )
         .signals;
+        // AI に渡す既知のパターンなどは、プロンプトと同じ言語にそろえる
+        let state = with_locale(locale, || localize::localize_state(state));
         (collected, signals, state)
     })
     .await?;
@@ -121,6 +139,7 @@ pub async fn analyze_collected(
         state.ai_preflight.as_ref(),
         &state.improvements,
         model,
+        locale,
     )
     .await?;
 
@@ -132,6 +151,7 @@ pub async fn analyze_collected(
 pub async fn run_ai_preflight(
     repo_root: &Path,
     model: &ModelChoice,
+    locale: Locale,
 ) -> Result<PrReviewWorkspaceState> {
     let repo = repo_root.to_path_buf();
     let (preflight, inventory) = tokio::task::spawn_blocking(move || {
@@ -141,7 +161,8 @@ pub async fn run_ai_preflight(
         )
     })
     .await?;
-    let report = ai_preflight::run_ai_preflight(repo_root, &preflight, &inventory, model).await?;
+    let report = ai_preflight::run_ai_preflight(repo_root, &preflight, &inventory, model, locale)
+        .await?;
 
     let repo = repo_root.to_path_buf();
     tokio::task::spawn_blocking(move || {
@@ -176,9 +197,10 @@ pub fn collect_scan(repo_root: &Path, req: &ScanRequest) -> Result<CollectedPrs>
         )
     } else {
         let Some(slug) = repo_slug else {
-            bail!(
-                "対象 GitHub リポジトリ (`owner/repo`) を特定できませんでした。リポジトリ名を入力するか、デモデータで試してください。"
-            );
+            bail!("{}", trf!(
+                "対象 GitHub リポジトリ (`owner/repo`) を特定できませんでした。リポジトリ名を入力するか、デモデータで試してください。",
+                "Could not determine the target GitHub repository (`owner/repo`). Enter a repository name, or try demo data."
+            ));
         };
         let fetched = collector::fetch_github_prs(repo_root, &slug, days, max_prs)?;
         (fetched, slug, "github_gh".to_string())
@@ -202,7 +224,7 @@ pub fn collect_import(
     include_bots: bool,
 ) -> Result<CollectedPrs> {
     if raw_prs.is_empty() {
-        bail!("インポートされた PR データが空です");
+        bail!("{}", trf!("インポートされた PR データが空です", "The imported PR data is empty"));
     }
     let slug = repo_slug
         .filter(|s| !s.trim().is_empty())
@@ -305,7 +327,7 @@ pub fn update_improvement(
         .improvements
         .iter_mut()
         .find(|i| i.id == patch.id)
-        .ok_or_else(|| anyhow!("改善項目 `{}` が見つかりません", patch.id))?;
+        .ok_or_else(|| anyhow!("{}", trf!("改善項目 `{}` が見つかりません", "Improvement item `{}` was not found", patch.id)))?;
 
     if let Some(new_status) = patch.status {
         if target.status != new_status {
@@ -337,9 +359,15 @@ pub fn update_improvement(
         let t = title.trim();
         if !t.is_empty() {
             target.title = t.to_string();
+            if let Some(text) = &mut target.text_en {
+                text.title = t.to_string();
+            }
         }
     }
     if let Some(snippet) = patch.suggested_check_snippet {
+        if let Some(text) = &mut target.text_en {
+            text.suggested_check_snippet = snippet.clone();
+        }
         target.suggested_check_snippet = snippet;
     }
     target.updated_at = now_iso;
@@ -370,10 +398,11 @@ pub fn create_improvement(
 ) -> Result<PrReviewWorkspaceState> {
     let title = input.title.trim();
     if title.is_empty() {
-        bail!("改善項目のタイトルを入力してください");
+        bail!("{}", trf!("改善項目のタイトルを入力してください", "Enter a title for the improvement item"));
     }
     let mut state = load_or_init_state(repo_root);
     let now_iso = Utc::now().to_rfc3339();
+    let description = input.description.trim();
     let priority_score = match input.priority.as_str() {
         "high" => 80,
         "low" => 35,
@@ -386,7 +415,7 @@ pub fn create_improvement(
             id: format!("imp-custom-{}", &Uuid::new_v4().to_string()[..8]),
             pattern_id: None,
             title: title.to_string(),
-            description: input.description.trim().to_string(),
+            description: description.to_string(),
             category: input.category,
             mechanizability: input.mechanizability,
             mechanism: input.mechanism,
@@ -399,8 +428,14 @@ pub fn create_improvement(
             owner: input.owner.trim().to_string(),
             notes: String::new(),
             implementation_pr: String::new(),
+            text_en: Some(ImprovementTextEn {
+                title: title.to_string(),
+                description: description.to_string(),
+                existing_gap: localize::MANUAL_GAP_EN.to_string(),
+                suggested_check_snippet: input.suggested_check_snippet.clone(),
+            }),
             suggested_check_snippet: input.suggested_check_snippet,
-            existing_gap: "手動登録された改善アクション".to_string(),
+            existing_gap: localize::MANUAL_GAP_JA.to_string(),
             can_apply_to_harness: true,
             baseline_pr_count: input.evidence_prs.len(),
             latest_pr_count: input.evidence_prs.len(),
@@ -427,7 +462,7 @@ pub fn delete_improvement(repo_root: &Path, id: &str) -> Result<PrReviewWorkspac
     let before = state.improvements.len();
     state.improvements.retain(|i| i.id != id);
     if state.improvements.len() == before {
-        bail!("改善項目 `{id}` が見つかりません");
+        bail!("{}", trf!("改善項目 `{id}` が見つかりません", "Improvement item `{id}` was not found"));
     }
     state.summary =
         analyzer::compute_summary(&state.prs, &state.patterns, &state.improvements);

@@ -170,6 +170,7 @@ pub async fn run_readonly_claude_json(
     model: &ModelChoice,
     timeout: Duration,
     label: &str,
+    locale: Locale,
 ) -> Result<String> {
     let args = build_readonly_claude_args(prompt, schema, Some(repo_root), model);
     let sandbox_cwd = tempfile::tempdir()?;
@@ -183,12 +184,15 @@ pub async fn run_readonly_claude_json(
         // HTTP リクエストが中断されたら子プロセスも止める
         .kill_on_drop(true)
         .spawn()
-        .context("`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）")?;
+        .context(tr_loc(
+            locale,
+            "`claude` CLI の起動に失敗しました（インストール・ログイン状態を確認してください）",
+            "Failed to start the `claude` CLI (check that it is installed and logged in)",
+        ))?;
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| anyhow!("stdout の取得に失敗"))?;
+    let stdout = child.stdout.take().ok_or_else(|| {
+        anyhow!("{}", tr_loc(locale, "stdout の取得に失敗", "Failed to capture stdout"))
+    })?;
     // stderr を読み続けないとパイプが詰まるため、別タスクで末尾だけ保持する
     let stderr_task = child.stderr.take().map(|stderr| {
         tokio::spawn(async move {
@@ -222,7 +226,7 @@ pub async fn run_readonly_claude_json(
                             val.get("result")
                                 .and_then(|v| v.as_str())
                                 .or_else(|| val.get("subtype").and_then(|v| v.as_str()))
-                                .unwrap_or("不明なエラー")
+                                .unwrap_or(tr_loc(locale, "不明なエラー", "unknown error"))
                                 .to_string(),
                         );
                     } else if let Some(structured) = val.get("structured_output") {
@@ -237,7 +241,11 @@ pub async fn run_readonly_claude_json(
 
     if tokio::time::timeout(timeout, stream_fut).await.is_err() {
         let _ = child.kill().await;
-        bail!("{label}がタイムアウト（{}秒）しました", timeout.as_secs());
+        let secs = timeout.as_secs();
+        if locale.is_en() {
+            bail!("{label} timed out after {secs} seconds");
+        }
+        bail!("{label}がタイムアウト（{secs}秒）しました");
     }
 
     let status = child.wait().await?;
@@ -246,6 +254,9 @@ pub async fn run_readonly_claude_json(
         None => String::new(),
     };
     if let Some(reason) = result_error {
+        if locale.is_en() {
+            bail!("{label} failed: {reason}");
+        }
         bail!("{label}に失敗しました: {reason}");
     }
     if !status.success() {
@@ -254,13 +265,23 @@ pub async fn run_readonly_claude_json(
         } else {
             format!(": {}", stderr_tail.trim())
         };
-        bail!(
-            "`claude` CLI が異常終了しました (code: {:?}){detail}",
-            status.code()
-        );
+        let code = status.code();
+        if locale.is_en() {
+            bail!("`claude` CLI exited abnormally (code: {code:?}){detail}");
+        }
+        bail!("`claude` CLI が異常終了しました (code: {code:?}){detail}");
     }
 
-    let raw = final_json_text.ok_or_else(|| anyhow!("AI からの構造化応答が空でした"))?;
+    let raw = final_json_text.ok_or_else(|| {
+        anyhow!(
+            "{}",
+            tr_loc(
+                locale,
+                "AI からの構造化応答が空でした",
+                "The structured response from AI was empty",
+            )
+        )
+    })?;
     Ok(extract_json_object(&raw).unwrap_or(&raw).to_string())
 }
 

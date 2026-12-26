@@ -6,6 +6,7 @@
 
 use super::model::PrReviewWorkspaceState;
 use anyhow::{Context, Result};
+use hc_core::i18n::tr;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,12 +61,12 @@ pub fn save_state(repo_root: &Path, state: &PrReviewWorkspaceState) -> Result<()
         return Ok(());
     };
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).context("PR レビュー診断ストアディレクトリの作成に失敗")?;
+        fs::create_dir_all(parent).context(tr("PR レビュー診断ストアディレクトリの作成に失敗", "Failed to create the PR review diagnosis store directory"))?;
     }
     let json = serde_json::to_string_pretty(state)?;
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).context("PR レビュー診断状態の一時書き込みに失敗")?;
-    fs::rename(&tmp, &path).context("PR レビュー診断状態の保存に失敗")?;
+    fs::write(&tmp, json).context(tr("PR レビュー診断状態の一時書き込みに失敗", "Failed to write the temporary PR review diagnosis state"))?;
+    fs::rename(&tmp, &path).context(tr("PR レビュー診断状態の保存に失敗", "Failed to save the PR review diagnosis state"))?;
     Ok(())
 }
 
