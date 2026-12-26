@@ -11,7 +11,7 @@ use hc_core::sandbox::{build_single_file_plan, build_transaction_plan, is_allowe
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 /// ベースラインファイルの標準保存先（`.harness/**` なので安全境界 Allowlist 内）。
 pub const BASELINE_REL_PATH: &str = ".harness/doctor-baseline.json";
@@ -866,9 +866,9 @@ pub enum Lop001AutoRejection {
     UnpatchableFormat,
 }
 
-/// 適用なしで試算した単一ファイル `LOP-001` Auto 候補。
+/// 適用なしで試算した単一ファイルの Auto 候補。
 #[derive(Debug, Clone, Serialize)]
-pub struct Lop001AutoDraft {
+pub struct AutoDraft {
     pub path: String,
     pub before_sha256: String,
     pub after_sha256: String,
@@ -886,7 +886,7 @@ pub struct Lop001AutoDraft {
 pub fn plan_lop001_auto_single_file(
     repo_root: &Path,
     rel_path: &str,
-) -> Result<std::result::Result<Lop001AutoDraft, Lop001AutoRejection>> {
+) -> Result<std::result::Result<AutoDraft, Lop001AutoRejection>> {
     if !rel_path.starts_with(".harness/workflows/") || !is_allowed_path(rel_path) {
         return Ok(Err(Lop001AutoRejection::UnpatchableFormat));
     }
@@ -990,7 +990,7 @@ pub fn plan_lop001_auto_single_file(
     );
     let plan = build_single_file_plan(repo_root, rel_path, next, title)?;
 
-    Ok(Ok(Lop001AutoDraft {
+    Ok(Ok(AutoDraft {
         path: rel_path.to_string(),
         before_sha256,
         after_sha256,
@@ -1021,6 +1021,181 @@ pub fn verify_lop001_single_frame_limit(
         .and_then(|map| map.get(serde_yaml::Value::String("max_iterations".into())))
         .and_then(|v| v.as_i64());
     Ok(max_iter == Some(expected))
+}
+
+/// Auto で統合した後の `CLAUDE.md`。元の指示以外を足さないよう、参照だけにする。
+const CTX005_AUTO_CONTENT: &str = "@AGENTS.md\n";
+
+/// Claude Code が展開する `@` 参照の最大段数（<https://code.claude.com/docs/en/memory> の "four hops"）。
+const MAX_IMPORT_HOPS: usize = 4;
+
+/// 参照の展開で読むファイル数の上限。超えたら検証できないものとして扱う。
+const MAX_IMPORT_VISITS: usize = 200;
+
+/// Auto 候補（`CTX-005` 完全一致のルート指示書の統合）の除外理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ctx005AutoRejection {
+    /// 2 ファイルがバイト単位で一致しない（空白や front matter だけの違いも含む）
+    ContentMismatch,
+    /// 循環・段数超過・未解決などで、展開後の指示が保たれると確認できない
+    ImportsNotPreserved,
+    /// 通常ファイルではない、または本文がない
+    UnsupportedFile,
+}
+
+/// `CTX-005` に対し、`CLAUDE.md` を `@AGENTS.md` だけにする統合プランを適用なしで試算する。
+///
+/// 以下の条件をすべて満たす場合のみ `Ok(Ok(draft))` を返す:
+/// 1. ルートの `AGENTS.md` と `CLAUDE.md` がどちらも通常ファイルで、本文がある
+/// 2. 2 ファイルの内容がバイト単位で完全に一致する
+/// 3. 参照が 1 段深くなっても、循環や段数超過がなく同じ内容へ展開される
+pub fn plan_ctx005_auto_exact_match(
+    repo_root: &Path,
+) -> Result<std::result::Result<AutoDraft, Ctx005AutoRejection>> {
+    for rel in ["AGENTS.md", "CLAUDE.md"] {
+        let meta = fs::symlink_metadata(repo_root.join(rel))
+            .with_context(|| format!("{rel} の読み込みに失敗"))?;
+        if !meta.is_file() {
+            return Ok(Err(Ctx005AutoRejection::UnsupportedFile));
+        }
+    }
+    let agents = fs::read(repo_root.join("AGENTS.md")).context("AGENTS.md の読み込みに失敗")?;
+    let claude = fs::read(repo_root.join("CLAUDE.md")).context("CLAUDE.md の読み込みに失敗")?;
+    if agents != claude {
+        return Ok(Err(Ctx005AutoRejection::ContentMismatch));
+    }
+    if agents.trim_ascii().is_empty() {
+        return Ok(Err(Ctx005AutoRejection::UnsupportedFile));
+    }
+    if !agents_import_preserves_instructions(repo_root) {
+        return Ok(Err(Ctx005AutoRejection::ImportsNotPreserved));
+    }
+
+    let title = format!(
+        "Doctor Quick Fix [CTX-005]: {}",
+        tr(
+            "AGENTS.md と完全一致する CLAUDE.md を @AGENTS.md 参照へ統合",
+            "replace CLAUDE.md, identical to AGENTS.md, with an @AGENTS.md import"
+        )
+    );
+    let plan = build_single_file_plan(repo_root, "CLAUDE.md", CTX005_AUTO_CONTENT.into(), title)?;
+    Ok(Ok(AutoDraft {
+        path: "CLAUDE.md".into(),
+        before_sha256: sha256_hex(&claude),
+        after_sha256: sha256_hex(CTX005_AUTO_CONTENT.as_bytes()),
+        plan,
+    }))
+}
+
+/// 適用後の `CLAUDE.md` が、統合前と同じ指示へ展開されるか検証する。
+/// 統合前は 2 ファイルが一致していたので、`AGENTS.md` は統合前の `CLAUDE.md` と同じハッシュでなければならない。
+pub fn verify_ctx005_consolidated(repo_root: &Path, original_sha256: &str) -> Result<bool> {
+    let claude = fs::read(repo_root.join("CLAUDE.md")).context("CLAUDE.md の読み込みに失敗")?;
+    let agents = fs::read(repo_root.join("AGENTS.md")).context("AGENTS.md の読み込みに失敗")?;
+    Ok(claude == CTX005_AUTO_CONTENT.as_bytes()
+        && sha256_hex(&agents) == original_sha256
+        && agents_import_preserves_instructions(repo_root))
+}
+
+/// `CLAUDE.md` から `AGENTS.md` を参照しても、直接書いた場合と同じ内容が読み込まれるか。
+fn agents_import_preserves_instructions(repo_root: &Path) -> bool {
+    // 読み込みの除外設定があると、参照した AGENTS.md が読まれない可能性がある
+    for rel in [".claude/settings.json", ".claude/settings.local.json"] {
+        let path = repo_root.join(rel);
+        if !path.exists() {
+            continue;
+        }
+        let excludes_configured = fs::read_to_string(&path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .is_none_or(|v| v.get("claudeMdExcludes").is_some());
+        if excludes_configured {
+            return false;
+        }
+    }
+    let Ok(root) = repo_root.canonicalize() else {
+        return false;
+    };
+    let mut stack = vec![root.join("CLAUDE.md")];
+    let mut visits = 0;
+    imports_are_safe(&root, &root.join("AGENTS.md"), &mut stack, &mut visits)
+}
+
+/// `file` 以下の `@` 参照が、循環・段数超過・未解決・リポジトリ外参照なしに展開できるか。
+/// `stack` には `CLAUDE.md` から `file` の直前までの経路が入る。
+fn imports_are_safe(
+    root: &Path,
+    file: &Path,
+    stack: &mut Vec<PathBuf>,
+    visits: &mut usize,
+) -> bool {
+    *visits += 1;
+    // stack の長さは、CLAUDE.md から file までの参照段数に等しい
+    if *visits > MAX_IMPORT_VISITS
+        || stack.len() > MAX_IMPORT_HOPS
+        || stack.iter().any(|p| p == file)
+    {
+        return false;
+    }
+    let Ok(text) = fs::read_to_string(file) else {
+        return false;
+    };
+    let base = file.parent().unwrap_or(root);
+    stack.push(file.to_path_buf());
+    // コードフェンス内も参照とみなす。過剰に検出しても、統合を見送るだけで済む。
+    let safe = text
+        .split_whitespace()
+        .filter_map(|token| token.trim_start_matches('(').strip_prefix('@'))
+        .all(|token| match resolve_import(root, base, token) {
+            ImportTarget::File(path) => imports_are_safe(root, &path, stack, visits),
+            ImportTarget::NotImport => true,
+            ImportTarget::Unverifiable => false,
+        });
+    stack.pop();
+    safe
+}
+
+enum ImportTarget {
+    File(PathBuf),
+    /// メンションやパッケージ名など、ファイルを指さない `@`
+    NotImport,
+    Unverifiable,
+}
+
+fn resolve_import(root: &Path, base: &Path, token: &str) -> ImportTarget {
+    let token = token.split('#').next().unwrap_or_default();
+    let trimmed = token.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '/');
+    if trimmed.is_empty() {
+        return ImportTarget::NotImport;
+    }
+    // ホーム・絶対パス・空白のエスケープは、リポジトリ内だけでは確認できない
+    if token.starts_with(['~', '/']) || token.contains('\\') {
+        return ImportTarget::Unverifiable;
+    }
+    let rel = Path::new(trimmed);
+    if rel.components().any(|c| matches!(c, Component::Prefix(_))) {
+        return ImportTarget::Unverifiable;
+    }
+    match base.join(rel).canonicalize() {
+        Ok(path) if !path.starts_with(root) => ImportTarget::Unverifiable,
+        Ok(path) if path.is_file() => ImportTarget::File(path),
+        Ok(_) => ImportTarget::NotImport,
+        Err(_) => {
+            let looks_like_doc = rel
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| {
+                    ["md", "mdc", "markdown", "txt", "yaml", "yml", "json"]
+                        .contains(&e.to_ascii_lowercase().as_str())
+                });
+            if looks_like_doc || trimmed.starts_with("..") {
+                ImportTarget::Unverifiable
+            } else {
+                ImportTarget::NotImport
+            }
+        }
+    }
 }
 
 fn split_front_matter(raw: &str) -> Option<(&'static str, &str, &str)> {
@@ -1308,5 +1483,106 @@ mod lop001_auto_tests {
             let res = plan_lop001_auto_single_file(dir.path(), rel).unwrap();
             assert_eq!(res.unwrap_err(), expected, "case {rel}");
         }
+    }
+}
+
+#[cfg(test)]
+mod ctx005_auto_tests {
+    use super::*;
+    use hc_core::sandbox::{apply_transaction, rollback_snapshot};
+    use tempfile::{TempDir, tempdir};
+
+    const GUIDE: &str = "# Guide\n\nAsk @karamage about @scope/pkg.\n\n- Run `cargo test` before finishing.\n";
+
+    fn repo(files: &[(&str, &str)]) -> TempDir {
+        let dir = tempdir().unwrap();
+        for (rel, content) in files {
+            let full = dir.path().join(rel);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, content).unwrap();
+        }
+        dir
+    }
+
+    fn rejection(dir: &TempDir) -> Ctx005AutoRejection {
+        plan_ctx005_auto_exact_match(dir.path()).unwrap().unwrap_err()
+    }
+
+    #[test]
+    fn exact_match_is_planned_without_writing_then_applied_verified_and_restored() {
+        let dir = repo(&[("AGENTS.md", GUIDE), ("CLAUDE.md", GUIDE)]);
+        let draft = plan_ctx005_auto_exact_match(dir.path()).unwrap().unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(), GUIDE);
+        assert_eq!(draft.plan.changes.len(), 1);
+        assert_eq!(draft.plan.changes[0].rel_path, "CLAUDE.md");
+        assert!(!verify_ctx005_consolidated(dir.path(), &draft.before_sha256).unwrap());
+
+        let snapshot = apply_transaction(dir.path(), &draft.plan, None).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
+        assert_eq!(fs::read_to_string(dir.path().join("AGENTS.md")).unwrap(), GUIDE);
+        assert!(verify_ctx005_consolidated(dir.path(), &draft.before_sha256).unwrap());
+
+        // 正本が書き換わっていたら、統合前の指示が保たれたとはみなさない
+        fs::write(dir.path().join("AGENTS.md"), "# Changed\n").unwrap();
+        assert!(!verify_ctx005_consolidated(dir.path(), &draft.before_sha256).unwrap());
+
+        rollback_snapshot(dir.path(), &snapshot.id).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("CLAUDE.md")).unwrap(), GUIDE);
+    }
+
+    #[test]
+    fn any_byte_difference_is_rejected() {
+        for claude in [
+            format!("{GUIDE}\n"),
+            GUIDE.replace('\n', "\r\n"),
+            format!("---\nowner: a\n---\n{GUIDE}"),
+            GUIDE.replace("cargo test", "cargo check"),
+        ] {
+            let dir = repo(&[("AGENTS.md", GUIDE), ("CLAUDE.md", &claude)]);
+            assert_eq!(rejection(&dir), Ctx005AutoRejection::ContentMismatch, "{claude:?}");
+        }
+    }
+
+    #[test]
+    fn imports_must_expand_to_the_same_content_one_hop_deeper() {
+        let with = |guide: &str, docs: &[(&str, &str)]| {
+            let mut files = vec![("AGENTS.md", guide), ("CLAUDE.md", guide)];
+            files.extend_from_slice(docs);
+            repo(&files)
+        };
+        // CLAUDE.md → AGENTS.md → a → b → c がちょうど 4 段。相対パスは参照元から解決する
+        let chain = [("docs/a.md", "@b.md\n"), ("docs/b.md", "@c.md\n"), ("docs/c.md", "end\n")];
+        assert!(plan_ctx005_auto_exact_match(with("@docs/a.md\n", &chain).path()).unwrap().is_ok());
+
+        let too_deep = [
+            ("docs/a.md", "@b.md\n"),
+            ("docs/b.md", "@c.md\n"),
+            ("docs/c.md", "@d.md\n"),
+            ("docs/d.md", "end\n"),
+        ];
+        for (guide, docs) in [
+            ("@docs/a.md\n", &too_deep[..]),
+            ("@AGENTS.md\n", &[]),
+            ("See @CLAUDE.md.\n", &[]),
+            ("@docs/a.md\n", &[("docs/a.md", "@../CLAUDE.md\n")]),
+            ("@docs/a.md\n", &[("docs/a.md", "@b.md\n"), ("docs/b.md", "@a.md\n")]),
+            ("@docs/missing.md\n", &[]),
+            ("@~/shared.md\n", &[]),
+            ("@../outside.md\n", &[]),
+            ("Hi\n", &[(".claude/settings.json", "{\"claudeMdExcludes\":[\"**/AGENTS.md\"]}")]),
+        ] {
+            let dir = with(guide, docs);
+            assert_eq!(rejection(&dir), Ctx005AutoRejection::ImportsNotPreserved, "{guide:?} {docs:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_or_empty_files_are_rejected() {
+        let dir = repo(&[("AGENTS.md", GUIDE)]);
+        std::os::unix::fs::symlink("AGENTS.md", dir.path().join("CLAUDE.md")).unwrap();
+        assert_eq!(rejection(&dir), Ctx005AutoRejection::UnsupportedFile);
+        let empty = repo(&[("AGENTS.md", "\n"), ("CLAUDE.md", "\n")]);
+        assert_eq!(rejection(&empty), Ctx005AutoRejection::UnsupportedFile);
     }
 }
