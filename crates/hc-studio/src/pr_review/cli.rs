@@ -1,7 +1,7 @@
 //! `cc-harness-studio review` ヘッドレス CLI。
 //!
 //! 対象リポジトリの直近 N 日（デフォルト 30 日＝1 ヶ月）の PR を調査し、
-//! 反復指摘・機械的チェック置換案・改善点リストをターミナルまたは JSON で出力する。
+//! 反復指摘・過去の障害やバグ・機械的チェック置換案・改善点リストをターミナルまたは JSON で出力する。
 
 use super::model::{AiPreflightReadiness, AiPreflightStatus, Mechanizability, ScanEngine};
 use super::{ScanRequest, analyze_collected, collect_scan, plan_gen, run_ai_preflight};
@@ -149,10 +149,14 @@ pub fn run(args: ReviewArgs, global_repo: Option<PathBuf>) -> Result<()> {
         s.human_only_patterns,
         s.mechanizable_ratio_pct
     );
+    println!(
+        "過去の障害・バグ: 障害対応 {} 件 / バグ修正 {} 件（静的チェックで止める案はバックログにあります）",
+        s.incident_fix_count, s.bug_fix_count
+    );
     println!();
 
     if state.improvements.is_empty() {
-        println!("反復しているレビュー指摘・確認事項は検出されませんでした。");
+        println!("反復しているレビュー指摘・確認事項と、障害・バグの修正 PR は検出されませんでした。");
         return Ok(());
     }
 

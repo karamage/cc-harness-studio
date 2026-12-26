@@ -3,6 +3,7 @@
 //! 対象リポジトリの直近 N 日（デフォルト 30 日＝1 ヶ月）の PR とレビュー指摘・
 //! チェックリストを収集し、同じ指摘や確認事項を機械的チェックへ置き換え可能か判定したうえで、
 //! 改善バックログと時系列スナップショットで継続的に改善を回せるようにする。
+//! バグ修正・障害対応の PR も集め、同じ原因を静的チェックで防ぐ案を出す（`past_bugs`）。
 
 pub mod ai_deep;
 pub mod ai_plan;
@@ -13,6 +14,7 @@ pub mod api;
 pub mod cli;
 pub mod collector;
 pub mod model;
+pub mod past_bugs;
 pub mod plan_gen;
 pub mod store;
 

@@ -1,6 +1,12 @@
 import type { TransactionPlan } from '../types';
 
-export type SignalSource = 'review_thread' | 'review_body' | 'issue_comment' | 'pr_checklist';
+export type SignalSource =
+  | 'review_thread'
+  | 'review_body'
+  | 'issue_comment'
+  | 'pr_checklist'
+  | 'bug_fix'
+  | 'incident_fix';
 
 export type PatternCategory =
   | 'formatting_style'
@@ -258,6 +264,8 @@ export interface WorkspaceSummary {
   wont_fix_count: number;
   recurrence_alert_count: number;
   ready_to_verify_count: number;
+  incident_fix_count: number;
+  bug_fix_count: number;
   category_counts: CategoryStat[];
 }
 
@@ -292,6 +300,32 @@ export const CATEGORY_LABELS: Record<PatternCategory, { ja: string; en: string }
   performance: { ja: 'パフォーマンス・N+1', en: 'Performance' },
   business_logic: { ja: '業務仕様・手確認', en: 'Business Logic & Manual' },
 };
+
+/** レビュー指摘ではなく、実際に起きた障害・バグの記録を示すバッジ。 */
+export const PAST_BUG_META: Record<
+  'incident_fix' | 'bug_fix',
+  { ja: string; en: string; badgeClass: string }
+> = {
+  incident_fix: {
+    ja: '過去の障害',
+    en: 'Past Incident',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+  },
+  bug_fix: {
+    ja: '過去のバグ',
+    en: 'Past Bug',
+    badgeClass: 'bg-orange-500/15 text-orange-300 border-orange-500/40',
+  },
+};
+
+/** パターンの根拠に含まれる障害・バグの種類。障害を優先し、なければ null。 */
+export function pastBugKind(
+  signals: ReviewSignal[] | undefined,
+): keyof typeof PAST_BUG_META | null {
+  if (signals?.some((s) => s.source === 'incident_fix')) return 'incident_fix';
+  if (signals?.some((s) => s.source === 'bug_fix')) return 'bug_fix';
+  return null;
+}
 
 export const MECHANIZABILITY_META: Record<
   Mechanizability,
