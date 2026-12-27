@@ -7,6 +7,7 @@
 pub mod compiler;
 pub mod consolidate;
 pub mod diff;
+pub mod files;
 pub mod frontmatter;
 pub mod i18n;
 pub mod ir;

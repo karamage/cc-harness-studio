@@ -11,6 +11,7 @@ mod auto;
 mod desktop;
 mod doctor_ai;
 mod doctor_api;
+mod editor_api;
 mod improvements;
 mod pr_create;
 mod pr_review;

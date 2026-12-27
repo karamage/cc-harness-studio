@@ -2,13 +2,8 @@ import { useEffect, useRef } from 'react';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
-import { json } from '@codemirror/lang-json';
-import { python } from '@codemirror/lang-python';
-import { yaml } from '@codemirror/lang-yaml';
-import { StreamLanguage } from '@codemirror/language';
-import { shell } from '@codemirror/legacy-modes/mode/shell';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { languageExtension } from '../workbench/extensions';
+import { studioTheme } from '../workbench/theme';
 
 interface CodeEditorProps {
   value: string;
@@ -18,25 +13,6 @@ interface CodeEditorProps {
   readOnly?: boolean;
   className?: string;
   focusLine?: number | null;
-}
-
-function getLangExtension(language?: string) {
-  switch ((language || 'markdown').toLowerCase()) {
-    case 'json':
-      return json();
-    case 'python':
-    case 'py':
-      return python();
-    case 'yaml':
-    case 'yml':
-      return yaml();
-    case 'shell':
-    case 'sh':
-    case 'bash':
-      return StreamLanguage.define(shell);
-    default:
-      return markdown();
-  }
 }
 
 export function CodeEditor({
@@ -64,8 +40,8 @@ export function CodeEditor({
       highlightActiveLine(),
       drawSelection(),
       history(),
-      oneDark,
-      getLangExtension(language),
+      studioTheme,
+      languageExtension(language),
       EditorView.lineWrapping,
       EditorState.readOnly.of(readOnly),
       keymap.of([

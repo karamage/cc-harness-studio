@@ -9,8 +9,8 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 use tokio::sync::{Mutex, RwLock, broadcast};
 
 use crate::settings::{self, StudioSettings};
@@ -34,7 +34,7 @@ pub enum WsEvent {
 }
 
 const MAX_RECENT: usize = 8;
-/// ファイル監視による `GraphChanged` 通知の最小間隔（連続書き込み時の再スキャン嵐を抑止する）。
+/// ファイル監視の変更を 1 回の `GraphChanged` にまとめる時間（連続書き込み時の再スキャン嵐を抑止する）。
 const WATCHER_GRAPH_THROTTLE: Duration = Duration::from_millis(300);
 
 /// アプリデータ保存先（macOS: `~/Library/Application Support/CC Harness Studio`）。
@@ -173,6 +173,10 @@ pub struct StudioState {
     pub settings: RwLock<StudioSettings>,
     /// 設定の保存先（`None` なら保存しない。テスト用）
     settings_path: Option<PathBuf>,
+    /// 画面の状態（タブ・下書き・会話・配置）の保存先。`None` なら保存しない
+    data_dir: RwLock<Option<PathBuf>>,
+    /// 画面の状態の書き込みを直列にする
+    pub ui_state_lock: Mutex<()>,
     persist_recent: bool,
     repo_generation: AtomicU64,
     scan_generation: AtomicU64,
@@ -209,8 +213,15 @@ impl StudioState {
         let ws_tx_clone = ws_tx.clone();
         let mut trace_rx = trace_tx.subscribe();
         tokio::spawn(async move {
-            while let Ok(evt) = trace_rx.recv().await {
-                let _ = ws_tx_clone.send(WsEvent::Trace(evt));
+            loop {
+                match trace_rx.recv().await {
+                    Ok(evt) => {
+                        let _ = ws_tx_clone.send(WsEvent::Trace(evt));
+                    }
+                    // 取りこぼしても転送自体は止めない
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
             }
         });
 
@@ -251,6 +262,8 @@ impl StudioState {
             trace_tx,
             settings: RwLock::new(initial_settings),
             settings_path,
+            data_dir: RwLock::new(if persist_recent { studio_data_dir() } else { None }),
+            ui_state_lock: Mutex::new(()),
             persist_recent,
             repo_generation: AtomicU64::new(1),
             scan_generation: AtomicU64::new(0),
@@ -265,6 +278,15 @@ impl StudioState {
         });
 
         state
+    }
+
+    pub async fn data_dir(&self) -> Option<PathBuf> {
+        self.data_dir.read().await.clone()
+    }
+
+    #[cfg(test)]
+    pub async fn set_data_dir_for_test(&self, dir: PathBuf) {
+        *self.data_dir.write().await = Some(dir);
     }
 
     pub fn repo_generation(&self) -> u64 {
@@ -441,7 +463,9 @@ impl StudioState {
         let ws_tx = self.ws_tx.clone();
         let auto_running = self.auto.running_flag();
         let repo_str = repo_path.to_string_lossy().to_string();
-        let last_graph_emit = std::sync::Mutex::new(Instant::now() - WATCHER_GRAPH_THROTTLE);
+        // 一定時間の変更を 1 回にまとめて通知する。最後の変更も必ず通知に含まれる
+        let graph_pending = Arc::new(AtomicBool::new(false));
+        let runtime = tokio::runtime::Handle::current();
         let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
             if let Ok(evt) = res {
                 if !is_relevant_event_kind(&evt.kind) {
@@ -450,20 +474,17 @@ impl StudioState {
                 let relevant = evt.paths.iter().any(|p| is_watched_path_relevant(p));
                 // Auto 実行中の書き込み・復元による監視イベントの重複発火・再スキャン競合を防ぐ
                 if relevant && !auto_running.load(Ordering::SeqCst) {
-                    let should_emit = last_graph_emit
-                        .lock()
-                        .map(|mut last| {
-                            if last.elapsed() >= WATCHER_GRAPH_THROTTLE {
-                                *last = Instant::now();
-                                true
-                            } else {
-                                false
+                    if !graph_pending.swap(true, Ordering::SeqCst) {
+                        let pending = graph_pending.clone();
+                        let ws_tx = ws_tx.clone();
+                        let auto_running = auto_running.clone();
+                        let repo_root = repo_str.clone();
+                        runtime.spawn(async move {
+                            tokio::time::sleep(WATCHER_GRAPH_THROTTLE).await;
+                            pending.store(false, Ordering::SeqCst);
+                            if !auto_running.load(Ordering::SeqCst) {
+                                let _ = ws_tx.send(WsEvent::GraphChanged { repo_root });
                             }
-                        })
-                        .unwrap_or(true);
-                    if should_emit {
-                        let _ = ws_tx.send(WsEvent::GraphChanged {
-                            repo_root: repo_str.clone(),
                         });
                     }
                 }
@@ -584,6 +605,34 @@ mod tests {
         }
         let repo = tempfile::tempdir().unwrap();
         assert!(!is_unsafe_repo_root(repo.path()));
+    }
+
+    /// 続けて書き込まれても、最後の変更より後に必ず 1 回は通知が届く。
+    #[tokio::test]
+    async fn watcher_notifies_after_the_last_change_of_a_burst() {
+        let repo = tempfile::tempdir().unwrap();
+        let root = repo.path().canonicalize().unwrap();
+        let state = StudioState::new_for_test(root.clone());
+        let mut rx = state.ws_tx.subscribe();
+        state.attach_watcher(&root).await.unwrap();
+        // 監視が始まるまでの遅れ（macOS の FSEvents）を待つ
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        for i in 0..8 {
+            std::fs::write(root.join("AGENTS.md"), format!("v{i}")).unwrap();
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+        while rx.try_recv().is_ok() {}
+        std::fs::write(root.join("AGENTS.md"), "last").unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(WsEvent::GraphChanged { .. }) = rx.recv().await {
+                    break std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+                }
+            }
+        })
+        .await
+        .expect("最後の変更の通知が届かなかった");
+        assert_eq!(got, "last");
     }
 
     #[tokio::test]

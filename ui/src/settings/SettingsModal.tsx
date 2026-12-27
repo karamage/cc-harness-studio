@@ -7,6 +7,11 @@ import type { ModelFeature } from './api';
 
 const FEATURES: { id: ModelFeature; en: [string, string]; ja: [string, string] }[] = [
   {
+    id: 'composer',
+    en: ['Editor — AI panel & inline rewrite', 'Used by the AI chat and by rewriting a selection.'],
+    ja: ['エディタ — AI パネルと選択範囲の書き換え', 'AI との会話と、選択範囲の書き換えで使います。'],
+  },
+  {
     id: 'exec_lab',
     en: ['Execution Lab — AI task', 'Initial value of the per-run model selector.'],
     ja: ['Execution Lab — AI タスク', '実行ごとのモデル選択の初期値です。'],

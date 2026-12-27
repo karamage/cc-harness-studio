@@ -1,28 +1,25 @@
-import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
   ExternalLink,
-  FileCode2,
   GitBranch,
   Layers,
   Package,
   Plug,
-  Save,
   Shield,
   Terminal,
   X,
 } from 'lucide-react';
 import type { HarnessGraph, StudioView } from '../types';
 import { useI18n } from '../i18n';
-import { CodeEditor } from './CodeEditor';
+import { KEYS, label } from '../workbench/keys';
+import { DraftEditor } from './DraftEditor';
 
 interface NodeInspectorProps {
   graph: HarnessGraph;
   nodeId: string | null;
   focusLine?: number | null;
   onClose: () => void;
-  onPreviewFileEdit: (relPath: string, content: string, title?: string) => Promise<void>;
   onJumpToView: (view: StudioView, focusId?: string) => void;
 }
 
@@ -31,14 +28,9 @@ export function NodeInspector({
   nodeId,
   focusLine,
   onClose,
-  onPreviewFileEdit,
   onJumpToView,
 }: NodeInspectorProps) {
   const { t } = useI18n();
-  const [editorVal, setEditorVal] = useState('');
-  const [activePath, setActivePath] = useState<string | null>(null);
-  const [activeLang, setActiveLang] = useState('markdown');
-
   const topoNode = graph.topology_nodes.find((n) => n.id === nodeId) ?? null;
   const ctx = graph.contexts.find((c) => c.id === nodeId) ?? null;
   const skill = graph.skills.find((s) => s.id === nodeId) ?? null;
@@ -48,32 +40,7 @@ export function NodeInspector({
   const hook = graph.hooks.find((h) => h.id === nodeId) ?? null;
   const mcp = graph.mcps.find((m) => m.id === nodeId) ?? null;
 
-  useEffect(() => {
-    if (ctx) {
-      setActivePath(ctx.rel_path);
-      setEditorVal(ctx.content);
-      setActiveLang('markdown');
-    } else if (skill) {
-      setActivePath(skill.skill_md_path);
-      setEditorVal(skill.raw_content);
-      setActiveLang('markdown');
-    } else if (agent) {
-      setActivePath(agent.rel_path);
-      setEditorVal(agent.raw_content);
-      setActiveLang('markdown');
-    } else if (cmd) {
-      setActivePath(cmd.rel_path);
-      setEditorVal(cmd.raw_content);
-      setActiveLang('markdown');
-    } else if (wf) {
-      setActivePath(wf.rel_path);
-      setEditorVal(wf.raw_content);
-      setActiveLang('markdown');
-    } else {
-      setActivePath(null);
-      setEditorVal('');
-    }
-  }, [nodeId, graph.scanned_at]);
+  const activePath = (ctx ?? agent ?? cmd ?? wf)?.rel_path ?? skill?.skill_md_path ?? null;
 
   if (!nodeId || !topoNode) {
     return (
@@ -107,11 +74,11 @@ export function NodeInspector({
           <div className="font-semibold text-slate-200">{t('inspector.shortcutsTitle')}</div>
           <div className="flex justify-between">
             <span>{t('inspector.shortcut.palette')}</span>
-            <kbd className="px-1.5 rounded bg-[#1b2438] font-mono text-slate-200">Cmd+K</kbd>
+            <kbd className="px-1.5 rounded bg-[#1b2438] font-mono text-slate-200">{label(KEYS.quickOpen)}</kbd>
           </div>
           <div className="flex justify-between">
             <span>{t('inspector.shortcut.diff')}</span>
-            <kbd className="px-1.5 rounded bg-[#1b2438] font-mono text-slate-200">Cmd+S</kbd>
+            <kbd className="px-1.5 rounded bg-[#1b2438] font-mono text-slate-200">{label(KEYS.save)}</kbd>
           </div>
         </div>
       </div>
@@ -257,39 +224,9 @@ export function NodeInspector({
         )}
       </div>
 
-      {/* 内蔵 CodeMirror 6 ソースエディタ */}
       {activePath ? (
-        <div className="flex-1 min-h-0 flex flex-col">
-          <div className="px-3 py-1.5 border-b border-[#192030] flex items-center justify-between text-[11px]">
-            <span className="font-mono text-slate-400 flex items-center gap-1.5 truncate">
-              <FileCode2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-              {activePath}
-            </span>
-            <button
-              onClick={() =>
-                onPreviewFileEdit(activePath, editorVal, t('inspector.editTitle', { path: activePath }))
-              }
-              className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-medium flex items-center gap-1 shrink-0"
-            >
-              <Save className="w-3 h-3" />
-              {t('inspector.diffPreview')}
-            </button>
-          </div>
-          <div className="flex-1 min-h-0 p-2">
-            <CodeEditor
-              focusLine={focusLine}
-              value={editorVal}
-              language={activeLang}
-              onChange={setEditorVal}
-              onSave={() =>
-                void onPreviewFileEdit(
-                  activePath,
-                  editorVal,
-                  t('inspector.editTitle', { path: activePath }),
-                )
-              }
-            />
-          </div>
+        <div className="min-h-0 flex-1">
+          <DraftEditor path={activePath} focusLine={focusLine} />
         </div>
       ) : (
         <div className="flex-1 flex items-center justify-center p-4 text-xs text-slate-500 text-center">

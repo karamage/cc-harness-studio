@@ -8,6 +8,7 @@ import {
   PlugZap,
   ScrollText,
   Shield,
+  SquarePen,
   Stethoscope,
   Workflow,
   type LucideIcon,
@@ -28,6 +29,13 @@ export const NAV_ITEMS: {
     icon: LayoutDashboard,
     labelKey: 'nav.console.label',
     shortKey: 'nav.console.short',
+  },
+  {
+    id: 'editor',
+    group: 'nav.console.label',
+    icon: SquarePen,
+    labelKey: 'nav.editor.label',
+    shortKey: 'nav.editor.short',
   },
   {
     id: 'topology',

@@ -5,5 +5,6 @@
 //! - `ai_runner`: `claude -p --output-format stream-json` の読み取り専用隔離ストリーム実行器
 
 pub mod ai_runner;
+pub mod composer;
 pub mod hook_test;
 pub mod loop_runner;

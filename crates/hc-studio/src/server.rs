@@ -1,6 +1,6 @@
 //! Axum HTTP API + WebSocket + 埋め込み Studio フロントエンド配信サーバー。
 
-use crate::state::StudioState;
+use crate::state::{StudioState, WsEvent};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
@@ -32,6 +32,7 @@ use rust_embed::Embed;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::sync::broadcast::error::RecvError;
 
 #[derive(Embed)]
 #[folder = "../../ui/dist"]
@@ -91,6 +92,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::pr_create::routes())
         .merge(crate::settings_api::routes())
         .merge(crate::auto::routes())
+        .merge(crate::editor_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
         .layer(axum::middleware::from_fn(local_requests))
@@ -871,7 +873,15 @@ async fn handle_ws(mut socket: WebSocket, st: Arc<StudioState>) {
     let mut rx = st.ws_tx.subscribe();
     loop {
         tokio::select! {
-            Ok(evt) = rx.recv() => {
+            evt = rx.recv() => {
+                let evt = match evt {
+                    Ok(evt) => evt,
+                    // 通知が溜まって取りこぼしたら、画面に再取得させて追いつかせる
+                    Err(RecvError::Lagged(_)) => WsEvent::GraphChanged {
+                        repo_root: st.repo_root.read().await.to_string_lossy().to_string(),
+                    },
+                    Err(RecvError::Closed) => break,
+                };
                 if let Ok(text) = serde_json::to_string(&evt) {
                     if socket.send(Message::Text(text.into())).await.is_err() {
                         break;
