@@ -4,6 +4,9 @@ export const en: Messages = {
   // Navigation
   'nav.console.label': 'Main console',
   'nav.console.short': 'Home',
+  'nav.editor.label': 'Harness Editor',
+  'nav.editor.short': 'Editor',
+  'home.tools.editor': 'Edit every harness file',
   'nav.inspect': 'Inspect',
   'nav.configure': 'Configure',
   'nav.design': 'Design',
@@ -275,7 +278,7 @@ export const en: Messages = {
   'palette.field.matcher': 'Tool Matcher',
   'palette.cancel': 'Cancel',
   'palette.generating': 'Generating...',
-  'palette.generateDiff': 'Generate Diff Preview',
+  'palette.generateDiff': 'Review changes',
 
   // Diff Drawer
   'drawer.tab.trace': 'Live Trace',

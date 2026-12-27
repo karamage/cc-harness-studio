@@ -2,6 +2,9 @@ export const ja = {
   // ナビゲーション
   'nav.console.label': 'メインコンソール',
   'nav.console.short': 'ホーム',
+  'nav.editor.label': 'ハーネスエディタ',
+  'nav.editor.short': 'エディタ',
+  'home.tools.editor': 'すべてのファイルを編集',
   'nav.inspect': '状況を調べる',
   'nav.configure': '指示・連携を直す',
   'nav.design': '作業と仕様を設計する',
@@ -272,7 +275,7 @@ export const ja = {
   'palette.field.matcher': 'ツール Matcher',
   'palette.cancel': 'キャンセル',
   'palette.generating': '生成中...',
-  'palette.generateDiff': 'Diff プレビューを生成',
+  'palette.generateDiff': '差分を確認',
 
   // Diff Drawer
   'drawer.tab.trace': 'ライブトレース',

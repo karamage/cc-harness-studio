@@ -23,6 +23,7 @@ const ID_REVEAL: &str = "file.reveal_in_finder";
 const ID_CLEAR_RECENT: &str = "file.clear_recent";
 const ID_RELOAD: &str = "view.reload";
 const ID_SETTINGS: &str = "app.settings";
+const ID_CLOSE_TAB: &str = "file.close_tab";
 const RECENT_PREFIX: &str = "file.recent.";
 
 /// イベントループへ届けるユーザーイベント。
@@ -31,6 +32,8 @@ enum UserEvent {
     RepoChanged(String),
     /// 設定画面で表示言語が保存された（`None` は OS 言語に戻す）
     LocaleChanged(Option<Locale>),
+    /// 閉じるタブがなかったので、ウィンドウを閉じる
+    CloseWindow,
 }
 
 /// ローカル Axum スタジオサーバーの URL を表示するネイティブデスクトップウィンドウを起動する。
@@ -111,13 +114,15 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
         });
     }
 
+    let close_proxy = event_loop.create_proxy();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => *control_flow = ControlFlow::Exit,
+            }
+            | Event::UserEvent(UserEvent::CloseWindow) => *control_flow = ControlFlow::Exit,
             Event::UserEvent(UserEvent::RepoChanged(repo_root)) => {
                 window.set_title(&window_title(Path::new(&repo_root)));
                 rebuild_recent_menu(&menu_parts.recent_menu, &mut recent_paths, &rt, &state, locale);
@@ -176,6 +181,18 @@ pub fn launch_desktop_window(url: &str, rt: Handle, state: Arc<StudioState>) -> 
                         // ⌘, はネイティブメニューが先に受け取るため、UI へイベントで知らせて設定モーダルを開かせる
                         let _ = webview.evaluate_script(
                             "window.dispatchEvent(new CustomEvent('hc:open-settings'))",
+                        );
+                    }
+                    ID_CLOSE_TAB => {
+                        // UI がタブを閉じたら preventDefault する。閉じるタブがなければウィンドウを閉じる
+                        let proxy = close_proxy.clone();
+                        let _ = webview.evaluate_script_with_callback(
+                            "window.dispatchEvent(new CustomEvent('hc:close-tab', { cancelable: true }))",
+                            move |unhandled| {
+                                if unhandled == "true" {
+                                    let _ = proxy.send_event(UserEvent::CloseWindow);
+                                }
+                            },
                         );
                     }
                     other => {
@@ -265,7 +282,12 @@ fn build_menu(locale: Locale) -> Result<MenuParts> {
                 None,
             ),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::close_window(None),
+            &MenuItem::with_id(
+                ID_CLOSE_TAB,
+                tr_loc(locale, "タブまたはウィンドウを閉じる", "Close Tab or Window"),
+                true,
+                Some("CmdOrCtrl+W".parse::<Accelerator>()?),
+            ),
         ],
     )?;
 

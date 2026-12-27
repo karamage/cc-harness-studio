@@ -45,6 +45,9 @@ pub struct ModelSettings {
     /// Harness Doctor の指摘に対する AI 修正案生成
     #[serde(default = "default_sonnet")]
     pub doctor_fix: ModelChoice,
+    /// AI パネルの会話と、エディタの選択範囲の書き換え
+    #[serde(default)]
+    pub composer: ModelChoice,
 }
 
 fn default_sonnet() -> ModelChoice {
@@ -60,6 +63,7 @@ impl Default for ModelSettings {
             pr_review_deep: ModelChoice::Sonnet,
             pr_review_plan: ModelChoice::Sonnet,
             doctor_fix: ModelChoice::Sonnet,
+            composer: ModelChoice::Default,
         }
     }
 }
@@ -125,6 +129,7 @@ fn from_value_lenient(value: &Value) -> StudioSettings {
             pr_review_deep: pick("pr_review_deep", d.pr_review_deep),
             pr_review_plan: pick("pr_review_plan", d.pr_review_plan),
             doctor_fix: pick("doctor_fix", d.doctor_fix),
+            composer: pick("composer", d.composer),
         };
     }
     out
@@ -170,6 +175,7 @@ mod tests {
                 pr_review_deep: ModelChoice::Custom("claude-opus-5-5".into()),
                 pr_review_plan: ModelChoice::Haiku,
                 doctor_fix: ModelChoice::Opus,
+                composer: ModelChoice::Haiku,
             },
         };
         save_to(&path, &s).unwrap();

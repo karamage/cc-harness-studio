@@ -59,17 +59,18 @@
 - [🌟 概要](#-概要)
 - [🆚 ほかの方法との違い](#-ほかの方法との違い)
 - [✨ 機能](#-機能)
-  - [1. System Topology Canvas（全体配線図）](#1-system-topology-canvas全体配線図)
-  - [2. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）](#2-autonomous-loop--workflow-studio自律ループ設計コンパイラ)
-  - [3. Context & Bundle Workbench（文脈階層＆バンドル統合編集）](#3-context--bundle-workbench文脈階層バンドル統合編集)
-  - [4. Guardrails & Hook Pipeline（決定論的フック・安全境界）](#4-guardrails--hook-pipeline決定論的フック安全境界)
-  - [5. Execution Lab & Diagnostics（診断・ライブ実行ラボ）](#5-execution-lab--diagnostics診断ライブ実行ラボ)
-  - [6. 横断 Diff レビュー・スナップショット・3 つの実行形態](#6-横断-diff-レビュースナップショット3-つの実行形態)
-  - [7. Spec Studio（meta-lang 仕様エディタ）](#7-spec-studiometa-lang-仕様エディタ)
-  - [8. Prose Studio（Markdown 仕様書の論理検査）](#8-prose-studiomarkdown-仕様書の論理検査)
-  - [9. MCP Sync](#9-mcp-sync)
-  - [10. Harness Doctor IDE（7領域43ルールのハーネス環境診断）](#10-harness-doctor-ide7領域43ルールのハーネス環境診断)
-  - [11. PR レビュー診断（繰り返す指摘をチェックに置き換える）](#11-pr-レビュー診断繰り返す指摘をチェックに置き換える)
+  - [1. ハーネスエディタと AI パネル](#1-ハーネスエディタと-ai-パネル)
+  - [2. System Topology Canvas（全体配線図）](#2-system-topology-canvas全体配線図)
+  - [3. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）](#3-autonomous-loop--workflow-studio自律ループ設計コンパイラ)
+  - [4. Context & Bundle Workbench（文脈階層＆バンドル統合編集）](#4-context--bundle-workbench文脈階層バンドル統合編集)
+  - [5. Guardrails & Hook Pipeline（決定論的フック・安全境界）](#5-guardrails--hook-pipeline決定論的フック安全境界)
+  - [6. Execution Lab & Diagnostics（診断・ライブ実行ラボ）](#6-execution-lab--diagnostics診断ライブ実行ラボ)
+  - [7. 横断 Diff レビュー・スナップショット・3 つの実行形態](#7-横断-diff-レビュースナップショット3-つの実行形態)
+  - [8. Spec Studio（meta-lang 仕様エディタ）](#8-spec-studiometa-lang-仕様エディタ)
+  - [9. Prose Studio（Markdown 仕様書の論理検査）](#9-prose-studiomarkdown-仕様書の論理検査)
+  - [10. MCP Sync](#10-mcp-sync)
+  - [11. Harness Doctor IDE（7領域43ルールのハーネス環境診断）](#11-harness-doctor-ide7領域43ルールのハーネス環境診断)
+  - [12. PR レビュー診断（繰り返す指摘をチェックに置き換える）](#12-pr-レビュー診断繰り返す指摘をチェックに置き換える)
 - [🚀 インストール](#-インストール)
 - [📖 使い方](#-使い方)
   - [スタジオでの作業フロー](#スタジオでの作業フロー)
@@ -87,11 +88,23 @@
 
 ## ✨ 機能
 
-### 1. System Topology Canvas（全体配線図）
+### 1. ハーネスエディタと AI パネル
+- **ファイルから始める編集**: 指示書・ルール・スキル・サブエージェント・コマンド・フック・MCP・ワークフロー・仕様を役割ごとに並べ、タブで開きます。`⌘P` でファイル、`⌘⇧P` でコマンド、`⌘⇧F` でハーネス全体の検索と置換ができます。
+- **書きながら分かる**: `@path`・スキル・コマンド・MCP の参照を補完し、`F12` か `⌘クリック` で参照先を開きます。リンク切れや frontmatter の不備はその場に表示し、トークン数の増減も出します。
+- **AI に頼む（`⌘L` / `⌘K`）**: 会話で変更を頼む、または選んだ行だけを書き換えます。提案はエディタ内の差分として届き、1 か所ずつ採用・却下できます。AI は読み取り専用で動き、適用するまでファイルは変わりません。`claude` CLI へのログインが必要です。
+- **確認してから書き込む**: `⌘S` で差分を確認し、もう一度 `⌘S`（または `⌘↵`）で適用します。適用後の通知から元に戻せます。下書き・タブ・会話は再起動しても残ります。
+
+<p align="center">
+  <img src="docs/images/editor.png" alt="ハーネスエディタ: ファイル一覧、AI の提案の差分、AI パネル" width="880">
+  <br>
+  <sub>ハーネスエディタ — AI の提案をエディタ内の差分で確認し、1 か所ずつ採用・却下する</sub>
+</p>
+
+### 2. System Topology Canvas（全体配線図）
 - **5 つの論理スイムレーン**: `Context Hierarchy` → `Entrypoints (Commands)` → `Agents & Loops` → `Skill Bundles` → `Guardrails & MCP` で自動整列。自由なパン・ズーム・ミニマップ・問題ノードのみのフィルタに対応します。
 - **ドラッグによる直接配線**: `Context → Context` を繋げば `@path` インポートを挿入、`Agent → Skill` でスキル参照を追記、`Agent → MCP` で `mcp__<name>__*` 権限を付与、`Command → Workflow/Agent/Skill` で起動経路を結線します。
 - **リアルタイム診断オーバーレイ**: リンク切れ `@import`、孤立スキル、ツール無制限継承エージェント、環境変数誤記フックをキャンバス上のバッジとエッジ色で即座に識別できます。
-- **クイック作成（`Cmd+K`）**: テンプレート付きで新規 Skill Bundle（`SKILL.md`＋`scripts/`＋`references/`）・Subagent・Loop Graph・Guardrail Hook・Rule・Command・MCP をその場で生成します。
+- **クイック作成（`⌘⇧P`）**: テンプレート付きで新規 Skill Bundle（`SKILL.md`＋`scripts/`＋`references/`）・Subagent・Loop Graph・Guardrail Hook・Rule・Command・MCP をその場で生成します。
 
 <p align="center">
   <img src="docs/images/topology.png" alt="CC Harness Studio の System Topology Canvas: 5スイムレーン全体配線図とリアルタイム診断" width="880">
@@ -99,7 +112,7 @@
   <sub>System Topology Canvas — 5 つのスイムレーンでハーネス全体を俯瞰し、ドラッグ配線やリンク切れ・権限過多の即時診断を行う（サンプル: <code>examples/pocket-ledger</code>）</sub>
 </p>
 
-### 2. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）
+### 3. Autonomous Loop & Workflow Studio（自律ループ設計＆コンパイラ）
 - **「死んだ図」ではない実行可能なループグラフ**: `Trigger`, `ContextPrime`, `ActionStep`, `SkillInvoke`, `AgentDelegate`, `ScriptGate`, `CriticGate`, `HumanGate`, `End` の各ノードと、アニメーション付きフィードバック辺をビジュアルに組み立てられます。
 - **ファーストクラスの `LoopFrame` 制御契約**: 最大反復回数（`max_iterations`）、終了条件（`exit_condition`）、コンテキスト汚染防止策（`fresh_subagent` / `progress_ledger` / `shared_window`）、進捗台帳ファイル（`progress_file`）、上限到達時のエスカレーション先をフォームで定義できます。
 - **プロジェクトスクリプト自動検出**: `package.json` や `Cargo.toml` のテスト・Lint・マイグレーションコマンドを自動検出し、1 クリックで `ScriptGate` として追加できます。
@@ -115,7 +128,7 @@
   <sub>Autonomous Loop Studio — 反復上限や進捗台帳を持つ <code>LoopFrame</code> と <code>ScriptGate</code> / <code>CriticGate</code> / <code>HumanGate</code> を組み、実行可能なコマンド＆検証スクリプトへコンパイルする</sub>
 </p>
 
-### 3. Context & Bundle Workbench（文脈階層＆バンドル統合編集）
+### 4. Context & Bundle Workbench（文脈階層＆バンドル統合編集）
 - **Context Stack Simulator & Token Budget Waterfall**: リポジトリ内の任意ファイルパス（例: `packages/api/src/index.ts`）と想定タスクを入れると、ルート `AGENTS.md` / `CLAUDE.md` → 全スキルメタデータ → MCP スキーマ → 親ディレクトリ `AGENTS.md` → 一致する `.claude/rules/*.md` → `@import` 再帰展開 → 発火した `SKILL.md` 本文の読込順とトークン内訳を可視化します。
 - **重複・矛盾ディテクタ＆統合リファクタ**: `AGENTS.md` と `CLAUDE.md` の重複率を検出し、`CLAUDE.md` を `@AGENTS.md` 参照＋Claude 固有差分のみへ 1 クリック統合できます。
 - **Capability Bundle 一体型エディタ**: `SKILL.md` と同梱の `scripts/*.sh`, `scripts/*.py`, `references/*`, `examples/*` をタブ付き **CodeMirror 6**（Markdown / Shell / Python / JSON / YAML、日本語 IME 完全対応）で一体編集・スクリプト追加できます。
@@ -127,7 +140,7 @@
   <sub>Context Stack Simulator — 対象ファイルごとの合成トークン予算・Glob ルール・再帰 <code>@import</code> 展開・発火スキルを可視化し、<code>@AGENTS.md</code> への統合もワンクリックで実行</sub>
 </p>
 
-### 4. Guardrails & Hook Pipeline（決定論的フック・安全境界）
+### 5. Guardrails & Hook Pipeline（決定論的フック・安全境界）
 - **6 段階ライフサイクル・パイプライン**: `SessionStart` → `UserPromptSubmit` → `PreToolUse` → `PostToolUse` → `SubagentStop` → `Stop` の各段階フックと `permissions.allow` / `deny` を GUI で編集できます（`.claude/settings.json` の未知キーは破壊しません）。
 - **フック・テストベンチ**: 模擬ツール呼び出し JSON（例: `Edit` で `packages/api/drizzle/0001.sql` を変更）を標準入力へ流してフックスクリプトをサンドボックス実行し、`ALLOWED (exit 0)` / `BLOCKED (exit 2 + AI への stderr フィードバック)` / `$CLAUDE_FILE_PATHS` 誤記ヒントをその場で検証します。
 - **Soft-to-Hard Rule Compiler**: `AGENTS.md` / `CLAUDE.md` に自然言語で書かれた禁止・必須ルール（「`packages/api/drizzle/` を手編集しない」「`.env` をコミットしない」「完了前に `pnpm test` を通す」等）を抽出し、実フックスクリプトの中身まで照合した上で、未保護ルールを決定論的フックスクリプト＋`settings.json` エントリへ自動変換します。
@@ -138,7 +151,7 @@
   <sub>Guardrails & Hook Pipeline — 6 段階フックの視覚編集、模擬ペイロードによるサンドボックス検証、自然言語ルールから決定論的ガードレールへの昇華</sub>
 </p>
 
-### 5. Execution Lab & Diagnostics（診断・ライブ実行ラボ）
+### 6. Execution Lab & Diagnostics（診断・ライブ実行ラボ）
 - **Actionable Harness Diagnostics**: 曖昧な総合点数ではなく、`Blocker` / `Warning` / `Optimization` 別に具体的な構造欠陥を列挙し、全項目に「対象画面で開く」と自動修復可能な項目の「Quick Fix 差分を生成」を直結しています。
 - **読み取り専用隔離 AI 共同設計ラボ**: ローカルの `claude -p --output-format stream-json` を読み取り専用隔離で起動し、AI が今どのファイルを読み・どのツールを呼んでいるかを下部ライブトレースでリアルタイム観測しながら、ハーネス監査・改善差分提案・自律ループ設計を行えます。
 
@@ -148,12 +161,12 @@
   <sub>Execution Lab & Diagnostics — 重要度別の構造診断から 1 クリック Quick Fix 差分生成、読み取り専用隔離 AI 監査のライブ観測までを一画面で完結</sub>
 </p>
 
-### 6. 横断 Diff レビュー・スナップショット・3 つの実行形態
-- **複数ファイル横断 Hunk Diff ドロワー**: 配線・コンパイル・編集・Quick Fix・AI 提案はすべて事前に統一 Diff で確認でき、ファイル単位の採否チェックボックスで適用対象を選べます。
+### 7. 横断 Diff レビュー・スナップショット・3 つの実行形態
+- **複数ファイル横断の差分確認**: 配線・コンパイル・編集・Quick Fix・AI 提案はすべて事前に統一 Diff で確認でき、ファイル単位と変更箇所単位のチェックボックスで適用対象を選べます。
 - **自動スナップショット＆1 クリック復元**: 適用ごとに変更前の状態を Git ツリー外へ自動保存し、いつでもワンクリックで任意の世代へ戻せます。
 - **3 つの起動形態**: 約 6.7 MB の macOS ネイティブ `.app`（WKWebView）、ローカル Web スタジオ（`studio`）、CI 向けヘッドレス CLI（`check` / `compile` / `run`）。
 
-### 7. Spec Studio（meta-lang 仕様エディタ）
+### 8. Spec Studio（meta-lang 仕様エディタ）
 システムの「意図」を [meta-lang](https://github.com/karamage/meta-lang)（`*.meta`）の構造化データとして書けます。型・決定表・状態機械・時相法則・コンポーネント・ADR を記述すると、**入力するそばから証明されます**。
 
 - **キー入力ごとの形式検証**: 本物の meta-lang コンパイラをプロセス内で実行します（一般的な仕様で 1〜5 ms）。決定表は網羅性と排他性を証明し、状態機械は全状態空間をモデル検査し、`always` / `leads_to` / `reachable` などの時相性質を検証します。エラーは `uncovered input: (category: Travel, used: 0)` のような反例付きでエディタ上に出ます。
@@ -181,7 +194,7 @@
 > [!TIP]
 > `examples/pocket-ledger` を開いて **Spec** を選んでください。このサンプルを書いている最中に、検証器が実際のバグを見つけました。`approve_void` に `fair` を付け忘れていたため、「保留中のエントリはいずれ確定する」が永遠に成り立たない実行が存在したのです。キーワード 1 つで直りました。Spec Studio は、こうした誤りをコードを書く前に見つけます。
 
-### 8. Prose Studio（Markdown 仕様書の論理検査）
+### 9. Prose Studio（Markdown 仕様書の論理検査）
 形式仕様を書くチームは多くありませんが、`spec.md` ならどのチームでも書いています。Prose Studio は [rubicon](https://github.com/karamage/rubicon) をプロセス内で動かし、普段どおりの Markdown（日本語・英語）をプログラムとして検査します。要件 ID・RFC 2119 の助動詞・用語集・判定表・状態遷移表・Gherkin シナリオを型付きの IR に持ち上げ、表は meta-lang で**証明**します。入力のたびに走り、LLM もネットワークも使いません。
 
 - **57 の決定論的ルールをエディタ上に表示**: 要件 ID の重複・未定義参照、曖昧な語（`適切に`・`速やかに`）、閉じていない列挙（`など`）、未決のプレースホルダ（`未定`・`TBD`）、用語集にない語、矛盾する数値制約（「12文字以上」と「8文字以下」）、1 文に助動詞が 2 つある要件などを検出します。各検出にはコードと理由が付き、安全に直せるものには Quick Fix があります（評価順の行を挿入、表記ゆれを一括統一、助動詞を大文字化、この行だけ無視）。
@@ -210,7 +223,7 @@
 > [!TIP]
 > 任意のリポジトリを開いて **Prose** を選び、「壊れた仕様（日本語デモ）」テンプレートを開いてください。普通の文章に 12 個の論理エラーが紛れ込んだ、課金仕様書の例です。
 
-### 9. MCP Sync
+### 10. MCP Sync
 
 Claude Code・Codex・Gemini CLI のプロジェクト設定を比較します。**MCP** 画面で不足している定義を選び、差分を確認してスナップショット付きで適用できます。競合する定義や各ツール固有の設定はそのまま残します。
 
@@ -227,7 +240,7 @@ CI では `cargo install --locked --path crates/hc-mcp` で CLI をインスト�
 
 [ブラウザで試す](https://karamage.github.io/cc-harness-studio/ja/#mcp) · [CLI の使い方と注意点（英語）](examples/mcp-drift/README.md) · [設計判断と CC Switch の調査結果](docs/mcp-design.ja.md)
 
-### 10. Harness Doctor IDE（7領域43ルールのハーネス環境診断）
+### 11. Harness Doctor IDE（7領域43ルールのハーネス環境診断）
 
 AI エージェントに開発を任せる前に、リポジトリのハーネス環境が十分に整っているかを IDE 上で一括診断・修正できます。**[harness-doctor](https://github.com/karamage/harness-doctor)**（`v0.2.0`）をプロセス内へ直接統合し、**7 領域（指示とSkills / 開発環境 / 検証可能な仕様 / テストとCI / 設定と変更管理 / 反復の上限と引き継ぎ / 後から確認できる記録）・43 ルール**を静的・読み取り専用・通信ゼロで検査します。
 
@@ -243,7 +256,7 @@ AI エージェントに開発を任せる前に、リポジトリのハーネ�
   <sub>Harness Doctor IDE — <code>examples/pocket-ledger</code> の 7 領域 43 ルールを静的診断し、<code>AGENTS.md</code> 22 行目の参照切れへ直接ジャンプしてインライン修正や 1 クリック Quick Fix を適用できる</sub>
 </p>
 
-### 11. PR レビュー診断（繰り返す指摘をチェックに置き換える）
+### 12. PR レビュー診断（繰り返す指摘をチェックに置き換える）
 
 レビューで何度も出る指摘を見つけ、Linter・CI・フック・テストに置き換えるための機能です。**PR診断** 画面と `review` コマンドは、GitHub CLI（`gh`）で直近の PR を読み取り、似た指摘をまとめて改善バックログを作ります。
 
@@ -323,8 +336,8 @@ open "target/CC Harness Studio.app"
 ```
 
 1. **最初の1件を確認する。** `cargo run -p cc-harness-studio -- desktop examples/pocket-ledger` で同梱サンプルを開きます。メインコンソールは通常診断とDoctorの結果をまとめて表示します。先頭のボタンを押すと、参照切れがある `AGENTS.md` の22行目を確認できます。
-2. **次の作業を選ぶ。** 「今回は保留」で項目を一時的に外せます。「すべて見る」では優先度・診断元・影響範囲・対応方法で絞り込めます。「すべての機能」と **Cmd+K** から10画面を開けます。`?view=topology` などの直接リンクも使えます。
-3. **差分を確認する。** 「修正差分を見る」ではファイルは変更されません。下部の「変更 Diff レビュー」で内容と対象ファイルを確認し、「スナップショット保存して適用」を押すと、コンソールの診断結果が更新されます。
+2. **次の作業を選ぶ。** 「今回は保留」で項目を一時的に外せます。「すべて見る」では優先度・診断元・影響範囲・対応方法で絞り込めます。「すべての機能」と 左端のアイコン、**⌘⇧P** から各画面を開けます。`?view=topology` などの直接リンクも使えます。
+3. **差分を確認する。** 「修正差分を見る」ではファイルは変更されません。下部の「変更の確認」で内容と対象ファイルを確認し、「適用」を押すと、コンソールの診断結果が更新されます。
 
 ### 直近の PR レビューを診断する
 
@@ -473,10 +486,11 @@ cc-harness-studio/
 │   ├── public/                # アプリアイコン・ファビコン
 │   └── src/
 │       ├── views/             # ConsoleView / TopologyView / DoctorView / LoopsView / ContextWorkbenchView / McpView / GuardrailsView / ExecutionLabView / SpecStudioView / ProseStudioView
+│       ├── workbench/         # ハーネスエディタ・AI パネル・下のパネル・ステータスバー
 │       ├── doctor/            # Harness Doctor API・行ハイライト付き CodeMirror 6 エディタ・SARIF/Prompt/CI 出力モーダル
 │       ├── spec/              # meta-lang の CodeMirror 言語定義・決定表モデル・証明／状態機械／決定表／ゲート／出力パネル
 │       ├── prose/             # Markdown 仕様書向け CodeMirror 拡張・Quick Fix・診断／要件／モデル／ゲート／互換性パネル
-│       └── components/        # CodeEditor (CM6) / DiffDrawer / NodeInspector / CommandPalette
+│       └── components/        # CodeEditor (CM6) / DraftEditor / NodeInspector / CommandPalette
 ├── examples/pocket-ledger/    # 実践サンプル（階層ルール・同梱スクリプト・PreToolUse フック・自律ループ）
 └── scripts/                   # bundle.sh（.app パッケージング）、gen_icon.py（アイコン生成）
 ```

@@ -127,10 +127,26 @@ pub fn build_readonly_claude_args(
     repo: Option<&Path>,
     model: &ModelChoice,
 ) -> Vec<String> {
+    let mut args = vec!["-p".into(), prompt.into()];
+    args.extend(readonly_flags(repo, model));
+    args.push("--json-schema".into());
+    args.push(schema.into());
+    args
+}
+
+/// 会話用の引数。長いプロンプトを渡せるよう本文は標準入力から読み、応答は部分テキストごとに受け取る。
+/// 権限の境界は `build_readonly_claude_args` と同じ。
+pub fn build_readonly_chat_args(repo: &Path, model: &ModelChoice) -> Vec<String> {
+    let mut args = vec!["-p".into()];
+    args.extend(readonly_flags(Some(repo), model));
+    args.push("--include-partial-messages".into());
+    args
+}
+
+/// すべての `claude -p` 実行で共通の、読み取り専用の権限境界。
+fn readonly_flags(repo: Option<&Path>, model: &ModelChoice) -> Vec<String> {
     let tools = if repo.is_some() { "Read,Grep,Glob" } else { "" };
     let mut args: Vec<String> = vec![
-        "-p".into(),
-        prompt.into(),
         "--restricted".into(),
         "--strict-mcp-config".into(),
         "--tools".into(),
@@ -140,8 +156,6 @@ pub fn build_readonly_claude_args(
         "--settings".into(),
         LOCKDOWN_SETTINGS.into(),
         "--no-session-persistence".into(),
-        "--json-schema".into(),
-        schema.into(),
         "--output-format".into(),
         "stream-json".into(),
         "--verbose".into(),
@@ -680,15 +694,21 @@ mod tests {
 
     #[test]
     fn claude_args_strictly_enforce_readonly_boundary() {
-        let args = build_readonly_claude_args("audit", "{}", Some(Path::new("/repo")), &ModelChoice::Sonnet);
-        let joined = args.join(" ");
-        assert!(joined.contains("--restricted --strict-mcp-config"));
-        assert!(joined.contains("--tools Read,Grep,Glob"));
-        assert!(joined.contains("--permission-mode dontAsk"));
-        assert!(joined.contains("--output-format stream-json"));
-        let non_settings: Vec<_> = args.iter().filter(|a| *a != LOCKDOWN_SETTINGS).collect();
-        for banned in ["Write", "Edit", "Bash", "WebFetch"] {
-            assert!(!non_settings.iter().any(|a| a.contains(banned)), "banned tool found: {banned}");
+        let repo = Path::new("/repo");
+        for args in [
+            build_readonly_claude_args("audit", "{}", Some(repo), &ModelChoice::Sonnet),
+            build_readonly_chat_args(repo, &ModelChoice::Sonnet),
+        ] {
+            let joined = args.join(" ");
+            assert!(joined.contains("--restricted --strict-mcp-config"));
+            assert!(joined.contains("--tools Read,Grep,Glob"));
+            assert!(joined.contains("--permission-mode dontAsk"));
+            assert!(joined.contains("--output-format stream-json"));
+            assert!(args.iter().any(|a| a == LOCKDOWN_SETTINGS));
+            let non_settings: Vec<_> = args.iter().filter(|a| *a != LOCKDOWN_SETTINGS).collect();
+            for banned in ["Write", "Edit", "Bash", "WebFetch"] {
+                assert!(!non_settings.iter().any(|a| a.contains(banned)), "banned tool found: {banned}");
+            }
         }
     }
 

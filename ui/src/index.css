@@ -1,6 +1,17 @@
 @import "tailwindcss";
 @import "@xyflow/react/dist/style.css";
 
+/* 画面の面と線の色。新しい部品はここの名前だけを使う */
+@theme {
+  --color-base: #090b10;
+  --color-panel: #0c1018;
+  --color-raise: #131927;
+  --color-float: #121927;
+  --color-hover: #1a2234;
+  --color-line: #192030;
+  --color-line-strong: #2a3650;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -90,4 +101,80 @@
 }
 .cm-scroller {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+}
+
+/* エディタ内の差分ボタン */
+.wb-chunk-btn {
+  font: 500 11px system-ui, sans-serif;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid #2a3650;
+  background: #1b2436;
+  color: #d5dbe7;
+  cursor: pointer;
+}
+.wb-chunk-btn:hover {
+  background: #26324a;
+}
+.wb-chunk-btn[data-kind='accept'] {
+  background: #059669;
+  border-color: #10b981;
+  color: #fff;
+}
+.wb-chunk-btn[data-kind='accept']:hover {
+  background: #0fa577;
+}
+
+/* 参照先のプレビュー */
+.wb-ref-tip {
+  max-width: 520px;
+  font-family: system-ui, sans-serif;
+}
+.wb-ref-tip-head {
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  border-bottom: 1px solid #1f2a40;
+}
+.wb-ref-tip pre {
+  margin: 0;
+  padding: 8px 12px;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  color: #b6c0d2;
+}
+.wb-ref-tip-foot {
+  padding: 5px 12px;
+  font-size: 10.5px;
+  color: #94a3b8;
+  border-top: 1px solid #1f2a40;
+}
+
+/* ジャンプ先の行を一瞬だけ光らせる */
+@keyframes wb-flash {
+  from {
+    background-color: rgba(99, 102, 241, 0.4);
+  }
+}
+.wb-flash {
+  animation: wb-flash 1.4s ease-out;
+}
+
+/* キーボード操作の位置を必ず見せる */
+:where(button, a, [role='treeitem'], [role='tab'], select):focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

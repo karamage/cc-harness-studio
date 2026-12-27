@@ -9,7 +9,6 @@ import {
   Package,
   Play,
   Plus,
-  Save,
   Sparkles,
   Terminal,
 } from 'lucide-react';
@@ -20,7 +19,7 @@ import type {
   SkillBundle,
   ToolPermissionMatrix,
 } from '../types';
-import { CodeEditor } from '../components/CodeEditor';
+import { DraftEditor } from '../components/DraftEditor';
 import { useI18n } from '../i18n';
 
 interface ContextWorkbenchViewProps {
@@ -61,9 +60,7 @@ export function ContextWorkbenchView({
 
   // Bundle editor state
   const [selectedSkillName, setSelectedSkillName] = useState<string>(graph.skills[0]?.name || '');
-  const [activeBundleFilePath, setActiveBundleFilePath] = useState<string>('');
-  const [editorText, setEditorText] = useState<string>('');
-  const [editorLang, setEditorLang] = useState<string>('markdown');
+  const [bundleFile, setBundleFile] = useState<string>('');
   const [newScriptName, setNewScriptName] = useState<string>('');
 
   // Agent matrix local edits
@@ -107,18 +104,9 @@ export function ContextWorkbenchView({
   const activeSkill: SkillBundle | null =
     graph.skills.find((s) => s.name === selectedSkillName) ?? graph.skills[0] ?? null;
 
-  useEffect(() => {
-    if (!activeSkill) return;
-    setActiveBundleFilePath(activeSkill.skill_md_path);
-    setEditorText(activeSkill.raw_content);
-    setEditorLang('markdown');
-  }, [activeSkill?.name, graph.scanned_at]);
-
-  const selectBundleFile = (relPath: string, content: string, lang: string) => {
-    setActiveBundleFilePath(relPath);
-    setEditorText(content);
-    setEditorLang(lang);
-  };
+  // 選んだファイルが別のスキルのもの、または無くなったときは SKILL.md に戻す
+  const bundleFiles = activeSkill ? [...activeSkill.scripts, ...activeSkill.references, ...activeSkill.examples].map((f) => f.rel_path) : [];
+  const activeBundleFilePath = bundleFiles.includes(bundleFile) ? bundleFile : (activeSkill?.skill_md_path ?? '');
 
   const createBundledScript = async () => {
     if (!activeSkill || !newScriptName.trim()) return;
@@ -444,32 +432,13 @@ export function ContextWorkbenchView({
                         {t('context.bundle.addScript')}
                       </button>
                     </div>
-                    <button
-                      onClick={() =>
-                        onPreviewFileEdit(
-                          activeBundleFilePath,
-                          editorText,
-                          t('context.bundle.editTitle', { path: activeBundleFilePath }),
-                        )
-                      }
-                      className="px-3 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5"
-                    >
-                      <Save className="w-3.5 h-3.5" />
-                      {t('context.bundle.diffPreview')}
-                    </button>
                   </div>
                 </div>
 
                 {/* バンドル内ファイルタブ */}
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <button
-                    onClick={() =>
-                      selectBundleFile(
-                        activeSkill.skill_md_path,
-                        activeSkill.raw_content,
-                        'markdown',
-                      )
-                    }
+                    onClick={() => setBundleFile(activeSkill.skill_md_path)}
                     className={`px-2.5 py-1 rounded-md text-xs font-mono flex items-center gap-1.5 ${
                       activeBundleFilePath === activeSkill.skill_md_path
                         ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/50'
@@ -482,7 +451,7 @@ export function ContextWorkbenchView({
                   {activeSkill.scripts.map((f) => (
                     <button
                       key={f.rel_path}
-                      onClick={() => selectBundleFile(f.rel_path, f.content, f.language)}
+                      onClick={() => setBundleFile(f.rel_path)}
                       className={`px-2.5 py-1 rounded-md text-xs font-mono flex items-center gap-1.5 ${
                         activeBundleFilePath === f.rel_path
                           ? 'bg-amber-500/20 text-amber-200 border border-amber-500/50'
@@ -497,7 +466,7 @@ export function ContextWorkbenchView({
                   {activeSkill.references.map((f) => (
                     <button
                       key={f.rel_path}
-                      onClick={() => selectBundleFile(f.rel_path, f.content, f.language)}
+                      onClick={() => setBundleFile(f.rel_path)}
                       className={`px-2.5 py-1 rounded-md text-xs font-mono flex items-center gap-1.5 ${
                         activeBundleFilePath === f.rel_path
                           ? 'bg-sky-500/20 text-sky-200 border border-sky-500/50'
@@ -511,7 +480,7 @@ export function ContextWorkbenchView({
                   {activeSkill.examples.map((f) => (
                     <button
                       key={f.rel_path}
-                      onClick={() => selectBundleFile(f.rel_path, f.content, f.language)}
+                      onClick={() => setBundleFile(f.rel_path)}
                       className={`px-2.5 py-1 rounded-md text-xs font-mono flex items-center gap-1.5 ${
                         activeBundleFilePath === f.rel_path
                           ? 'bg-violet-500/20 text-violet-200 border border-violet-500/50'
@@ -524,20 +493,8 @@ export function ContextWorkbenchView({
                 </div>
               </div>
 
-              {/* CodeMirror 6 エディタ */}
-              <div className="flex-1 min-h-0 p-3">
-                <CodeEditor
-                  value={editorText}
-                  language={editorLang}
-                  onChange={setEditorText}
-                  onSave={() =>
-                    void onPreviewFileEdit(
-                      activeBundleFilePath,
-                      editorText,
-                      t('context.bundle.editTitle', { path: activeBundleFilePath }),
-                    )
-                  }
-                />
+              <div className="min-h-0 flex-1">
+                <DraftEditor path={activeBundleFilePath} />
               </div>
             </div>
           ) : (

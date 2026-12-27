@@ -59,17 +59,18 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 - [🌟 Overview](#-overview)
 - [🆚 How it differs](#-how-it-differs)
 - [✨ Features](#-features)
-  - [1. System Topology Canvas](#1-system-topology-canvas)
-  - [2. Autonomous Loop & Workflow Studio](#2-autonomous-loop--workflow-studio)
-  - [3. Context & Bundle Workbench](#3-context--bundle-workbench)
-  - [4. Guardrails & Hook Pipeline](#4-guardrails--hook-pipeline)
-  - [5. Execution Lab & Diagnostics](#5-execution-lab--diagnostics)
-  - [6. Multi-File Diff, Snapshots & Hybrid Runtime](#6-multi-file-diff-snapshots--hybrid-runtime)
-  - [7. Spec Studio — a live editor for meta-lang specifications](#7-spec-studio--a-live-editor-for-meta-lang-specifications)
-  - [8. Prose Studio — a logic checker for the Markdown specs you already write](#8-prose-studio--a-logic-checker-for-the-markdown-specs-you-already-write)
-  - [9. MCP Sync](#9-mcp-sync)
-  - [10. Harness Doctor IDE — 7-area, 43-rule static readiness check](#10-harness-doctor-ide--7-area-43-rule-static-readiness-check)
-  - [11. PR Review Diagnosis — turn repeated review comments into checks](#11-pr-review-diagnosis--turn-repeated-review-comments-into-checks)
+  - [1. Harness Editor and AI panel](#1-harness-editor-and-ai-panel)
+  - [2. System Topology Canvas](#2-system-topology-canvas)
+  - [3. Autonomous Loop & Workflow Studio](#3-autonomous-loop--workflow-studio)
+  - [4. Context & Bundle Workbench](#4-context--bundle-workbench)
+  - [5. Guardrails & Hook Pipeline](#5-guardrails--hook-pipeline)
+  - [6. Execution Lab & Diagnostics](#6-execution-lab--diagnostics)
+  - [7. Multi-File Diff, Snapshots & Hybrid Runtime](#7-multi-file-diff-snapshots--hybrid-runtime)
+  - [8. Spec Studio — a live editor for meta-lang specifications](#8-spec-studio--a-live-editor-for-meta-lang-specifications)
+  - [9. Prose Studio — a logic checker for the Markdown specs you already write](#9-prose-studio--a-logic-checker-for-the-markdown-specs-you-already-write)
+  - [10. MCP Sync](#10-mcp-sync)
+  - [11. Harness Doctor IDE — 7-area, 43-rule static readiness check](#11-harness-doctor-ide--7-area-43-rule-static-readiness-check)
+  - [12. PR Review Diagnosis — turn repeated review comments into checks](#12-pr-review-diagnosis--turn-repeated-review-comments-into-checks)
 - [🚀 Installation](#-installation)
 - [📖 Usage](#-usage)
   - [Studio workflow](#studio-workflow)
@@ -87,11 +88,23 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
 
 ## ✨ Features
 
-### 1. System Topology Canvas
+### 1. Harness Editor and AI panel
+- **File-first editing**: instructions, rules, skills, subagents, commands, hooks, MCP, workflows and specs are listed by role and open in tabs. `⌘P` finds files, `⌘⇧P` runs commands, and `⌘⇧F` searches and replaces across the harness.
+- **Feedback while you type**: completes references to `@path`, skills, commands and MCP servers, and opens the target with `F12` or `⌘click`. Broken links and frontmatter mistakes show inline, along with the change in token count.
+- **Ask AI (`⌘L` / `⌘K`)**: request a change in chat, or rewrite only the selected lines. Suggestions arrive as a diff in the editor, and you accept or reject each one. The AI is read-only, and no file changes until you apply. Requires a logged-in `claude` CLI.
+- **Review, then write**: `⌘S` shows the diff, and `⌘S` again (or `⌘↵`) applies it. You can undo from the notification. Drafts, tabs and chats survive a restart.
+
+<p align="center">
+  <img src="docs/images/editor.png" alt="Harness Editor with the file list, an AI suggestion shown as a diff, and the AI panel" width="880">
+  <br>
+  <sub>Harness Editor — review AI suggestions as a diff in the editor and accept or reject each one</sub>
+</p>
+
+### 2. System Topology Canvas
 - **5 logical swimlanes**: `Context Hierarchy` → `Entrypoints (Commands)` → `Agents & Loops` → `Skill Bundles` → `Guardrails & MCP` — auto-aligned on an interactive pan/zoom canvas with MiniMap and problem-only filter.
 - **Direct wiring**: drag a wire from `Context → Context` to insert `@path` imports, `Agent → Skill` to attach skill procedures, `Agent → MCP` to grant `mcp__<server>__*` tool permissions, or `Command → Workflow/Agent/Skill` to connect entrypoints.
 - **Live diagnostic overlays**: broken `@import` links, orphan skills, over-privileged agents, and buggy hooks light up directly on the graph.
-- **Quick create (`Cmd+K`)**: generate new Skill Bundles (with `scripts/` & `references/`), Subagents, Loop Graphs, Guardrail Hooks, Context Rules, Commands, or MCP Servers from templates in seconds.
+- **Quick create (`⌘⇧P`)**: generate new Skill Bundles (with `scripts/` & `references/`), Subagents, Loop Graphs, Guardrail Hooks, Context Rules, Commands, or MCP Servers from templates in seconds.
 
 <p align="center">
   <img src="docs/images/topology.png" alt="CC Harness Studio System Topology Canvas: 5 swimlanes showing Context Hierarchy, Entrypoints, Agents & Loops, Skill Bundles, and Guardrails & MCP with live diagnostics" width="880">
@@ -99,7 +112,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   <sub>System Topology Canvas — inspect all 5 harness gears, drag to wire dependencies, and spot broken imports or unrestricted agents at a glance. (Sample: <code>examples/pocket-ledger</code>)</sub>
 </p>
 
-### 2. Autonomous Loop & Workflow Studio
+### 3. Autonomous Loop & Workflow Studio
 - **Executable loop graphs, not dead diagrams**: visually compose `Trigger`, `ContextPrime`, `ActionStep`, `SkillInvoke`, `AgentDelegate`, `ScriptGate`, `CriticGate`, `HumanGate`, and `End` nodes with animated feedback edges.
 - **First-class `LoopFrame` semantics**: configure `max_iterations`, `exit_condition`, `context_isolation` (`fresh_subagent` / `progress_ledger` / `shared_window`), `progress_file`, and `escalation_target` so autonomous loops never spin forever.
 - **Auto-detected project scripts**: automatically discovers scripts from `package.json` and `Cargo.toml` for 1-click `ScriptGate` insertion.
@@ -115,7 +128,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   <sub>Autonomous Loop Studio — define bounded <code>LoopFrame</code> iterations, <code>ScriptGate</code> / <code>CriticGate</code> / <code>HumanGate</code> nodes, and compile into executable slash commands and gate scripts.</sub>
 </p>
 
-### 3. Context & Bundle Workbench
+### 4. Context & Bundle Workbench
 - **Context Stack Simulator & Token Budget Waterfall**: enter any repository file path (e.g. `packages/api/src/index.ts`) and a sample task prompt to see the exact load order and token breakdown — Root `AGENTS.md`/`CLAUDE.md`, Skill frontmatter index, MCP schema overhead, ancestor directory `AGENTS.md`, matching `.claude/rules/*.md` globs, recursive `@import` expansions, and triggered `SKILL.md` bodies.
 - **Duplication detector & 1-click consolidation**: detects overlap between `AGENTS.md` and `CLAUDE.md` and proposes consolidating `CLAUDE.md` into `@AGENTS.md` plus Claude-specific deltas.
 - **Capability Bundle Editor**: edit `SKILL.md` together with bundled `scripts/*.sh`, `scripts/*.py`, `references/*`, and `examples/*` inside a tabbed **CodeMirror 6** editor (Markdown / Shell / Python / JSON / YAML + native macOS IME).
@@ -127,7 +140,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   <sub>Context Stack Simulator — inspect exact token budgets, glob rules, recursive <code>@import</code> expansions, triggered skills, and 1-click <code>@AGENTS.md</code> deduplication.</sub>
 </p>
 
-### 4. Guardrails & Hook Pipeline
+### 5. Guardrails & Hook Pipeline
 - **6-stage lifecycle pipeline**: visually inspect and edit `SessionStart` → `UserPromptSubmit` → `PreToolUse` → `PostToolUse` → `SubagentStop` → `Stop` hooks alongside `permissions.allow` / `permissions.deny`.
 - **Sandboxed Hook Testbench**: feed simulated Claude Code JSON stdin payloads (e.g. `Edit` targeting `packages/api/drizzle/0001.sql`) to any hook command or `.harness/hooks/*.sh` script and immediately inspect the verdict (`ALLOWED exit 0`, `BLOCKED exit 2` + stderr feedback injected to AI, or error hints such as unset `$CLAUDE_FILE_PATHS`).
 - **Soft-to-Hard Rule Compiler**: scans `AGENTS.md` / `CLAUDE.md` for natural-language prohibitions and mandatory checks ("Never edit `packages/api/drizzle/` by hand", "Never commit `.env`", "Must pass `pnpm test`"), checks actual hook script contents to see whether they are enforced, and compiles unprotected Soft Rules into executable shell hooks + `.claude/settings.json` entries.
@@ -138,7 +151,7 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   <sub>Guardrails & Hook Pipeline — manage all 6 Claude Code hook stages, dry-run hooks against simulated JSON payloads, and compile natural-language rules into deterministic guardrails.</sub>
 </p>
 
-### 5. Execution Lab & Diagnostics
+### 6. Execution Lab & Diagnostics
 - **Actionable Harness Diagnostics**: replaces vague scores with concrete `Blocker` / `Warning` / `Optimization` items, each linked directly to the target view/node and a 1-click **Quick Fix** transaction when auto-fixable.
 - **Read-Only Isolated AI Co-Design (`claude -p --output-format stream-json`)**: run AI Harness Audit, AI Improvement Proposals, or AI Autonomous Loop Design while observing every read-only tool call in real time in the bottom Live Trace drawer. Proposed edits always route through the Hunk Diff reviewer.
 
@@ -148,12 +161,12 @@ Building an autonomous AI coding system is not about writing one big Markdown fi
   <sub>Execution Lab & Diagnostics — jump straight to broken nodes, generate 1-click Quick Fix diffs, or run read-only isolated AI audits with live stream-json tracing.</sub>
 </p>
 
-### 6. Multi-File Diff, Snapshots & Hybrid Runtime
+### 7. Multi-File Diff, Snapshots & Hybrid Runtime
 - **Unified Hunk Diff Drawer**: every mutation — wiring, compiling, form editing, Quick Fix, or AI proposal — stages a multi-file `TransactionPlan` with per-file checkboxes before touching disk.
 - **Automatic Snapshots & 1-Click Rollback**: every apply snapshots the prior state outside your Git tree so you can roll back any generation cleanly.
 - **3 Ways to Run**: native macOS `.app` (~6.7 MB via `tao`/`wry` WKWebView), local Web Studio (`studio`), or headless CI CLI (`check` / `compile` / `run`).
 
-### 7. Spec Studio — a live editor for meta-lang specifications
+### 8. Spec Studio — a live editor for meta-lang specifications
 Write the *intent* of your system as structured data in [meta-lang](https://github.com/karamage/meta-lang) (`*.meta`) — types, decision tables, state machines, temporal laws, components, ADRs — and watch it get **proved while you type**.
 
 - **Proof on every keystroke**: the real meta-lang compiler runs in-process (~1–5 ms for typical specs). Decision tables are proved exhaustive & disjoint, state machines are model-checked over their full state space, and temporal properties (`always` / `leads_to` / `reachable`) are verified. Errors land inline with the counterexample, e.g. `uncovered input: (category: Travel, used: 0)`.
@@ -181,7 +194,7 @@ Saving goes through the same `TransactionPlan` → Hunk Diff → snapshot pipeli
 > [!TIP]
 > Open `examples/pocket-ledger` and go to **Spec**. While writing that sample, the verifier caught a real bug: `approve_void` was not declared `fair`, so "every pending entry eventually settles" could fail forever. One keyword fixed it — that is the kind of mistake Spec Studio surfaces before code exists.
 
-### 8. Prose Studio — a logic checker for the Markdown specs you already write
+### 9. Prose Studio — a logic checker for the Markdown specs you already write
 Most teams will never write a formal spec, but they do write `spec.md`. Prose Studio runs [rubicon](https://github.com/karamage/rubicon) in-process and treats ordinary Markdown (Japanese or English) as a program: requirement IDs, RFC 2119 modals, glossary terms, decision tables, state-transition tables and Gherkin scenarios are lifted into a typed IR, and the tables are **proved** with meta-lang — on every keystroke, with no LLM and no network.
 
 - **57 deterministic rules, inline**: duplicate or dangling requirement IDs, vague words (`appropriately`, `適切に`, `速やかに`), open-ended lists (`etc.`, `など`), placeholders (`TBD`, `未定`), undefined terms, contradictory numeric constraints (`at least 12` vs `at most 8`), requirements with two modals, and more. Each finding carries a code, a "why", and a quick fix where one is safe (insert the policy line, unify a term everywhere, uppercase a modal, silence one line).
@@ -210,7 +223,7 @@ Analysis takes a few milliseconds for a typical spec. Saving uses the same `Tran
 > [!TIP]
 > Open any repository, choose **Prose**, and pick the *Broken spec* template. It is a realistic billing spec with twelve logic errors hidden in ordinary prose.
 
-### 9. MCP Sync
+### 10. MCP Sync
 
 Compare the project settings for Claude Code, Codex and Gemini CLI. Select missing definitions in the **MCP** view, review the additions and save a snapshot when applying. Conflicts and client-specific settings stay untouched.
 
@@ -227,7 +240,7 @@ For CI, install the CLI with `cargo install --locked --path crates/hc-mcp`. Run 
 
 [Try the demo](https://karamage.github.io/cc-harness-studio/#mcp) · [CLI guide and safeguards](examples/mcp-drift/README.md) · [Design notes (Japanese)](docs/mcp-design.ja.md)
 
-### 10. Harness Doctor IDE — 7-area, 43-rule static readiness check
+### 11. Harness Doctor IDE — 7-area, 43-rule static readiness check
 
 Audit how ready your repository is for autonomous coding agents before handing over the keyboard. Built directly on **[harness-doctor](https://github.com/karamage/harness-doctor)** (`v0.2.0`), the **Doctor** view runs **43 deterministic, read-only rules across 7 areas** (`Context & Skills`, `Environment`, `Specifications`, `Tests & CI`, `Guardrails`, `Loop Bounds`, and `Observability`) with zero network calls and zero subprocess execution — and turns every finding into an interactive IDE workflow:
 
@@ -243,7 +256,7 @@ Audit how ready your repository is for autonomous coding agents before handing o
   <sub>Harness Doctor IDE — inspect 7 areas / 43 static rules on <code>examples/pocket-ledger</code>, jump directly to highlighted line 22 of <code>AGENTS.md</code>, or apply sandboxed 1-click Quick Fixes with snapshot rollback.</sub>
 </p>
 
-### 11. PR Review Diagnosis — turn repeated review comments into checks
+### 12. PR Review Diagnosis — turn repeated review comments into checks
 
 Find the feedback your team gives again and again, and replace it with a linter rule, CI check, hook or test. The **PR Review** view and the `review` command read recent pull requests through the GitHub CLI (`gh`), group similar findings and build an improvement backlog.
 
@@ -322,8 +335,8 @@ Open a repository → Review the top finding → Inspect evidence or preview a f
 ```
 
 1. **Start with one finding.** Run `cargo run -p cc-harness-studio -- desktop examples/pocket-ledger`. The main console combines Studio and Doctor results. Open the first finding to inspect the missing reference on line 22 of `AGENTS.md`.
-2. **Choose what to do next.** Use **Defer** to set an item aside for this session, or **View all** to filter by priority, source, impact or action. **All tools** and **Cmd+K** open the ten workspaces. Existing links such as `?view=topology` still work.
-3. **Review changes.** Previewing a fix leaves the files untouched. Check the proposed changes in **Diff Review** before choosing **Apply with Snapshot**. The console refreshes after application.
+2. **Choose what to do next.** Use **Defer** to set an item aside for this session, or **View all** to filter by priority, source, impact or action. **All tools**, the icons on the left and **⌘⇧P** open every view. Existing links such as `?view=topology` still work.
+3. **Review changes.** Previewing a fix leaves the files untouched. Check the proposed changes in the **Review** panel before choosing **Apply**. The console refreshes after application.
 
 ### Diagnose recent PR reviews
 
@@ -474,10 +487,11 @@ cc-harness-studio/
 │   ├── public/                # App icon & favicon
 │   └── src/
 │       ├── views/             # TopologyView, DoctorView, LoopsView, ContextWorkbenchView, McpView, GuardrailsView, ExecutionLabView, SpecStudioView, ProseStudioView
+│       ├── workbench/         # Harness Editor, AI panel, bottom panel, status bar
 │       ├── doctor/            # Harness Doctor API client, line-highlighting CodeMirror 6 editor, SARIF/Prompt/CI export modal
 │       ├── spec/              # meta-lang CodeMirror language, table model, proof/machine/table/gate/export panels
 │       ├── prose/             # Markdown spec language extensions, quick fixes, health/requirements/models/gate/compat panels
-│       └── components/        # CodeEditor (CM6), DiffDrawer, NodeInspector, CommandPalette
+│       └── components/        # CodeEditor (CM6), DraftEditor, NodeInspector, CommandPalette
 ├── examples/pocket-ledger/    # Realistic monorepo sample harness (rules, bundled scripts, hooks, workflows)
 └── scripts/                   # bundle.sh (.app packaging), gen_icon.py (2x supersampled icon generator)
 ```

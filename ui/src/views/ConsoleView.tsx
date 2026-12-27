@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { NAV_ITEMS } from '../navigation';
+import { openInEditor } from '../workbench/open';
+import { describeImprovement } from '../workbench/problems';
 import type { PrReviewWorkspaceState } from '../pr-review/types';
 import type {
   AutoCandidate,
@@ -166,12 +168,7 @@ export function ConsoleView({
       const rule = rules.get(item.rule_id ?? '');
       const ref = d?.broken_import;
       const autoCandidate = autoCandidateByKey.get(item.key);
-      const title = ref
-        ? t('home.reference', { path: item.path })
-        : (d?.title ?? (locale === 'ja' ? rule?.title_ja : rule?.title_en) ?? item.title ?? item.code ?? item.path);
-      const detail = ref
-        ? t('home.missing', { ref: ref.raw_ref })
-        : (d?.detail ?? (locale === 'ja' ? rule?.message : rule?.message_en) ?? item.detail ?? '');
+      const { title, detail } = describeImprovement(item, d, rule, t, locale);
       const fixable = item.preview;
       const label = fixable
         ? t(rule?.id === 'CTX-001' ? 'home.create' : 'home.preview')
@@ -269,6 +266,11 @@ export function ConsoleView({
   const unavailable = !!error || loading || previewing;
 
   async function open(row: Row) {
+    // 場所が分かっている指摘は、その行をエディタで開く
+    if (!row.fixable && row.item.line && (row.rule || row.d?.broken_import)) {
+      openInEditor(row.item.path, row.item.line);
+      return;
+    }
     if (!row.fixable) {
       onNavigate(destination(row.item, row.d, !!row.rule), row.item);
       return;
@@ -311,10 +313,15 @@ export function ConsoleView({
           </div>
           <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-slate-400">
             {item.path && (
-              <span className="font-mono break-all">
+              <button
+                type="button"
+                title={locale === 'ja' ? 'エディタで開く' : 'Open in editor'}
+                onClick={() => openInEditor(item.path, item.line)}
+                className="break-all font-mono underline decoration-slate-600 underline-offset-2 hover:text-indigo-200"
+              >
                 {item.path}
                 {item.line ? ':' + item.line : ''}
-              </span>
+              </button>
             )}
             <span>{sourceText}</span>
             {evidence && <span className="font-mono">{evidence}</span>}
@@ -575,10 +582,15 @@ export function ConsoleView({
                 {first.item.path && (
                   <div className="mt-4 flex items-center gap-2 text-xs font-mono text-slate-300">
                     <FileCode2 size={15} className="text-slate-400 shrink-0" />
-                    <span className="break-all">
+                    <button
+                      type="button"
+                      title={locale === 'ja' ? 'エディタで開く' : 'Open in editor'}
+                      onClick={() => openInEditor(first.item.path, first.item.line)}
+                      className="break-all text-left underline decoration-slate-600 underline-offset-2 hover:text-indigo-200"
+                    >
                       {first.item.path}
                       {first.item.line ? ':' + first.item.line : ''}
-                    </span>
+                    </button>
                   </div>
                 )}
                 <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-400">
@@ -1223,7 +1235,7 @@ export function ConsoleView({
               ({ id, icon: Icon, group, labelKey, shortKey }, i) =>
                 id !== 'console' && (
                   <div key={id}>
-                    {NAV_ITEMS[i - 1]?.group !== group && (
+                    {id !== 'editor' && NAV_ITEMS[i - 1]?.group !== group && (
                       <h3 className="mt-4 mb-1 text-[11px] px-1 text-slate-400">{t(group)}</h3>
                     )}
                     <button

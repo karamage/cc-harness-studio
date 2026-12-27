@@ -46,34 +46,9 @@ fn md_link_re() -> &'static Regex {
     })
 }
 
-/// 指定リポジトリを走査し、Unified Harness Graph IR（`HarnessGraph`）を構築する。
-pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
-    let canonical = repo_root
-        .canonicalize()
-        .with_context(|| format!("リポジトリが開けません: {}", repo_root.display()))?;
-    let repo_name = canonical
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("repository")
-        .to_string();
-
-    let git_branch = detect_git_branch(&canonical);
-
-    let mut contexts: Vec<ContextLayer> = Vec::new();
-    let mut skills: Vec<SkillBundle> = Vec::new();
-    let mut mcps: Vec<McpServer> = Vec::new();
-    let mut agents: Vec<AgentRole> = Vec::new();
-    let mut commands: Vec<CommandEntry> = Vec::new();
-    let mut hooks: Vec<GuardrailHook> = Vec::new();
-    let mut permissions = PermissionPolicy {
-        source_path: ".claude/settings.json".to_string(),
-        ..Default::default()
-    };
-    let mut workflows: Vec<LoopGraph> = Vec::new();
-    let mut skill_dirs: HashSet<String> = HashSet::new();
-
-    // `.gitignore` を尊重しつつ `.claude`, `.harness`, `.mcp.json`, `.github`, `.cursor` の隠しディレクトリは必ず辿る
-    let walker = WalkBuilder::new(&canonical)
+/// `.gitignore` を尊重しつつ `.claude`, `.harness`, `.mcp.json`, `.github`, `.cursor` の隠しディレクトリは必ず辿る
+pub(crate) fn repo_walker(root: &Path) -> ignore::Walk {
+    WalkBuilder::new(root)
         .hidden(false)
         .max_depth(Some(MAX_WALK_DEPTH))
         .git_ignore(true)
@@ -102,7 +77,36 @@ pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
                     | ".gradle"
             )
         })
-        .build();
+        .build()
+}
+
+/// 指定リポジトリを走査し、Unified Harness Graph IR（`HarnessGraph`）を構築する。
+pub fn scan_repository(repo_root: &Path) -> Result<HarnessGraph> {
+    let canonical = repo_root
+        .canonicalize()
+        .with_context(|| format!("リポジトリが開けません: {}", repo_root.display()))?;
+    let repo_name = canonical
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("repository")
+        .to_string();
+
+    let git_branch = detect_git_branch(&canonical);
+
+    let mut contexts: Vec<ContextLayer> = Vec::new();
+    let mut skills: Vec<SkillBundle> = Vec::new();
+    let mut mcps: Vec<McpServer> = Vec::new();
+    let mut agents: Vec<AgentRole> = Vec::new();
+    let mut commands: Vec<CommandEntry> = Vec::new();
+    let mut hooks: Vec<GuardrailHook> = Vec::new();
+    let mut permissions = PermissionPolicy {
+        source_path: ".claude/settings.json".to_string(),
+        ..Default::default()
+    };
+    let mut workflows: Vec<LoopGraph> = Vec::new();
+    let mut skill_dirs: HashSet<String> = HashSet::new();
+
+    let walker = repo_walker(&canonical);
 
     let mut discovered_files: Vec<String> = Vec::new();
     for entry in walker.flatten() {
