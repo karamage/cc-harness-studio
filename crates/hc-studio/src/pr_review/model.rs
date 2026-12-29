@@ -14,6 +14,8 @@ pub struct PrReviewPreflight {
     pub remote_host: Option<String>,
     pub default_branch: Option<String>,
     pub claude_available: bool,
+    /// `claude` CLI を使えない理由（未導入・バージョン不足など）
+    pub claude_issue: Option<String>,
     pub warnings: Vec<String>,
 }
 

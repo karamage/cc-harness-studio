@@ -614,4 +614,5 @@ export interface AiPreflightStatus {
   available: boolean;
   binary_path: string | null;
   version: string | null;
+  issue: string | null;
 }

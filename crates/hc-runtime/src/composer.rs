@@ -6,6 +6,7 @@
 //! `hc_core::sandbox` を通して適用される。
 
 use crate::ai_runner::build_readonly_chat_args;
+use crate::claude_cli::resolve_claude;
 use anyhow::{Context, Result, anyhow, bail};
 use hc_core::files::{FileListing, check_content};
 use hc_core::i18n::{Locale, tr_loc};
@@ -145,7 +146,8 @@ async fn stream_turn(
 ) -> Result<()> {
     let prompt = build_prompt(graph, listing, req, locale);
     let cwd = tempfile::tempdir()?;
-    let mut child = Command::new("claude")
+    let claude = resolve_claude(locale).await?;
+    let mut child = Command::new(&claude.path)
         .args(build_readonly_chat_args(repo_root, model))
         .current_dir(cwd.path())
         .stdin(Stdio::piped())

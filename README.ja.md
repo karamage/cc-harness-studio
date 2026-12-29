@@ -295,7 +295,7 @@ Intel Mac 向けには、ファイル名の `arm64` が `x86_64` になった同
 
 - **macOS 13 以降**（Apple Silicon / Intel）
 - **Rust**（`stable`、`rust-toolchain.toml` で固定）および **Node.js 20 以降**
-- **[Claude Code](https://claude.com/claude-code)**（`claude`）— *任意*（AI 共同設計ラボ・AI 修正・PR レビュー診断の AI 機能を使う場合のみ必要）
+- **[Claude Code](https://claude.com/claude-code)**（`claude`）2.1.248 以降 — *任意*（AI 共同設計ラボ・AI 修正・PR レビュー診断の AI 機能を使う場合のみ必要）
 - **[GitHub CLI](https://cli.github.com/)**（`gh`）— *任意*（PR レビュー診断で実際の PR を調べる場合に必要）
 
 ### ソースからビルドする

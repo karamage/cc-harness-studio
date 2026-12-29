@@ -298,7 +298,7 @@ Release builds are signed with a Developer ID and notarized by Apple, so they op
 
 - **macOS 13+** (Apple Silicon or Intel) for the native `.app` bundle
 - **Rust** (`stable`, pinned via [rust-toolchain.toml](rust-toolchain.toml)) and **Node.js 20+**
-- **[Claude Code](https://claude.com/claude-code)** (`claude`) — *optional*; only required for AI features (AI Co-Design Lab, AI fixes and the AI options in PR Review Diagnosis)
+- **[Claude Code](https://claude.com/claude-code)** (`claude`) 2.1.248 or later — *optional*; only required for AI features (AI Co-Design Lab, AI fixes and the AI options in PR Review Diagnosis)
 - **[GitHub CLI](https://cli.github.com/)** (`gh`) — *optional*; required to scan real pull requests in PR Review Diagnosis
 
 ### Build from source

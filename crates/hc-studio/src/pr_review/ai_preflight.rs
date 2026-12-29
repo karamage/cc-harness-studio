@@ -186,6 +186,7 @@ mod tests {
             remote_host: None,
             default_branch: Some("main".into()),
             claude_available: true,
+            claude_issue: None,
             warnings: vec![],
         };
         let prompt = build_prompt(&pf, &RepoCheckInventory::default());
@@ -204,6 +205,7 @@ mod tests {
             remote_host: None,
             default_branch: None,
             claude_available: true,
+            claude_issue: None,
             warnings: vec![],
         };
         let prompt = with_locale(Locale::En, || build_prompt(&pf, &RepoCheckInventory::default()));

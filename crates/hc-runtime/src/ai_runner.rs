@@ -5,6 +5,7 @@
 //! - `LOCKDOWN_SETTINGS` により `.env`・秘密鍵・`.aws`・`.ssh`・`CLAUDE.local.md` の読取を遮断する。
 //! - すべてのファイル変更提案は構造化 JSON として受け取り、`hc_core::sandbox` を通して Diff レビュー後に適用する。
 
+use crate::claude_cli::resolve_claude;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
 use hc_core::i18n::{Locale, tr_loc, with_locale};
@@ -65,6 +66,8 @@ pub struct AiPreflightStatus {
     pub available: bool,
     pub binary_path: Option<String>,
     pub version: Option<String>,
+    /// 利用できない理由
+    pub issue: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -103,19 +106,20 @@ struct AiProposedFile {
     rationale: String,
 }
 
-/// ローカルの `claude` CLI が利用可能か確認する。
-pub async fn check_claude_preflight() -> AiPreflightStatus {
-    let out = Command::new("claude").arg("--version").output().await;
-    match out {
-        Ok(o) if o.status.success() => AiPreflightStatus {
+/// ローカルの `claude` CLI が、AI 機能に必要なバージョンで利用できるか確認する。
+pub async fn check_claude_preflight(locale: Locale) -> AiPreflightStatus {
+    match resolve_claude(locale).await {
+        Ok(cli) => AiPreflightStatus {
             available: true,
-            binary_path: Some("claude".into()),
-            version: Some(String::from_utf8_lossy(&o.stdout).trim().to_string()),
+            binary_path: Some(cli.path.display().to_string()),
+            version: Some(cli.version),
+            issue: None,
         },
-        _ => AiPreflightStatus {
+        Err(e) => AiPreflightStatus {
             available: false,
             binary_path: None,
             version: None,
+            issue: Some(e.to_string()),
         },
     }
 }
@@ -187,9 +191,10 @@ pub async fn run_readonly_claude_json(
     locale: Locale,
 ) -> Result<String> {
     let args = build_readonly_claude_args(prompt, schema, Some(repo_root), model);
+    let claude = resolve_claude(locale).await?;
     let sandbox_cwd = tempfile::tempdir()?;
 
-    let mut child = Command::new("claude")
+    let mut child = Command::new(&claude.path)
         .args(&args)
         .current_dir(sandbox_cwd.path())
         .stdin(Stdio::null())
@@ -368,8 +373,9 @@ pub async fn run_ai_harness_task_with_locale(
     let args = build_readonly_claude_args(&prompt, PROPOSAL_SCHEMA, Some(repo_root), &req.model);
 
     // 作業ディレクトリは空の一時ディレクトリにして隔離を徹底する
+    let claude = resolve_claude(locale).await?;
     let sandbox_cwd = tempfile::tempdir()?;
-    let mut child = Command::new("claude")
+    let mut child = Command::new(&claude.path)
         .args(&args)
         .current_dir(sandbox_cwd.path())
         .stdin(Stdio::null())

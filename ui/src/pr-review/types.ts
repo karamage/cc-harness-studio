@@ -49,6 +49,7 @@ export interface PrReviewPreflight {
   remote_host: string | null;
   default_branch: string | null;
   claude_available: boolean;
+  claude_issue: string | null;
   warnings: string[];
 }
 
