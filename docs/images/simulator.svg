@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="42" viewBox="0 0 132 42">
+  <title>Try simulator</title>
+  <rect x=".5" y=".5" width="131" height="41" rx="8" fill="#fff" stroke="#cdd2dc"/>
+  <path d="M4 3.6a1 1 0 0 1 1.5-.9l11 6.4a1 1 0 0 1 0 1.8l-11 6.4a1 1 0 0 1-1.5-.9z" transform="translate(11 12) scale(.9)" stroke="#101114" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"/>
+  <text x="78" y="26" fill="#101114" text-anchor="middle" font-size="13" font-weight="600" font-family="system-ui, sans-serif">Try simulator</text>
+</svg>
