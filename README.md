@@ -1,46 +1,37 @@
+<h1 align="center">
+  <a href="https://karamage.github.io/cc-harness-studio/">
+    <img src="docs/images/eyecatch.png" alt="CC Harness Studio" width="1200">
+  </a>
+</h1>
+
 <div align="center">
-  <img src="crates/hc-studio/assets/AppIcon.png" alt="CC Harness Studio logo" width="120" height="120">
-
-  <h1>CC Harness Studio</h1>
-
-  <h3>Design and test the harness behind your coding agents.</h3>
-  <p>See how <code>AGENTS.md</code>, <code>CLAUDE.md</code>, skills and hooks fit together. Trace the context a task will load, wire up bounded workflows and test guardrails before you run an agent.</p>
-
+  <p><strong>Map agent instructions, connect skills, and test guardrails locally.</strong></p>
   <p>
-    <a href="https://karamage.github.io/cc-harness-studio/#playground"><strong>Try the simulator</strong></a> ·
-    <a href="https://github.com/karamage/cc-harness-studio/releases/latest">Download for macOS</a> ·
+    <a href="https://github.com/karamage/cc-harness-studio/releases/latest"><img src="docs/images/download.svg" alt="Get for macOS" width="148"></a>
+    <a href="https://karamage.github.io/cc-harness-studio/#playground"><img src="docs/images/simulator.svg" alt="Try simulator" width="132"></a>
+  </p>
+  <p>
+    <a href="https://karamage.github.io/cc-harness-studio/">Website</a> &nbsp;·&nbsp;
+    <a href="https://karamage.github.io/cc-harness-studio/#studio">Studio tour</a> &nbsp;·&nbsp;
     <a href="README.ja.md">日本語</a>
   </p>
   <p>
     <a href="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml"><img src="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-    <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13+">
-    <img src="https://img.shields.io/badge/Rust-Edition_2024-DEA584?logo=rust&logoColor=black" alt="Rust">
-    <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
-    <img src="https://img.shields.io/badge/XYFlow-v12-FF0072" alt="XYFlow v12">
-    <img src="https://img.shields.io/badge/Claude_Code-optional-555555" alt="Claude Code optional">
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
+    <img src="https://img.shields.io/badge/macOS-13%2B-154BFF?logo=apple&logoColor=white" alt="macOS 13+">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-154BFF.svg" alt="MIT License"></a>
   </p>
-
-  <p><a href="https://karamage.github.io/cc-harness-studio/">Website</a> · <a href="PLAN.md">Architecture plan (Japanese)</a></p>
-
-  <p>⭐ <strong>If it helps you build more reliable AI harnesses, a star helps other engineers find it.</strong><br>
-  Follow <a href="https://x.com/kara_mage">@kara_mage</a> on X for early access to our products.</p>
 </div>
-
-<p align="center">
-  <a href="https://karamage.github.io/cc-harness-studio/">
-    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. Visual topology, bounded loops, context budgets & deterministic hooks." width="960">
-  </a>
-</p>
-
-> [!NOTE]
-> This is an independent project, not affiliated with, endorsed by, or sponsored by Anthropic. Claude is a trademark of Anthropic, PBC.
 
 ## 🌟 Overview
 
-Building an autonomous AI coding system is not about writing one big Markdown file. It is about meshing five gears together — **Context Hierarchy**, **Capability Bundles (Skills + Scripts + MCP)**, **Role-Isolated Subagents**, **Bounded Autonomous Loops**, and **Deterministic Guardrails (Hooks & Permissions)** — so the agent finishes the task without drifting or breaking invariants.
+**CC Harness Studio** reads `AGENTS.md`, `CLAUDE.md`, skills, hooks and MCP settings into one graph. Select a file to see which instructions would load and how many tokens they would use.
 
-**CC Harness Studio** reads all of those scattered repository assets into a single **Unified Harness Graph IR** (`hc-core`) and gives you a fast, dark-mode studio (as a ~6.7 MB native macOS `.app`, a local Web Studio server, or a headless CI CLI) to design, wire, simulate, compile, and verify your harness before an AI ever touches production code.
+Try the [browser simulator](https://karamage.github.io/cc-harness-studio/#playground) with `0001.sql`. Switch the hook off and back on to see how a written rule and a `PreToolUse` hook handle the same edit.
+
+Set a retry limit for a workflow or restrict the tools a subagent can use. Run Studio as a native macOS app, a local web server or a CLI in CI. All three use the same Rust engine (`hc-core`).
+
+> [!NOTE]
+> This is an independent project, not affiliated with, endorsed by, or sponsored by Anthropic. Claude is a trademark of Anthropic, PBC.
 
 ## 🆚 How it differs
 
@@ -296,6 +287,8 @@ Release builds are signed with a Developer ID and notarized by Apple, so they op
 
 ### Prerequisites
 
+<img src="https://img.shields.io/badge/Claude_Code-optional-154BFF" alt="Claude Code optional">
+
 - **macOS 13+** (Apple Silicon or Intel) for the native `.app` bundle
 - **Rust** (`stable`, pinned via [rust-toolchain.toml](rust-toolchain.toml)) and **Node.js 20+**
 - **[Claude Code](https://claude.com/claude-code)** (`claude`) 2.1.248 or later — *optional*; only required for AI features (AI Co-Design Lab, AI fixes and the AI options in PR Review Diagnosis)
@@ -465,6 +458,12 @@ CC Harness Studio.app (~6.7 MB single Rust binary + embedded UI)
 
 ## 🛠 Development
 
+<a href="PLAN.md">Architecture (JA)</a>
+
+<img src="https://img.shields.io/badge/Rust-Edition_2024-154BFF?logo=rust&logoColor=white" alt="Rust">
+<img src="https://img.shields.io/badge/React-19-154BFF?logo=react&logoColor=white" alt="React 19">
+<img src="https://img.shields.io/badge/XYFlow-v12-154BFF" alt="XYFlow v12">
+
 ### Tech stack
 
 - **Core & Runtime**: Rust (Edition 2024), `tokio`, `ignore`, `globset`, `similar`, `serde_yaml`
@@ -512,6 +511,9 @@ cd ui && npm run dev
 # Regenerate AppIcon.png / AppIcon.icns / favicon
 python3 scripts/gen_icon.py
 
+# Render the README banner from the GitHub Pages design (requires Chrome)
+python3 scripts/gen_eyecatch.py --only readme
+
 # Build production macOS .app bundle (ad-hoc signed unless SIGN_IDENTITY is set)
 scripts/bundle.sh
 
@@ -546,6 +548,7 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for detai
 ---
 
 <div align="center">
+  <p>If you use CC Harness Studio, a GitHub star helps other developers find it. Follow <a href="https://x.com/kara_mage">@kara_mage</a> on X for early access.</p>
   <a href="https://github.com/karamage/cc-harness-studio/issues">Report Bug</a>
   ·
   <a href="https://github.com/karamage/cc-harness-studio/issues">Request Feature</a>

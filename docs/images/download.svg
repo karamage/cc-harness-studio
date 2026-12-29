@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="42" viewBox="0 0 148 42">
+  <title>Get for macOS</title>
+  <rect x=".5" y=".5" width="147" height="41" rx="8" fill="#154bff" stroke="#154bff"/>
+  <path d="M10 2v11m-5-5 5 5 5-5M2 13v5h16v-5" transform="translate(12 12) scale(.9)" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"/>
+  <text x="86" y="26" fill="#fff" text-anchor="middle" font-size="13" font-weight="600" font-family="system-ui, sans-serif">Get for macOS</text>
+</svg>

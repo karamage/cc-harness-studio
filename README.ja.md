@@ -1,46 +1,37 @@
+<h1 align="center">
+  <a href="https://karamage.github.io/cc-harness-studio/ja/">
+    <img src="docs/images/eyecatch.png" alt="CC Harness Studio" width="1200">
+  </a>
+</h1>
+
 <div align="center">
-  <img src="crates/hc-studio/assets/AppIcon.png" alt="CC Harness Studio のロゴ" width="120" height="120">
-
-  <h1>CC Harness Studio</h1>
-
-  <h3>AI エージェントの動作を支えるハーネスを、設計から検証まで。</h3>
-  <p><code>AGENTS.md</code>、<code>CLAUDE.md</code>、スキル、フックのつながりを一枚の図で把握。タスクごとのコンテキスト量を見積もり、反復上限のあるワークフローを組み、エージェントを動かす前にフックをテストできます。</p>
-
+  <p><strong>AI への指示とスキルを可視化。意図しない編集を防げるか検証。</strong></p>
   <p>
-    <a href="https://karamage.github.io/cc-harness-studio/ja/#playground"><strong>ブラウザで試す</strong></a> ·
-    <a href="https://github.com/karamage/cc-harness-studio/releases/latest">macOS 版をダウンロード</a> ·
+    <a href="https://github.com/karamage/cc-harness-studio/releases/latest"><img src="docs/images/download.ja.svg" alt="macOS 版を入手" width="148"></a>
+    <a href="https://karamage.github.io/cc-harness-studio/ja/#playground"><img src="docs/images/simulator.ja.svg" alt="ブラウザで試す" width="132"></a>
+  </p>
+  <p>
+    <a href="https://karamage.github.io/cc-harness-studio/ja/">公式サイト</a> &nbsp;·&nbsp;
+    <a href="https://karamage.github.io/cc-harness-studio/ja/#studio">画面を見る</a> &nbsp;·&nbsp;
     <a href="README.md">English</a>
   </p>
   <p>
     <a href="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml"><img src="https://github.com/karamage/cc-harness-studio/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-    <img src="https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white" alt="macOS 13 以降">
-    <img src="https://img.shields.io/badge/Rust-Edition_2024-DEA584?logo=rust&logoColor=black" alt="Rust">
-    <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
-    <img src="https://img.shields.io/badge/XYFlow-v12-FF0072" alt="XYFlow v12">
-    <img src="https://img.shields.io/badge/Claude_Code-optional-555555" alt="Claude Code は任意">
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
+    <img src="https://img.shields.io/badge/macOS-13%2B-154BFF?logo=apple&logoColor=white" alt="macOS 13 以降">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-154BFF.svg" alt="MIT License"></a>
   </p>
-
-  <p><a href="https://karamage.github.io/cc-harness-studio/ja/">公式サイト</a> · <a href="PLAN.md">設計仕様書</a></p>
-
-  <p>⭐ <strong>自律AIハーネス構築の手間が減ったら、スターを付けてもらえると他の開発者にも届きやすくなります。</strong><br>
-  プロダクトのアーリーアクセスは X の <a href="https://x.com/kara_mage">@kara_mage</a> で案内しています。</p>
 </div>
-
-<p align="center">
-  <a href="https://karamage.github.io/cc-harness-studio/ja/">
-    <img src="docs/images/eyecatch.png" alt="CC Harness Studio — Sharpen Your Harness Design. 全体配線・自律ループ・コンテキスト予算・決定論的フックを1画面で設計。" width="960">
-  </a>
-</p>
-
-> [!NOTE]
-> このプロジェクトは個人開発者による独立したプロジェクトで、Anthropic とは関係がなく、Anthropic の承認や支援も受けていません。Claude は Anthropic, PBC の商標です。
 
 ## 🌟 概要
 
-自律的に動く AI 開発システムを構築するとは、長大な 1 枚の Markdown を書くことではありません。**「文脈（Context Hierarchy）」「能力バンドル（Skill + Script + MCP）」「役割分離されたサブエージェント（Subagents）」「反復上限と終了条件を持つ自律ループ（Loop Graphs）」「決定論的ガードレール（Hooks & Permissions）」**という 5 つの歯車を噛み合わせ、暴走せずゴールまで自走する制御系（Harness）を組むことです。
+**CC Harness Studio** は、`AGENTS.md`、`CLAUDE.md`、スキル、フック、MCP 設定のつながりを一枚の図にまとめます。対象ファイルを選んで、エージェントが読み込む指示と推定トークン数を確認できます。
 
-**CC Harness Studio** は、リポジトリに散在するハーネス資産を単一の **Unified Harness Graph IR**（`hc-core`）として解析し、約 6.7 MB の軽量 macOS ネイティブ `.app`・ローカル Web スタジオ・CI 用ヘッドレス CLI の 3 形態で、設計・配線・シミュレーション・コンパイル・決定論的検証までを一気通貫に支えます。
+[ブラウザ版シミュレーター](https://karamage.github.io/cc-harness-studio/ja/#playground) で `0001.sql` を選び、フックをオン・オフしてみてください。指示書に「直接編集しない」と書いた場合と、`PreToolUse` フックで編集を止める場合の違いを確認できます。
+
+ワークフローの再試行回数やサブエージェントに許可するツールも設定できます。macOS アプリ、ローカルの Web 版、CI 用の CLI は共通の Rust エンジン（`hc-core`）で動作します。
+
+> [!NOTE]
+> このプロジェクトは個人開発者による独立したプロジェクトで、Anthropic とは関係がなく、Anthropic の承認や支援も受けていません。Claude は Anthropic, PBC の商標です。
 
 ## 🆚 ほかの方法との違い
 
@@ -293,6 +284,8 @@ Intel Mac 向けには、ファイル名の `arm64` が `x86_64` になった同
 
 ### 必要なもの
 
+<img src="https://img.shields.io/badge/Claude_Code-optional-154BFF" alt="Claude Code は任意">
+
 - **macOS 13 以降**（Apple Silicon / Intel）
 - **Rust**（`stable`、`rust-toolchain.toml` で固定）および **Node.js 20 以降**
 - **[Claude Code](https://claude.com/claude-code)**（`claude`）2.1.248 以降 — *任意*（AI 共同設計ラボ・AI 修正・PR レビュー診断の AI 機能を使う場合のみ必要）
@@ -464,6 +457,12 @@ CC Harness Studio.app（約 6.7 MB の単一 Rust バイナリ＋UI 完全内蔵
 
 ## 🛠 開発
 
+<a href="PLAN.md">設計仕様書</a>
+
+<img src="https://img.shields.io/badge/Rust-Edition_2024-154BFF?logo=rust&logoColor=white" alt="Rust">
+<img src="https://img.shields.io/badge/React-19-154BFF?logo=react&logoColor=white" alt="React 19">
+<img src="https://img.shields.io/badge/XYFlow-v12-154BFF" alt="XYFlow v12">
+
 ### 技術スタック
 
 - **コア＆ランタイム**: Rust（Edition 2024）, `tokio`, `ignore`, `globset`, `similar`, `serde_yaml`
@@ -511,6 +510,9 @@ cd ui && npm run dev
 # アプリアイコン（PNG / ICNS / favicon）を再生成
 python3 scripts/gen_icon.py
 
+# GitHub Pages のデザインから README バナーを生成（要 Chrome）
+python3 scripts/gen_eyecatch.py --only readme
+
 # macOS .app バンドルを生成（SIGN_IDENTITY 未指定ならアドホック署名）
 scripts/bundle.sh
 
@@ -545,6 +547,7 @@ MIT License です。詳しくは [LICENSE](LICENSE) を見てください。
 ---
 
 <div align="center">
+  <p>気に入ったら、GitHub でスターを付けていただけると励みになります。先行公開のお知らせは X の <a href="https://x.com/kara_mage">@kara_mage</a> でご案内します。</p>
   <a href="https://github.com/karamage/cc-harness-studio/issues">不具合を報告</a>
   ·
   <a href="https://github.com/karamage/cc-harness-studio/issues">機能を提案</a>
