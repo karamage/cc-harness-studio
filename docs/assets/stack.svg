@@ -1,0 +1,18 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="white" stroke-width="1.2">
+  <defs>
+    <pattern id="pins" width="11" height="11" patternUnits="userSpaceOnUse">
+      <circle cx="5.5" cy="5.5" r="1.2" stroke="none" fill="white"/>
+    </pattern>
+    <path id="plate" d="M256 34 478 148 256 262 34 148Z"/>
+    <g id="edge">
+      <path d="M34 148v14l222 114 222-114v-14M256 262v14"/>
+      <use href="#plate" fill="url(#pins)"/>
+    </g>
+  </defs>
+  <g opacity=".6" stroke-dasharray="5 5">
+    <path d="M34 0v512M478 0v512M256 0v512M0 130l512 264M0 394l512-264M0 240l512 264M0 504l512-264M0 20l512 264M0 284 512 20"/>
+  </g>
+  <use href="#edge" y="220"/>
+  <use href="#edge" y="110"/>
+  <use href="#edge"/>
+</svg>
