@@ -95,6 +95,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::editor_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
+        .layer(axum::middleware::from_fn(crate::keep_alive::keep_alive))
         .layer(axum::middleware::from_fn(local_requests))
         .with_state(state)
 }
@@ -830,8 +831,10 @@ async fn api_test_hook(
     Ok(Json(res))
 }
 
-async fn api_ai_preflight() -> ApiResult<hc_runtime::ai_runner::AiPreflightStatus> {
-    Ok(Json(check_claude_preflight().await))
+async fn api_ai_preflight(
+    headers: HeaderMap,
+) -> ApiResult<hc_runtime::ai_runner::AiPreflightStatus> {
+    Ok(Json(check_claude_preflight(extract_locale(&headers)).await))
 }
 
 async fn api_ai_run(

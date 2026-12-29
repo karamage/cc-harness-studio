@@ -749,7 +749,7 @@ export function PrReviewView({
                     title={
                       preflight?.claude_available
                         ? tr('Run a deeper pattern analysis with claude -p (isolated, read-only)', 'claude -p（読み取り専用隔離）でさらに深いパターン分析を実行')
-                        : tr('Disabled because the claude CLI was not found', 'claude CLI が見つからないため無効')
+                        : (preflight?.claude_issue ?? '')
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 px-3 py-1.5 text-xs font-medium text-violet-200 disabled:opacity-45 transition"
                   >
@@ -930,7 +930,7 @@ export function PrReviewView({
                 />
                 {tr('AI deep analysis', 'AI深掘り')}:{' '}
                 <strong className="text-slate-200">
-                  {preflight.claude_available ? tr('available', '利用可能') : tr('not installed (using the static engine)', '未導入（静的エンジンで動作）')}
+                  {preflight.claude_available ? tr('available', '利用可能') : tr('unavailable (using the static engine)', '利用不可（静的エンジンで動作）')}
                 </strong>
               </span>
               <button
@@ -942,9 +942,7 @@ export function PrReviewView({
                     ? en
                       ? 'Runs claude -p once (read-only) to verify login and inspect CI, linters and hooks'
                       : 'claude -p を読み取り専用で 1 回実行し、ログイン状態と CI・Linter・フックの設定を確認します'
-                    : en
-                      ? 'claude CLI not found'
-                      : 'claude CLI が見つからないため無効'
+                    : (preflight.claude_issue ?? '')
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 px-2.5 py-1 text-[11px] font-medium text-violet-200 disabled:opacity-45 transition"
               >
@@ -961,6 +959,14 @@ export function PrReviewView({
                     ? 'AI environment check'
                     : 'AIで環境チェック'}
               </button>
+            </div>
+          )}
+
+          {/* ボタンを押せない理由は、ツールチップだけでなく画面にも出す */}
+          {preflight?.claude_issue && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs text-amber-200/90 break-words">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+              <span>{preflight.claude_issue}</span>
             </div>
           )}
 
@@ -1689,7 +1695,7 @@ export function PrReviewView({
                                           title={
                                             preflight?.claude_available
                                               ? tr('claude -p (read-only) reads the feedback and the repository, and drafts a fix', 'claude -p（読み取り専用）が指摘本文とリポジトリを読んで修正案を作ります')
-                                              : tr('Unavailable because the claude CLI was not found', 'claude CLI が見つからないため利用できません')
+                                              : (preflight?.claude_issue ?? '')
                                           }
                                           className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600/85 hover:bg-violet-500 disabled:opacity-50 disabled:hover:bg-violet-600/85 px-2.5 py-1.5 text-[11px] font-semibold text-white transition"
                                         >

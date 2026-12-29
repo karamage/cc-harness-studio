@@ -2,6 +2,7 @@
 //!
 //! ファイルの変更は `TransactionPlan` を返すだけで、書き込みは `/api/transactions/apply` に任せる。
 
+use crate::keep_alive::KEEP_ALIVE_INTERVAL;
 use crate::server::{ApiError, ApiResult, err_resp, extract_locale};
 use crate::state::StudioState;
 use axum::body::{Body, Bytes};
@@ -140,8 +141,11 @@ async fn api_composer_run(
         run_composer(&repo, &graph, &listing, &req, &model, &tx, locale).await;
     });
     let body = Body::from_stream(stream::unfold(rx, |mut rx| async move {
-        let ev = rx.recv().await?;
-        let mut line = serde_json::to_vec(&ev).unwrap_or_default();
+        // AI が考えている間も、WebView に無応答とみなされないよう空行を送る（画面側は読み飛ばす）
+        let mut line = match tokio::time::timeout(KEEP_ALIVE_INTERVAL, rx.recv()).await {
+            Ok(ev) => serde_json::to_vec(&ev?).unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
         line.push(b'\n');
         Some((Ok::<_, Infallible>(Bytes::from(line)), rx))
     }));

@@ -19,6 +19,7 @@ import type {
   TransactionPlan,
 } from './types';
 import type { PrReviewPreflight } from './pr-review/types';
+import { KEEP_ALIVE_HEADER, unwrapResponse } from './keepAlive';
 
 export class ApiHttpError extends Error {
   status: number;
@@ -29,17 +30,31 @@ export class ApiHttpError extends Error {
 }
 
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const startedAt = Date.now();
+  // 応答が返らないまま切れると、WebKit は「TypeError: Load failed」としか言わない
+  const disconnected = (e: unknown): never => {
+    if (!(e instanceof TypeError)) throw e;
+    const secs = Math.round((Date.now() - startedAt) / 1000);
+    throw new Error(
+      getCurrentLocale() === 'en'
+        ? `The connection to Studio was lost after ${secs}s (${e.message}). Please try again.`
+        : `Studio との通信が ${secs} 秒で切れました（${e.message}）。もう一度お試しください。`,
+    );
+  };
   const res = await fetch(url, {
     headers: {
+      [KEEP_ALIVE_HEADER]: '1',
       'Content-Type': 'application/json',
       'Accept-Language': getCurrentLocale(),
       ...(init?.headers || {}),
     },
     ...init,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new ApiHttpError(res.status, data.error || `HTTP ${res.status}`);
+  }).catch(disconnected);
+  // 本文を受け取り終える前の切断を、空の応答として扱わない
+  const text = await res.text().catch(disconnected);
+  const { status, data } = unwrapResponse(res.status, res.headers.has(KEEP_ALIVE_HEADER), text);
+  if (status < 200 || status >= 300) {
+    throw new ApiHttpError(status, data.error || `HTTP ${status}`);
   }
   return data as T;
 }

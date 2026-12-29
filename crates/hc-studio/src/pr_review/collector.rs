@@ -6,8 +6,9 @@ use super::model::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Duration, Utc};
-use hc_core::i18n::tr;
+use hc_core::i18n::{current_locale, tr};
 use hc_core::scan::scan_repository;
+use hc_runtime::claude_cli::find_claude;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -322,10 +323,7 @@ pub fn check_preflight(repo_root: &Path) -> PrReviewPreflight {
         );
     }
 
-    let claude_available = Command::new("claude")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success());
+    let claude_issue = find_claude(current_locale()).err().map(|e| e.to_string());
 
     PrReviewPreflight {
         git_available,
@@ -335,7 +333,8 @@ pub fn check_preflight(repo_root: &Path) -> PrReviewPreflight {
         detected_repo,
         remote_host,
         default_branch,
-        claude_available,
+        claude_available: claude_issue.is_none(),
+        claude_issue,
         warnings,
     }
 }

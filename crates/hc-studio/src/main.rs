@@ -13,6 +13,7 @@ mod doctor_ai;
 mod doctor_api;
 mod editor_api;
 mod improvements;
+mod keep_alive;
 mod pr_create;
 mod pr_review;
 mod prose_api;

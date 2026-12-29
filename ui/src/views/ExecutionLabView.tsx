@@ -217,7 +217,7 @@ export function ExecutionLabView({
                 {t('lab.ai.cliAvailable', { version: aiPreflight.version || 'ready' })}
               </span>
             ) : (
-              <span className="text-amber-300">{t('lab.ai.cliUnavailable')}</span>
+              <span className="text-amber-300">{aiPreflight?.issue ?? t('lab.ai.cliUnavailable')}</span>
             )}
           </div>
 
