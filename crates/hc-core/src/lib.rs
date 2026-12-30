@@ -15,6 +15,7 @@ pub mod i18n;
 pub mod ir;
 pub mod lint;
 pub mod mcp;
+pub mod refactor;
 mod repo_copy;
 pub mod rules;
 pub mod sandbox;

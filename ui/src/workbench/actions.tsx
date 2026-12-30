@@ -8,8 +8,8 @@ export type PlanView = 'files' | 'behavior';
 export interface WorkbenchActions {
   /** 書き込んで成否を返す。成功時は「元に戻す」付きの通知を出す */
   apply: (plan: TransactionPlan, paths: string[]) => Promise<boolean>;
-  /** 下のパネルで差分を確認する */
-  stage: (plan: TransactionPlan, view?: PlanView) => void;
+  /** 下のパネルで差分を確認する。`open` を付けると、適用した後に新しく作ったファイルを開く */
+  stage: (plan: TransactionPlan, view?: PlanView, open?: boolean) => void;
   createPr: (plan: TransactionPlan, paths: string[]) => void;
   openCreate: (kind?: string) => void;
   quickFix: (p: Problem) => void;

@@ -33,7 +33,7 @@ import { useLayout } from './workbench/layout';
 import { openInEditor } from './workbench/open';
 import { buildProblems } from './workbench/problems';
 import { ShortcutHelp } from './workbench/ShortcutHelp';
-import { composerIntent, selectionSignal } from './workbench/signal';
+import { composerIntent, refactorIntent, selectionSignal } from './workbench/signal';
 import { StatusBar } from './workbench/StatusBar';
 import { isDirty, useWorkbench, workbench } from './workbench/store';
 import { Toasts, useToasts } from './workbench/Toasts';
@@ -654,6 +654,7 @@ export default function App() {
   const activeAutoRun = repoAutoStatus?.active_run ?? null;
   const problems = useMemo(() => buildProblems(overview, t, locale), [overview, t, locale]);
   const dirtyCount = useWorkbench((s) => Object.values(s.docs).filter(isDirty).length);
+  const hasActiveFile = useWorkbench((s) => !!s.active);
   const aiAvailable = aiPreflight?.available ?? true;
 
   const previewItem = async (item: Improvement, fixId?: string, prebuiltPlan?: TransactionPlan) => {
@@ -701,7 +702,10 @@ export default function App() {
   const actions = useMemo<WorkbenchActions>(
     () => ({
       apply: (plan, paths) => latest.current.applyPlan(plan, paths),
-      stage: (plan, view) => latest.current.stagePlan(plan, view),
+      stage: (plan, view, open) => {
+        if (open) openAfterApply.current = plan.id;
+        latest.current.stagePlan(plan, view);
+      },
       createPr: (plan, selectedPaths) => setPrDialog({ plan, selectedPaths }),
       openCreate: (kind) => setCreateKind(kind ?? 'skill'),
       quickFix: (p) => latest.current.quickFix(p),
@@ -766,6 +770,17 @@ export default function App() {
         composerIntent.set({ nonce: Date.now() });
       },
     },
+    ...(view === 'editor' && hasActiveFile
+      ? [
+          {
+            id: 'refactor',
+            title: L('リファクタリング', 'Refactor'),
+            keywords: 'extract move rename skill rule hook 切り出し 移動 名前 スキル ルール',
+            key: KEYS.refactor,
+            run: () => refactorIntent.set(Date.now()),
+          },
+        ]
+      : []),
     { id: 'search', title: L('ハーネス全体を検索', 'Search the harness'), key: KEYS.search, run: () => showSide('search') },
     { id: 'problems', title: L('問題の一覧を開く', 'Show problems'), key: KEYS.problems, run: () => showPanel('problems') },
     { id: 'tests', title: L('ハーネステストを開く', 'Show harness tests'), keywords: 'unit test hook テスト フック', run: () => showPanel('tests') },

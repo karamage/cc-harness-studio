@@ -1,4 +1,4 @@
-//! エディタ画面と AI パネルの API（`/api/files/*`・`/api/composer/*`・`/api/ui-state`）。
+//! エディタ画面と AI パネルの API（`/api/files/*`・`/api/refactor*`・`/api/composer/*`・`/api/ui-state`）。
 //!
 //! ファイルの変更は `TransactionPlan` を返すだけで、書き込みは `/api/transactions/apply` に任せる。
 
@@ -17,6 +17,7 @@ use hc_core::files::{
 };
 use hc_core::i18n::{tr_loc, with_locale};
 use hc_core::ir::TransactionPlan;
+use hc_core::refactor::{self, Action, Options, Refactoring, Target};
 use hc_core::sandbox::sha256_hex;
 use hc_core::scan::scan_repository;
 use hc_doctor::EvidenceFileView;
@@ -37,6 +38,8 @@ pub fn routes() -> Router<Arc<StudioState>> {
         .route("/api/files/read", post(api_read_file))
         .route("/api/files/plan", post(api_plan_files))
         .route("/api/files/search", post(api_search_files))
+        .route("/api/refactor/options", post(api_refactor_options))
+        .route("/api/refactor/plan", post(api_refactor_plan))
         .route("/api/composer/run", post(api_composer_run))
         .route("/api/ui-state", get(api_get_ui_state).put(api_put_ui_state))
         .layer(DefaultBodyLimit::max(MAX_BODY))
@@ -92,21 +95,56 @@ async fn api_plan_files(
     headers: HeaderMap,
     Json(req): Json<PlanReq>,
 ) -> ApiResult<TransactionPlan> {
-    let repo = st.repo_root.read().await.clone();
-    if Path::new(&req.repo_root) != repo {
-        return Err(err_resp(
-            StatusCode::CONFLICT,
-            tr_loc(
-                extract_locale(&headers),
-                "開いているフォルダが切り替わりました",
-                "The open folder has changed",
-            ),
-        ));
-    }
+    let repo = expect_repo(&st, &headers, &req.repo_root).await?;
     blocking(&headers, move || {
         build_file_ops_plan(&repo, &req.title, &req.description, &req.writes, &req.deletes)
     })
     .await
+}
+
+/// 切り替え直後に、別のリポジトリ向けの案を作らない。
+async fn expect_repo(
+    st: &StudioState,
+    headers: &HeaderMap,
+    asked: &str,
+) -> Result<PathBuf, (StatusCode, Json<ApiError>)> {
+    let repo = st.repo_root.read().await.clone();
+    if Path::new(asked) == repo {
+        return Ok(repo);
+    }
+    let msg = tr_loc(extract_locale(headers), "開いているフォルダが切り替わりました", "The open folder has changed");
+    Err(err_resp(StatusCode::CONFLICT, msg))
+}
+
+#[derive(Deserialize)]
+struct RefactorOptionsReq {
+    repo_root: String,
+    target: Target,
+}
+
+async fn api_refactor_options(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+    Json(req): Json<RefactorOptionsReq>,
+) -> ApiResult<Options> {
+    let repo = expect_repo(&st, &headers, &req.repo_root).await?;
+    blocking(&headers, move || refactor::options(&repo, &req.target)).await
+}
+
+#[derive(Deserialize)]
+struct RefactorReq {
+    repo_root: String,
+    target: Target,
+    action: Action,
+}
+
+async fn api_refactor_plan(
+    State(st): State<Arc<StudioState>>,
+    headers: HeaderMap,
+    Json(req): Json<RefactorReq>,
+) -> ApiResult<Refactoring> {
+    let repo = expect_repo(&st, &headers, &req.repo_root).await?;
+    blocking(&headers, move || refactor::refactor(&repo, &req.target, &req.action)).await
 }
 
 async fn api_search_files(
@@ -240,6 +278,25 @@ mod tests {
         assert_eq!(bad.err().unwrap().0, StatusCode::CONFLICT);
         let Json(plan) = api_plan_files(State(st), HeaderMap::new(), Json(req(root))).await.unwrap();
         assert_eq!(plan.changes.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn 切り出しは案を返すだけで書き込まない() {
+        let (dir, st) = state();
+        let root = st.repo_root.read().await.to_string_lossy().to_string();
+        let ask = |root: &str| {
+            serde_json::from_value::<RefactorReq>(serde_json::json!({
+                "repo_root": root,
+                "target": { "path": "AGENTS.md", "content": "# a\n", "from_line": 1, "to_line": 1 },
+                "action": { "kind": "extract_skill", "name": "a", "description": "d" },
+            }))
+            .unwrap()
+        };
+        let bad = api_refactor_plan(State(st.clone()), HeaderMap::new(), Json(ask("/elsewhere"))).await;
+        assert_eq!(bad.err().unwrap().0, StatusCode::CONFLICT);
+        let Json(r) = api_refactor_plan(State(st), HeaderMap::new(), Json(ask(&root))).await.unwrap();
+        assert_eq!(r.plan.changes.len(), 2);
+        assert!(!dir.path().join(".claude").exists());
     }
 
     #[tokio::test]

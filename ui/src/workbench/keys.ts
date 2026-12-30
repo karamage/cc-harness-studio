@@ -19,6 +19,7 @@ const NAMES: Record<string, string> = {
   BracketRight: ']',
   Slash: '/',
   Comma: ',',
+  Period: '.',
   Escape: 'Esc',
 };
 
@@ -55,6 +56,7 @@ export const KEYS = {
   save: k('KeyS'),
   apply: k('Enter'),
   reject: k('Backspace'),
+  refactor: k('Period'),
   settings: k('Comma'),
   help: k('Slash'),
   // ブラウザでは ⌘W と ⌘⇧T がブラウザ自身のタブに使われる

@@ -331,6 +331,24 @@ fn find_enforcement(
     }
 }
 
+/// 編集禁止ルールの対象に `path` が入るか。生成する Hook の条件（`edit_match_condition`）と同じ規則で調べる。
+pub(crate) fn edit_pattern_matches(pattern: &str, path: &str) -> bool {
+    if pattern.contains(['*', '?', '{']) {
+        Regex::new(&path_glob_to_ere(pattern)).is_ok_and(|re| re.is_match(path))
+    } else {
+        path.contains(pattern)
+    }
+}
+
+/// `enforced_by` が指している PreToolUse Hook。`permissions` で守られているルールなら `None`。
+pub(crate) fn enforcing_hook<'a>(rule: &SoftRule, hooks: &'a [GuardrailHook]) -> Option<&'a GuardrailHook> {
+    let by = rule.enforced_by.as_deref()?;
+    hooks.iter().find(|h| {
+        h.stage == HookStage::PreToolUse
+            && by == format!("PreToolUse Hook ({})", h.script_path.as_deref().unwrap_or(&h.command))
+    })
+}
+
 /// `$FILE_PATH` が編集禁止の対象かを調べるシェルの条件式を作る。
 fn edit_match_condition(pattern: &str) -> String {
     if pattern.contains(['*', '?', '{']) {
@@ -575,7 +593,7 @@ fn required_target(rule: &SoftRule) -> Result<&str> {
     }
 }
 
-fn slugify_pattern(s: &str) -> String {
+pub(crate) fn slugify_pattern(s: &str) -> String {
     let mut out = String::new();
     for ch in s.chars() {
         if ch.is_ascii_alphanumeric() {

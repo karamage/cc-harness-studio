@@ -35,6 +35,7 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
         [L('適用', 'Apply'), label(KEYS.apply)],
         [L('AI の提案を却下', 'Reject AI suggestion'), label(KEYS.reject)],
         [L('次の変更へ', 'Next change'), 'Alt+F5'],
+        [L('リファクタリング（切り出し・移動・名前の変更）', 'Refactor (extract, move, rename)'), label(KEYS.refactor)],
         [L('補完を出す', 'Show completions'), 'Ctrl+Space'],
         [L('ファイル内を検索', 'Find in file'), `${mod}F`],
       ],

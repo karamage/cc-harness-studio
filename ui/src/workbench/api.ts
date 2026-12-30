@@ -1,6 +1,7 @@
 import { request } from '../api';
 import { getCurrentLocale } from '../i18n';
 import type { TransactionPlan } from '../types';
+import type { RefactorAction, Refactoring, RefactorOptions, RefactorTarget } from './refactor';
 import type { ComposerEvent, ComposerRequest, FileListing, FileView, FileWrite, SearchHit } from './types';
 
 const post = <T>(url: string, body: unknown) => request<T>(url, { method: 'POST', body: JSON.stringify(body) });
@@ -19,6 +20,10 @@ export const workbenchApi = {
     writes?: FileWrite[];
     deletes?: string[];
   }) => post<TransactionPlan>('/api/files/plan', payload),
+  refactorOptions: (repo_root: string, target: RefactorTarget) => post<RefactorOptions>('/api/refactor/options', { repo_root, target }),
+  /** 変更案を作るだけで、書き込まない */
+  refactor: (repo_root: string, target: RefactorTarget, action: RefactorAction) =>
+    post<Refactoring>('/api/refactor/plan', { repo_root, target, action }),
   loadState: <T>(repoRoot?: string) => request<T | null>(stateUrl(repoRoot)),
   saveState: (state: unknown, repoRoot?: string) =>
     request<null>(stateUrl(repoRoot), { method: 'PUT', body: JSON.stringify(state) }),

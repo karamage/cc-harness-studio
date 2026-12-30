@@ -83,6 +83,7 @@ Set a retry limit for a workflow or restrict the tools a subagent can use. Run S
 - **File-first editing**: instructions, rules, skills, subagents, commands, hooks, MCP, workflows and specs are listed by role and open in tabs. `⌘P` finds files, `⌘⇧P` runs commands, and `⌘⇧F` searches and replaces across the harness.
 - **Feedback while you type**: completes references to `@path`, skills, commands and MCP servers, and opens the target with `F12` or `⌘click`. Broken links and frontmatter mistakes show inline, along with the change in token count.
 - **Ask AI (`⌘L` / `⌘K`)**: request a change in chat, or rewrite only the selected lines. Suggestions arrive as a diff in the editor, and you accept or reject each one. The AI is read-only, and no file changes until you apply. Requires a logged-in `claude` CLI.
+- **Refactor (`⌘.`)**: move instructions to a skill, subagent, path rule or hook, and update references along with them.
 - **Review, then write**: `⌘S` shows the diff, and `⌘S` again (or `⌘↵`) applies it. You can undo from the notification. Drafts, tabs and chats survive a restart.
 
 <p align="center">
@@ -428,6 +429,23 @@ Before you write a change, Studio applies the same tests to the saved files and 
 - Settings are checked automatically. "Run hooks and compare" starts the commands in temporary copies of the repository, one for each side, so you can also try scripts you have not written yet.
 - The copies contain files that `.gitignore` does not exclude. `.git`, `node_modules` and similar still point to the originals, so hooks that write there have a lasting effect. If you opened only a subfolder of a repository, the copies are not under Git, and hooks that use `git` may behave differently.
 - It also shows changes to `permissions`, subagent tools, skill descriptions and automatic invocation, and the estimated tokens of loaded instructions.
+
+#### Harness refactoring
+
+Put the cursor in a section of an instruction file, or select lines, and press `⌘.` to see what you can do there. Check which files change and how the estimated always-on tokens move, then apply from Review.
+
+| Action | What changes |
+| --- | --- |
+| Extract to a skill / subagent | Creates the new file and leaves a short pointer in its place. AI can suggest the name and description |
+| Move to a path rule | Moves the text to `.claude/rules/*.md` with `paths`. `AGENTS.md` keeps a pointer for other agents |
+| Convert to a hook | Turns edit bans, secret-file read bans and commands required before finishing into hooks or `permissions`. Edit bans also get regression tests |
+| Create regression tests | Adds tests for an edit-blocking hook: actions to block and actions to allow |
+| Copy as a CI check | Copies a GitHub Actions step. Studio does not write to `.github/workflows` |
+| Rename skill | Moves the bundled files and updates references in instructions, subagents, settings and more |
+
+- Relative links in the moved text, and links to moved headings, are updated. For skills and subagents, `@` imports become paths to read when needed.
+- References in files Studio cannot write, and mentions that may mean something else, are left as is and listed.
+- It is not available while the file has unsaved changes. Apply or discard them first.
 
 ### Supported harness assets
 
