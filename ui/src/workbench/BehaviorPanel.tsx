@@ -7,6 +7,7 @@ import { openInEditor } from './open';
 import { workbench } from './store';
 import { STATUS_ICON } from './TestsPanel';
 import type { BehaviorState } from './useBehaviorDiff';
+import { openSkillLab } from './useSkillLab';
 
 type L = (ja: string, en: string) => string;
 
@@ -254,6 +255,9 @@ function Static({ diff }: { diff: BehaviorDiff }) {
                       <span className="block">{s.after.description || L('説明なし', 'No description')}</span>
                     </>
                   )}
+                  <button type="button" onClick={() => openSkillLab(s.path)} className="mt-0.5 text-indigo-300 hover:text-indigo-200">
+                    {L('依頼文で試す', 'Try with requests')}
+                  </button>
                 </span>
               )}
             </Row>

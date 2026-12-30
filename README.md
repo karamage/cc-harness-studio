@@ -84,6 +84,7 @@ Set a retry limit for a workflow or restrict the tools a subagent can use. Run S
 - **Feedback while you type**: completes references to `@path`, skills, commands and MCP servers, and opens the target with `F12` or `⌘click`. Broken links and frontmatter mistakes show inline, along with the change in token count.
 - **Ask AI (`⌘L` / `⌘K`)**: request a change in chat, or rewrite only the selected lines. Suggestions arrive as a diff in the editor, and you accept or reject each one. The AI is read-only, and no file changes until you apply. Requires a logged-in `claude` CLI.
 - **Refactor (`⌘.`)**: move instructions to a skill, subagent, path rule or hook, and update references along with them.
+- **Try skill triggers**: edit a `description` and compare which requests choose that skill before and after the change.
 - **Review, then write**: `⌘S` shows the diff, and `⌘S` again (or `⌘↵`) applies it. You can undo from the notification. Drafts, tabs and chats survive a restart.
 
 <p align="center">
@@ -446,6 +447,26 @@ Put the cursor in a section of an instruction file, or select lines, and press `
 - Relative links in the moved text, and links to moved headings, are updated. For skills and subagents, `@` imports become paths to read when needed.
 - References in files Studio cannot write, and mentions that may mean something else, are left as is and listed.
 - It is not available while the file has unsaved changes. Apply or discard them first.
+
+#### Skill trigger lab
+
+Open a `SKILL.md` and choose **Try triggers** to open the **Skill triggers** tab in the bottom panel. List the requests that should choose the skill and the ones that should not, then compare the results as you edit the `description`. Requests are saved in `.harness/skill-tests/*.yaml`.
+
+```yaml
+# .harness/skill-tests/db-migration.yaml
+skill: db-migration
+should_trigger:
+  - DBにカラムを追加して
+  - Add a database column
+should_not_trigger:
+  - マイグレーションをレビューして
+```
+
+- **Keyword guess** is a rough hint based on words that a request shares with the skill's name or description. It updates as you type and uses no model.
+- **Ask the model** is the only action that calls `claude`. It asks 1 to 10 times per request and shows precision, recall, and the skills chosen instead. If you changed the description, it tries both the saved and the edited version. The button shows how many calls it will make.
+- The model gets no tools, and skills are not run. Calls without an answer are counted separately from "not chosen".
+- The model sees only the names and descriptions of the skills and commands in this repository. Conversation context and personal or plugin skills are not included, so real sessions can differ.
+- Results are not saved. They are gone after you close or reload Studio.
 
 ### Supported harness assets
 

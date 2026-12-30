@@ -213,7 +213,7 @@ impl Comparison {
     }
 }
 
-fn is_harness_file(rel: &str) -> bool {
+pub(crate) fn is_harness_file(rel: &str) -> bool {
     is_allowed_path(rel) || classify(rel).is_some() || rel.ends_with(".md")
 }
 
@@ -228,7 +228,7 @@ pub fn always_on_tokens(repo_root: &Path, plan: &TransactionPlan) -> Result<(usi
 }
 
 /// 差分を作った後にファイルが変わっていたら、古い内容どうしを比べることになるので中止する。
-fn ensure_current(root: &Path, change: &PlannedFileChange) -> Result<()> {
+pub(crate) fn ensure_current(root: &Path, change: &PlannedFileChange) -> Result<()> {
     let full = root.join(&change.rel_path);
     let disk = if full.try_exists()? { Some(fs::read_to_string(&full)?) } else { None };
     if disk != change.old_content {

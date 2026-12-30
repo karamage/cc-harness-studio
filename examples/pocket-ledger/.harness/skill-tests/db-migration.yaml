@@ -1,0 +1,7 @@
+skill: db-migration
+should_trigger:
+  - DBにカラムを追加して
+  - Add a database column
+should_not_trigger:
+  # レビュー依頼を変更作業と取り違えないか
+  - マイグレーションをレビューして

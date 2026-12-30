@@ -24,6 +24,7 @@ mod server;
 mod settings;
 mod settings_api;
 mod shell_env;
+mod skill_lab_api;
 mod spec_api;
 mod state;
 

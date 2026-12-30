@@ -27,6 +27,7 @@ import type { HarnessContext } from './extensions';
 import type { Problem } from './types';
 import { IconButton, Kbd, Resizer, ROLE_META } from './ui';
 import { useBehaviorDiff } from './useBehaviorDiff';
+import { openSkillLab } from './useSkillLab';
 
 export type SideTab = 'files' | 'search' | 'changes';
 
@@ -273,7 +274,12 @@ function DocPane({ doc, problems, visible }: { doc: Doc; problems: Problem[]; vi
             {L('読み取り専用', 'Read-only')}
           </span>
         )}
-        <span className="ml-auto shrink-0 tabular-nums" title={L('このファイルの推定トークン数', 'Estimated tokens in this file')}>
+        {doc.path.endsWith('/SKILL.md') && (
+          <button type="button" onClick={() => openSkillLab(doc.path)} title={L('どんな依頼でこの Skill が選ばれるかを試す', 'Try which requests choose this skill')} className="ml-auto shrink-0 text-indigo-300 hover:text-indigo-200">
+            {L('選択を試す', 'Try triggers')}
+          </button>
+        )}
+        <span className={`${doc.path.endsWith('/SKILL.md') ? '' : 'ml-auto '}shrink-0 tabular-nums`} title={L('このファイルの推定トークン数', 'Estimated tokens in this file')}>
           {tokens.toLocaleString()} tokens
           {tokens !== before && dirty && (
             <span className={tokens > before ? 'text-amber-300' : 'text-emerald-300'}>

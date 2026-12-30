@@ -1343,6 +1343,7 @@ mod tests {
             (".claude/agents/a.md", "---\nname: a\nskills:\n  - ship\n  - other\n---\n"),
             (".claude/settings.json", r#"{"permissions":{"allow":["Skill(ship)","Bash(sh \"$CLAUDE_PROJECT_DIR\"/.claude/skills/ship/scripts/run.js)"]}}"#),
             (".harness/workflows/w.md", "skill: ship\n"),
+            (".harness/skill-tests/ship.yaml", "skill: ship\nshould_trigger:\n  - ship it\n"),
             ("docs/x.md", "see .claude/skills/ship/SKILL.md\n"),
         ]);
         let root = dir.path();
@@ -1364,6 +1365,7 @@ mod tests {
         assert!(content(&r, ".claude/settings.json").contains("Skill(release)"));
         assert!(content(&r, ".claude/settings.json").contains("/.claude/skills/release/scripts/run.js"));
         assert_eq!(content(&r, ".harness/workflows/w.md"), "skill: release\n");
+        assert_eq!(content(&r, ".harness/skill-tests/ship.yaml"), "skill: release\nshould_trigger:\n  - ship it\n");
         for want in ["AGENTS.md:2", "docs/x.md:1", "docs/link"] {
             assert!(r.notes.iter().any(|n| n.contains(want)), "{want}: {:?}", r.notes);
         }

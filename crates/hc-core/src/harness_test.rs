@@ -657,7 +657,7 @@ pub(crate) fn script_refs(root: &Path, raw_settings: &str) -> Vec<String> {
 }
 
 /// リポジトリ内の通常ファイルを読む。無ければ `None`、リンクなどでリポジトリの外に出るなら失敗する。
-fn read_inside(root: &Path, rel: &str) -> Result<Option<String>> {
+pub(crate) fn read_inside(root: &Path, rel: &str) -> Result<Option<String>> {
     let full = root.join(rel);
     if !full.is_file() {
         return Ok(None);
@@ -669,8 +669,13 @@ fn read_inside(root: &Path, rel: &str) -> Result<Option<String>> {
 }
 
 pub(crate) fn test_files(root: &Path) -> Result<Vec<String>> {
+    yaml_files(root, TEST_DIR)
+}
+
+/// `dir` 以下の YAML ファイル。
+pub(crate) fn yaml_files(root: &Path, dir: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
-    let mut dirs = vec![root.join(TEST_DIR)];
+    let mut dirs = vec![root.join(dir)];
     while let Some(dir) = dirs.pop() {
         if !dir.is_dir() || !dir.canonicalize()?.starts_with(root) {
             continue;
