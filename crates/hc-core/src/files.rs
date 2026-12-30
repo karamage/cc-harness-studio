@@ -99,7 +99,7 @@ pub fn classify(rel: &str) -> Option<HarnessRole> {
 }
 
 /// `SKILL.md` 自身、または `skills/<name>/` 配下のファイルならスキルのディレクトリを返す。
-fn skill_bundle_dir(rel: &str) -> Option<String> {
+pub(crate) fn skill_bundle_dir(rel: &str) -> Option<String> {
     let parts: Vec<&str> = rel.split('/').collect();
     if let Some(i) = parts.iter().position(|p| *p == "skills") {
         if i + 2 < parts.len() {

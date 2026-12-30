@@ -146,11 +146,7 @@ impl Comparison {
         must.extend(draft_settings.map(|c| script_refs(&root, &c.new_content)).unwrap_or_default());
         must.extend(plan.changes.iter().map(|c| c.rel_path.clone()));
         let keep = |rel: &str| {
-            !rel.starts_with(".harness/.snapshots/")
-                && (scope == CopyScope::All
-                    || is_allowed_path(rel)
-                    || classify(rel).is_some()
-                    || rel.ends_with(".md"))
+            !rel.starts_with(".harness/.snapshots/") && (scope == CopyScope::All || is_harness_file(rel))
         };
 
         let (before, after) = std::thread::scope(|s| {
@@ -215,6 +211,20 @@ impl Comparison {
             .collect();
         diff
     }
+}
+
+fn is_harness_file(rel: &str) -> bool {
+    is_allowed_path(rel) || classify(rel).is_some() || rel.ends_with(".md")
+}
+
+/// 変更案を適用する前と後の、どの作業でも常に読み込む推定トークン数。
+pub fn always_on_tokens(repo_root: &Path, plan: &TransactionPlan) -> Result<(usize, usize)> {
+    let must: Vec<String> = plan.changes.iter().map(|c| c.rel_path.clone()).collect();
+    let keep = |rel: &str| !rel.starts_with(".harness/.snapshots/") && is_harness_file(rel);
+    let after = RepoCopy::create(repo_root, keep, &must)?;
+    write_plan_into_checkout(after.root(), plan, None)?;
+    let count = |root: &Path| Ok::<_, anyhow::Error>(simulate_context_stack(&scan_repository(root)?, "", "").total_tokens);
+    Ok((count(repo_root)?, count(after.root())?))
 }
 
 /// 差分を作った後にファイルが変わっていたら、古い内容どうしを比べることになるので中止する。

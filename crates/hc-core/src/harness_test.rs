@@ -727,6 +727,14 @@ fn list_item_lines(raw: &str) -> Vec<usize> {
         .collect()
 }
 
+/// まだ使われていないテストファイルのパス。
+pub(crate) fn free_test_path(repo_root: &Path, slug: &str) -> Result<String> {
+    (1..)
+        .map(|n| if n == 1 { format!("{TEST_DIR}/{slug}.yaml") } else { format!("{TEST_DIR}/{slug}-{n}.yaml") })
+        .find(|p| fs::symlink_metadata(repo_root.join(p)).is_err())
+        .context("no free file name")
+}
+
 /// テストを新しいファイルとして追加する変更案を作る。
 pub fn build_add_case_plan(repo_root: &Path, case: &TestCase) -> Result<TransactionPlan> {
     case.validate()?;
@@ -741,10 +749,7 @@ pub fn build_add_case_plan(repo_root: &Path, case: &TestCase) -> Result<Transact
     .map(|s| s.to_ascii_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "-"))
     .collect::<Vec<_>>()
     .join("-");
-    let path = (1..)
-        .map(|n| if n == 1 { format!("{TEST_DIR}/{slug}.yaml") } else { format!("{TEST_DIR}/{slug}-{n}.yaml") })
-        .find(|p| fs::symlink_metadata(repo_root.join(p)).is_err())
-        .context("no free file name")?;
+    let path = free_test_path(repo_root, &slug)?;
     let title = format!("{}: {}", tr("ハーネステストを追加", "Add harness test"), case.name);
     build_single_file_plan(repo_root, &path, serde_yaml::to_string(case)?, title)
 }

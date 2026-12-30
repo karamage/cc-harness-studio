@@ -20,12 +20,15 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
-import { ArrowUp, Loader2, MessageSquarePlus, Sparkles, X } from 'lucide-react';
+import { ArrowUp, Loader2, MessageSquarePlus, Scissors, Sparkles, X } from 'lucide-react';
 import { useL } from '../i18n/useL';
+import { useActions } from './actions';
 import { runComposer } from './api';
 import { harnessExtensions, languageExtension, refAt, type HarnessContext } from './extensions';
 import { KEYS, label } from './keys';
-import { composerIntent, cursorSignal, selectionSignal } from './signal';
+import type { RefactorTarget } from './refactor';
+import { RefactorMenu } from './RefactorMenu';
+import { composerIntent, cursorSignal, refactorIntent, selectionSignal } from './signal';
 import { type Doc, type Reveal, workbench } from './store';
 import { studioTheme } from './theme';
 import type { Selection } from './types';
@@ -100,6 +103,7 @@ interface Anchor {
 
 export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) {
   const L = useL();
+  const actions = useActions();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, { state: EditorState; scroll: Effect<unknown> }>());
@@ -110,6 +114,7 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
   const reviewKind = useRef<string | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [inline, setInline] = useState<{ sel: Selection; content: string } | null>(null);
+  const [refactor, setRefactor] = useState<{ target: RefactorTarget; at: Anchor } | null>(null);
 
   // CodeMirror 側の関数から常に最新の props を読む
   const live = useRef({ ctx, onSave, aiAvailable, ja: ctx.ja });
@@ -140,6 +145,24 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
     const sel = readSelection(v) ?? { path: live.current.ctx.path, from_line: line.number, to_line: line.number, text: line.text };
     setAnchor(place(v) ?? { top: 40, below: 60, left: 8 });
     setInline({ sel, content: v.state.doc.toString() });
+    return true;
+  };
+
+  const openRefactor = (v: EditorView): boolean => {
+    if (v.state.readOnly) return false;
+    const sel = readSelection(v);
+    const line = v.state.doc.lineAt(v.state.selection.main.head).number;
+    setInline(null);
+    setRefactor({
+      target: {
+        path: live.current.ctx.path,
+        content: v.state.doc.toString(),
+        from_line: sel?.from_line ?? line,
+        to_line: sel?.to_line ?? line,
+        cursor: !sel,
+      },
+      at: place(v) ?? { top: 40, below: 60, left: 8 },
+    });
     return true;
   };
 
@@ -179,6 +202,7 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
           keymap.of([
             { key: 'Mod-s', preventDefault: true, run: () => (live.current.onSave(), true) },
             { key: 'Mod-k', preventDefault: true, run: openInline },
+            { key: 'Mod-.', preventDefault: true, run: openRefactor },
             {
               key: 'F12',
               run: (v) => {
@@ -257,9 +281,19 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
     if (saved) v.dispatch({ effects: [merge.current.reconfigure([]), saved.scroll] });
     shown.current = doc.path;
     setInline(null);
+    setRefactor(null);
     setAnchor(null);
     v.focus();
   }, [doc.path]);
+
+  // コマンドパレットから開かれたとき。前回の値では開かない
+  const intent = refactorIntent.use();
+  const handled = useRef(intent);
+  useEffect(() => {
+    if (intent === handled.current) return;
+    handled.current = intent;
+    if (view.current && !openRefactor(view.current)) actions.notify('err', L('このファイルは変更できません', 'This file cannot be changed'));
+  }, [intent]);
 
   // 閉じたタブの状態を手放す
   useEffect(() => {
@@ -320,7 +354,7 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
     }
   }, [ctx.listing, ctx.problems, ctx.base, ctx.ja, doc.path]);
 
-  const showTools = anchor && !inline && !doc.review && !!selectionSignal.get();
+  const showTools = anchor && !inline && !refactor && !doc.review && !!selectionSignal.get();
 
   return (
     <div className="relative h-full min-h-0">
@@ -342,6 +376,17 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
               <span className="text-slate-500">{label(KEYS.palette)}</span>
             </button>
           )}
+          {doc.writable && (
+            <button
+              type="button"
+              onClick={() => view.current && openRefactor(view.current)}
+              className="flex items-center gap-1.5 border-l border-line px-2.5 py-1.5 text-slate-200 hover:bg-hover"
+            >
+              <Scissors className="h-3 w-3 text-indigo-300" />
+              {L('切り出す', 'Refactor')}
+              <span className="text-slate-500">{label(KEYS.refactor)}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => composerIntent.set({ nonce: Date.now(), selection: selectionSignal.get()! })}
@@ -352,6 +397,19 @@ export function HarnessEditor({ doc, ctx, reveal, aiAvailable, onSave }: Props) 
             <span className="text-slate-500">{label(KEYS.chat)}</span>
           </button>
         </div>
+      )}
+      {refactor && (
+        <RefactorMenu
+          target={refactor.target}
+          style={{
+            top: Math.max(8, Math.min(refactor.at.below + 6, (host.current?.clientHeight ?? 400) - 260)),
+            left: Math.max(8, Math.min(refactor.at.left, (host.current?.clientWidth ?? 700) - 336)),
+          }}
+          onClose={() => {
+            setRefactor(null);
+            view.current?.focus();
+          }}
+        />
       )}
       {inline && anchor && (
         <InlineEdit

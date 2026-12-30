@@ -42,5 +42,8 @@ export interface ComposerIntent {
   send?: boolean;
 }
 
+/** エディタにリファクタリングのメニューを開かせる（コマンドパレットから）。値は毎回変える。 */
+export const refactorIntent = createSignal(0);
+
 /** AI パネルへの依頼（「AI で直す」や選択範囲の追加）。 */
 export const composerIntent = createSignal<ComposerIntent | null>(null);

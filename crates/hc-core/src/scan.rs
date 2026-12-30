@@ -26,7 +26,7 @@ const DEFAULT_TOKEN_BUDGET: usize = 12_000;
 const MAX_WALK_DEPTH: usize = 24;
 const MAX_DISCOVERED_FILES: usize = 100_000;
 
-fn at_import_re() -> &'static Regex {
+pub(crate) fn at_import_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     // `@docs/architecture.md` のような相対パス参照を検出（メールや @scope/pkg を除外）
     RE.get_or_init(|| {
@@ -604,6 +604,21 @@ fn resolve_local_doc_path(repo_root: &Path, candidate: &Path) -> Option<String> 
         .map(|p| p.to_string_lossy().replace('\\', "/"))
 }
 
+/// `dir` から見た `rel` を、`.` と `..` を畳んだリポジトリ相対パスにする。リポジトリの外へ出るなら `None`。
+pub(crate) fn join_rel(dir: &str, rel: &str) -> Option<String> {
+    let mut out: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                out.pop()?;
+            }
+            _ => out.push(seg),
+        }
+    }
+    Some(out.join("/"))
+}
+
 fn dedup_skill_ids(skills: &mut [SkillBundle]) {
     let mut seen = HashSet::new();
     for s in skills {
@@ -657,10 +672,8 @@ fn extract_imports(repo_root: &Path, from_rel: &str, raw: &str) -> Vec<ImportRef
                 .unwrap_or(0);
             (raw_path.to_string(), true, t)
         } else if rel_cand.is_file() {
-            let rel_norm = parent_dir
-                .join(raw_path)
-                .to_string_lossy()
-                .replace('\\', "/");
+            let joined = parent_dir.join(raw_path).to_string_lossy().replace('\\', "/");
+            let rel_norm = join_rel("", &joined).unwrap_or(joined);
             let t = fs::read_to_string(&rel_cand)
                 .map(|s| estimate_tokens(&s))
                 .unwrap_or(0);
