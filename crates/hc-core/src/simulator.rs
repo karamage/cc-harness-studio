@@ -294,7 +294,7 @@ fn push_imports(
     }
 }
 
-fn glob_matches(pattern: &str, target: &str) -> bool {
+pub(crate) fn glob_matches(pattern: &str, target: &str) -> bool {
     let clean = pattern.trim().trim_start_matches("./").trim_start_matches('/');
     if clean.is_empty() {
         return false;

@@ -421,6 +421,14 @@ expect:
 - Tests cover `.claude/settings.json`. `settings.local.json`, user settings and `permissions` are not included. Hooks with an `if` condition and non-command hooks are reported as undetermined and never count as passed.
 - To add a case from the Guardrails testbench, try an action and choose "Save as test".
 
+#### Behavior diff
+
+Before you write a change, Studio applies the same tests to the saved files and to the changed files, and lists the actions whose result changes first. Open it with "Behavior" in the bar below an editor diff, or from the Behavior tab in Review. Select only part of a change and it compares that selection.
+
+- Settings are checked automatically. "Run hooks and compare" starts the commands in temporary copies of the repository, one for each side, so you can also try scripts you have not written yet.
+- The copies contain files that `.gitignore` does not exclude. `.git`, `node_modules` and similar still point to the originals, so hooks that write there have a lasting effect. If you opened only a subfolder of a repository, the copies are not under Git, and hooks that use `git` may behave differently.
+- It also shows changes to `permissions`, subagent tools, skill descriptions and automatic invocation, and the estimated tokens of loaded instructions.
+
 ### Supported harness assets
 
 | Category | Standard Paths |

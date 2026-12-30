@@ -4,6 +4,7 @@
 //! 「Unified Harness Graph IR」として解析・検証・シミュレート・コンパイルし、
 //! Scoped Harness Sandbox 経由で安全に書き戻す。
 
+pub mod behavior;
 pub mod compiler;
 pub mod consolidate;
 pub mod diff;
@@ -14,6 +15,7 @@ pub mod i18n;
 pub mod ir;
 pub mod lint;
 pub mod mcp;
+mod repo_copy;
 pub mod rules;
 pub mod sandbox;
 pub mod scan;

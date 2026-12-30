@@ -2,11 +2,14 @@ import { createContext, useContext } from 'react';
 import type { TransactionPlan } from '../types';
 import type { Problem } from './types';
 
+/** 変更の確認で最初に見せる差分 */
+export type PlanView = 'files' | 'behavior';
+
 export interface WorkbenchActions {
   /** 書き込んで成否を返す。成功時は「元に戻す」付きの通知を出す */
   apply: (plan: TransactionPlan, paths: string[]) => Promise<boolean>;
   /** 下のパネルで差分を確認する */
-  stage: (plan: TransactionPlan) => void;
+  stage: (plan: TransactionPlan, view?: PlanView) => void;
   createPr: (plan: TransactionPlan, paths: string[]) => void;
   openCreate: (kind?: string) => void;
   quickFix: (p: Problem) => void;

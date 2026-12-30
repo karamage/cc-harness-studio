@@ -646,6 +646,16 @@ pub fn build_report(repo_root: &Path) -> Result<TestReport> {
     })
 }
 
+/// 設定の Hook が呼ぶ、リポジトリ内のファイル（依存パッケージは除く）。
+pub(crate) fn script_refs(root: &Path, raw_settings: &str) -> Vec<String> {
+    let hooks = parse_settings(raw_settings).unwrap_or_default().hooks;
+    hooks
+        .iter()
+        .flat_map(|h| command_words(&h.command).into_iter().chain(h.args.iter().map(|a| normalize_ref(a))))
+        .filter(|w| !w.starts_with('/') && !w.starts_with("node_modules/") && root.join(w).is_file())
+        .collect()
+}
+
 /// リポジトリ内の通常ファイルを読む。無ければ `None`、リンクなどでリポジトリの外に出るなら失敗する。
 fn read_inside(root: &Path, rel: &str) -> Result<Option<String>> {
     let full = root.join(rel);
@@ -658,7 +668,7 @@ fn read_inside(root: &Path, rel: &str) -> Result<Option<String>> {
     Ok(Some(fs::read_to_string(&full)?))
 }
 
-fn test_files(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn test_files(root: &Path) -> Result<Vec<String>> {
     let mut out = Vec::new();
     let mut dirs = vec![root.join(TEST_DIR)];
     while let Some(dir) = dirs.pop() {
