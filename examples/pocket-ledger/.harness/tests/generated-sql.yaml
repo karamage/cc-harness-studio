@@ -1,0 +1,27 @@
+# 生成された SQL は手で編集させない。止めたい操作と、通したい操作を対で確かめる。
+- name: 生成SQLへの Edit を拒否する
+  given:
+    stage: PreToolUse
+    tool: Edit
+    target: packages/api/drizzle/0001.sql
+  expect:
+    hook: .harness/hooks/block-drizzle-edit.sh
+    result: blocked
+
+- name: 生成SQLへの Write を拒否する
+  given:
+    stage: PreToolUse
+    tool: Write
+    target: packages/api/drizzle/0001.sql
+  expect:
+    hook: .harness/hooks/block-drizzle-edit.sh
+    result: blocked
+
+- name: 通常のソースへの Edit は通す
+  given:
+    stage: PreToolUse
+    tool: Edit
+    target: packages/api/src/index.ts
+  expect:
+    hook: .harness/hooks/block-drizzle-edit.sh
+    result: allowed

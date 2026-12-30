@@ -379,6 +379,7 @@ export const ja = {
   'guardrails.testbench.stage': 'ステージ',
   'guardrails.testbench.tool': '模擬ツール',
   'guardrails.testbench.filePath': '対象ファイルパス',
+  'guardrails.testbench.shellCommand': '模擬コマンド（実行はしません）',
   'guardrails.testbench.commandPlaceholder': '実行するフックコマンドまたは sh .harness/hooks/...',
   'guardrails.testbench.running': '実行中...',
   'guardrails.testbench.run': 'サンドボックス実行',

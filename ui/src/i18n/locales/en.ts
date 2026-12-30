@@ -382,6 +382,7 @@ export const en: Messages = {
   'guardrails.testbench.stage': 'Stage',
   'guardrails.testbench.tool': 'Mock Tool',
   'guardrails.testbench.filePath': 'Target File Path',
+  'guardrails.testbench.shellCommand': 'Mock Command (not executed)',
   'guardrails.testbench.commandPlaceholder': 'Hook command or sh .harness/hooks/...',
   'guardrails.testbench.running': 'Running...',
   'guardrails.testbench.run': 'Run in Sandbox',

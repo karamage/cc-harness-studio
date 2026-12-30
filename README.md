@@ -376,6 +376,11 @@ cc-harness-studio studio [repo-path] --port 4173 --open
 cc-harness-studio check examples/pocket-ledger
 cc-harness-studio check examples/pocket-ledger --json
 
+# Run saved harness tests (exits 1 unless every test passes)
+cc-harness-studio test examples/pocket-ledger
+cc-harness-studio test examples/pocket-ledger --no-exec   # check settings only, without running hooks
+cc-harness-studio test examples/pocket-ledger --json
+
 # Run 7-area / 43-rule Harness Doctor readiness checks (human / json / sarif / markdown / github / prompt)
 cc-harness-studio doctor examples/pocket-ledger
 cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critical
@@ -393,6 +398,28 @@ cc-harness-studio compile examples/pocket-ledger --workflow feature-loop --write
 cc-harness-studio run examples/pocket-ledger --workflow feature-loop
 cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-gates
 ```
+
+### Harness unit tests
+
+Save the conditions you want to protect in `.harness/tests/*.yaml`, then run the same cases from the Tests tab in the bottom panel and from CI. Each test starts from **whether the event calls the hook at all**, so it also catches `Write` going missing from a `matcher`.
+
+```yaml
+name: Block writes to generated SQL
+given:
+  stage: PreToolUse
+  tool: Write
+  target: packages/api/drizzle/0001.sql   # only passed to the mock event, never written
+expect:
+  hook: .harness/hooks/block-drizzle-edit.sh
+  result: blocked
+```
+
+- `result` is `blocked`, `allowed` (the hook ran and let it through), `ask`, or `not_matched` (the hook is not called). On `PostToolUse`, `blocked` means the hook reported a problem after the tool ran.
+- `given` takes `tool`, `target`, `command` and `input` (extra fields such as `content`) on tool events, `prompt` on `UserPromptSubmit`, `source` on `SessionStart`, and `agent` on `SubagentStop`.
+- Leave out `expect.hook` to run every hook the event calls. A file can also hold a list of cases.
+- Studio only checks settings automatically. Hook commands really run in the repository when you press Run, or from the CLI unless you pass `--no-exec`. Do not run tests in a repository you do not trust.
+- Tests cover `.claude/settings.json`. `settings.local.json`, user settings and `permissions` are not included. Hooks with an `if` condition and non-command hooks are reported as undetermined and never count as passed.
+- To add a case from the Guardrails testbench, try an action and choose "Save as test".
 
 ### Supported harness assets
 

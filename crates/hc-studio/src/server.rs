@@ -93,6 +93,7 @@ pub fn build_router(state: Arc<StudioState>) -> Router {
         .merge(crate::settings_api::routes())
         .merge(crate::auto::routes())
         .merge(crate::editor_api::routes())
+        .merge(crate::harness_test_api::routes())
         .route("/ws", get(ws_handler))
         .fallback(serve_ui_asset)
         .layer(axum::middleware::from_fn(crate::keep_alive::keep_alive))

@@ -2,6 +2,8 @@
 
 use anyhow::Result;
 use chrono::Utc;
+use crate::harness_test::interpret;
+use hc_core::harness_test::Outcome;
 use hc_core::i18n::{Locale, tr_loc};
 use hc_core::ir::{ExecutionRun, ExecutionRunKind, ExecutionStatus, HookStage, TraceEvent};
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,9 @@ fn default_tool_name() -> String {
 pub struct HookTestResult {
     pub run: ExecutionRun,
     pub verdict: String,
+    /// 終了コードと標準出力の JSON から求めた、操作の扱い
+    pub outcome: Outcome,
+    pub outcome_reason: String,
     pub exit_code: i32,
     pub stdout: String,
     pub stderr: String,
@@ -75,7 +80,12 @@ pub async fn run_hook_test_with_locale(
             "cwd": repo_root.to_string_lossy(),
             "tool_name": req.tool_name,
             "tool_input": {
-                "file_path": req.file_path,
+                // Claude Code は常に絶対パスを渡す
+                "file_path": if req.file_path.is_empty() {
+                    String::new()
+                } else {
+                    repo_root.join(&req.file_path).to_string_lossy().into_owned()
+                },
                 "command": req.shell_command
             }
         }))?,
@@ -119,6 +129,9 @@ pub async fn run_hook_test_with_locale(
         .arg(&req.command)
         .current_dir(repo_root)
         .env("HC_STUDIO_TESTBENCH", "1")
+        .env("CLAUDE_PROJECT_DIR", repo_root)
+        // 時間切れのとき、Hook を動かしたまま残さない
+        .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -132,7 +145,9 @@ pub async fn run_hook_test_with_locale(
     let output_res = tokio::time::timeout(Duration::from_secs(12), child.wait_with_output()).await;
     let duration_ms = t0.elapsed().as_millis() as u64;
 
-    let (exit_code, stdout, stderr, verdict, status) = match output_res {
+    let completed = matches!(output_res, Ok(Ok(_)));
+
+    let (exit_code, stdout, stderr, mut verdict, mut status) = match output_res {
         Ok(Ok(out)) => {
             let code = out.status.code().unwrap_or(-1);
             let stdout_s = String::from_utf8_lossy(&out.stdout).to_string();
@@ -186,6 +201,16 @@ pub async fn run_hook_test_with_locale(
             ExecutionStatus::Failed,
         ),
     };
+
+    let (outcome, outcome_reason) = if completed {
+        interpret(repo_root, &req.command, req.stage, exit_code, &stdout, &stderr, locale)
+    } else {
+        (Outcome::Error, stderr.clone())
+    };
+    if exit_code == 0 && outcome == Outcome::Blocked {
+        verdict = tr_loc(locale, "BLOCKED (JSON による拒否 · exit 0)", "BLOCKED (JSON decision · exit 0)").into();
+        status = ExecutionStatus::Blocked;
+    }
 
     if exit_code == 2 && stderr.trim().is_empty() {
         hints.push(
@@ -248,6 +273,8 @@ pub async fn run_hook_test_with_locale(
     Ok(HookTestResult {
         run,
         verdict,
+        outcome,
+        outcome_reason,
         exit_code,
         stdout,
         stderr,

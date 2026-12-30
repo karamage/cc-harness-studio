@@ -24,10 +24,12 @@ import { applyHunks, countChanges, type Hunk, inlineRange, parseHunks } from './
 import { fuzzy } from './fuzzy';
 import { KEYS, label, matches } from './keys';
 import { composerIntent } from './signal';
+import { TestsPanel } from './TestsPanel';
 import type { Problem } from './types';
+import type { HarnessTests } from './useHarnessTests';
 import { IconButton, Resizer } from './ui';
 
-export type PanelTab = 'problems' | 'changes' | 'trace' | 'snapshots';
+export type PanelTab = 'problems' | 'tests' | 'changes' | 'trace' | 'snapshots';
 
 interface Props {
   tab: PanelTab;
@@ -38,6 +40,7 @@ interface Props {
   problems: Problem[];
   scanning: boolean;
   onOpenProblem: (p: Problem) => void;
+  tests: HarnessTests;
   plan: TransactionPlan | null;
   onDismissPlan: () => void;
   onApplyPlan: (plan: TransactionPlan, paths: string[]) => void;
@@ -54,6 +57,7 @@ export function BottomPanel(p: Props) {
   const L = useL();
   const tabs: [PanelTab, string, number][] = [
     ['problems', L('問題', 'Problems'), p.problems.length],
+    ['tests', L('テスト', 'Tests'), (p.tests.report?.cases.length ?? 0) + (p.tests.report?.errors.length ?? 0)],
     ['changes', L('変更の確認', 'Review'), p.plan?.changes.length ?? 0],
     ['trace', L('実行ログ', 'Trace'), p.trace.length],
     ['snapshots', L('履歴', 'History'), p.snapshots.length],
@@ -90,6 +94,7 @@ export function BottomPanel(p: Props) {
         </div>
         <div className="min-h-0 flex-1 border-t border-line" role="tabpanel">
           {p.tab === 'problems' && <Problems problems={p.problems} scanning={p.scanning} onOpen={p.onOpenProblem} />}
+          {p.tab === 'tests' && <TestsPanel tests={p.tests} />}
           {p.tab === 'changes' &&
             (p.plan ? (
               // 別の変更案になったら、選び方も最初からにする
