@@ -22,7 +22,7 @@ use hc_core::sandbox::sha256_hex;
 use hc_core::scan::scan_repository;
 use hc_doctor::EvidenceFileView;
 use hc_runtime::composer::{ComposerEvent, ComposerRequest, run_composer};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 /// 下書きと添付ファイルをまとめて受け取るため、既定の 2 MiB より広げる。
-const MAX_BODY: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_BODY: usize = 16 * 1024 * 1024;
 
 pub fn routes() -> Router<Arc<StudioState>> {
     Router::new()
@@ -45,7 +45,7 @@ pub fn routes() -> Router<Arc<StudioState>> {
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
-async fn blocking<T, F>(headers: &HeaderMap, f: F) -> ApiResult<T>
+pub(crate) async fn blocking<T, F>(headers: &HeaderMap, f: F) -> ApiResult<T>
 where
     T: Send + 'static,
     F: FnOnce() -> anyhow::Result<T> + Send + 'static,
@@ -103,7 +103,7 @@ async fn api_plan_files(
 }
 
 /// 切り替え直後に、別のリポジトリ向けの案を作らない。
-async fn expect_repo(
+pub(crate) async fn expect_repo(
     st: &StudioState,
     headers: &HeaderMap,
     asked: &str,
@@ -178,6 +178,11 @@ async fn api_composer_run(
     tokio::spawn(async move {
         run_composer(&repo, &graph, &listing, &req, &model, &tx, locale).await;
     });
+    Ok(ndjson(rx))
+}
+
+/// イベントを 1 行 1 JSON で返す。
+pub(crate) fn ndjson<T: Serialize + Send + 'static>(rx: mpsc::Receiver<T>) -> Response {
     let body = Body::from_stream(stream::unfold(rx, |mut rx| async move {
         // AI が考えている間も、WebView に無応答とみなされないよう空行を送る（画面側は読み飛ばす）
         let mut line = match tokio::time::timeout(KEEP_ALIVE_INTERVAL, rx.recv()).await {
@@ -187,11 +192,7 @@ async fn api_composer_run(
         line.push(b'\n');
         Some((Ok::<_, Infallible>(Bytes::from(line)), rx))
     }));
-    Ok((
-        [(header::CONTENT_TYPE, "application/x-ndjson"), (header::CACHE_CONTROL, "no-store")],
-        body,
-    )
-        .into_response())
+    ([(header::CONTENT_TYPE, "application/x-ndjson"), (header::CACHE_CONTROL, "no-store")], body).into_response()
 }
 
 #[derive(Deserialize)]

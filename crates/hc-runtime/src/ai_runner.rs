@@ -191,6 +191,29 @@ pub async fn run_readonly_claude_json(
     locale: Locale,
 ) -> Result<String> {
     let args = build_readonly_claude_args(prompt, schema, Some(repo_root), model);
+    Ok(run_claude_json(args, timeout, label, locale).await?.json)
+}
+
+/// `claude -p` の構造化された応答。
+pub struct JsonReply {
+    pub json: String,
+    /// 実際に応答したモデルの ID
+    pub model: Option<String>,
+}
+
+/// ツールもリポジトリも渡さずに尋ねる。権限の境界は `run_readonly_claude_json` より狭い。
+pub async fn run_claude_json_without_tools(
+    prompt: &str,
+    schema: &str,
+    model: &ModelChoice,
+    timeout: Duration,
+    label: &str,
+    locale: Locale,
+) -> Result<JsonReply> {
+    run_claude_json(build_readonly_claude_args(prompt, schema, None, model), timeout, label, locale).await
+}
+
+async fn run_claude_json(args: Vec<String>, timeout: Duration, label: &str, locale: Locale) -> Result<JsonReply> {
     let claude = resolve_claude(locale).await?;
     let sandbox_cwd = tempfile::tempdir()?;
 
@@ -231,6 +254,7 @@ pub async fn run_readonly_claude_json(
     let mut final_json_text: Option<String> = None;
     // 未ログインなどの理由は stderr ではなく result イベントに入る
     let mut result_error: Option<String> = None;
+    let mut used_model: Option<String> = None;
 
     let stream_fut = async {
         while let Ok(Some(line)) = reader.next_line().await {
@@ -239,6 +263,9 @@ pub async fn run_readonly_claude_json(
                 continue;
             }
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                if val["type"] == "system" && val["subtype"] == "init" {
+                    used_model = val["model"].as_str().map(String::from);
+                }
                 if val.get("type").and_then(|v| v.as_str()) == Some("result") {
                     if val.get("is_error").and_then(|v| v.as_bool()) == Some(true) {
                         result_error = Some(
@@ -301,7 +328,7 @@ pub async fn run_readonly_claude_json(
             )
         )
     })?;
-    Ok(extract_json_object(&raw).unwrap_or(&raw).to_string())
+    Ok(JsonReply { json: extract_json_object(&raw).unwrap_or(&raw).to_string(), model: used_model })
 }
 
 /// `claude -p --output-format stream-json` を起動し、リアルタイムに `TraceEvent` を配信しつつ

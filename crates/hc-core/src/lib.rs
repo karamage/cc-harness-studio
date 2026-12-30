@@ -22,6 +22,7 @@ pub mod sandbox;
 pub mod scan;
 mod shell;
 pub mod simulator;
+pub mod skill_trigger;
 pub mod tokens;
 pub mod wiring;
 pub mod workflow;

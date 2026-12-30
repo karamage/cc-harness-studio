@@ -438,6 +438,15 @@ class WorkbenchStore {
     return true;
   }
 
+  /** タブを開かずに下書きを置く。画面上の内容が `old` から変わっていれば何もしない。 */
+  draft(path: string, old: string, content: string): boolean {
+    const d = this.state.docs[path];
+    if (d?.status !== 'ready' || d.content !== old) return false;
+    this.setDoc(path, { content, writable: true });
+    if (!this.state.tabs.some((t) => t.path === path)) this.dropDoc(path);
+    return true;
+  }
+
   dirtyPaths(): string[] {
     return Object.values(this.state.docs)
       .filter(isDirty)

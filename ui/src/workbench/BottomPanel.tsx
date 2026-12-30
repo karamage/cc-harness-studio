@@ -27,13 +27,14 @@ import { fuzzy } from './fuzzy';
 import { KEYS, label, matches } from './keys';
 import { composerIntent } from './signal';
 import { useWorkbench, workbench } from './store';
+import { SkillLabPanel } from './SkillLabPanel';
 import { TestsPanel } from './TestsPanel';
 import type { Problem } from './types';
 import type { HarnessTests } from './useHarnessTests';
 import { IconButton, Resizer } from './ui';
 import { useBehaviorDiff } from './useBehaviorDiff';
 
-export type PanelTab = 'problems' | 'tests' | 'changes' | 'trace' | 'snapshots';
+export type PanelTab = 'problems' | 'tests' | 'skills' | 'changes' | 'trace' | 'snapshots';
 
 interface Props {
   tab: PanelTab;
@@ -64,6 +65,7 @@ export function BottomPanel(p: Props) {
   const tabs: [PanelTab, string, number][] = [
     ['problems', L('問題', 'Problems'), p.problems.length],
     ['tests', L('テスト', 'Tests'), (p.tests.report?.cases.length ?? 0) + (p.tests.report?.errors.length ?? 0)],
+    ['skills', L('Skill の選択', 'Skill triggers'), 0],
     ['changes', L('変更の確認', 'Review'), p.plan?.changes.length ?? 0],
     ['trace', L('実行ログ', 'Trace'), p.trace.length],
     ['snapshots', L('履歴', 'History'), p.snapshots.length],
@@ -101,6 +103,7 @@ export function BottomPanel(p: Props) {
         <div className="min-h-0 flex-1 border-t border-line" role="tabpanel">
           {p.tab === 'problems' && <Problems problems={p.problems} scanning={p.scanning} onOpen={p.onOpenProblem} />}
           {p.tab === 'tests' && <TestsPanel tests={p.tests} />}
+          {p.tab === 'skills' && <SkillLabPanel />}
           {p.tab === 'changes' &&
             (p.plan ? (
               // 別の変更案になったら、選び方も最初からにする

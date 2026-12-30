@@ -38,6 +38,7 @@ import { StatusBar } from './workbench/StatusBar';
 import { isDirty, useWorkbench, workbench } from './workbench/store';
 import { Toasts, useToasts } from './workbench/Toasts';
 import { useHarnessTests } from './workbench/useHarnessTests';
+import { openSkillLab } from './workbench/useSkillLab';
 import type { Problem } from './workbench/types';
 import { ErrorBoundary, IconButton, Kbd, Resizer } from './workbench/ui';
 
@@ -471,8 +472,13 @@ export default function App() {
 
   useEffect(() => {
     const show = () => setView('editor');
+    const lab = () => showPanel('skills');
+    window.addEventListener('hc:show-skill-lab', lab);
     window.addEventListener('hc:show-editor', show);
-    return () => window.removeEventListener('hc:show-editor', show);
+    return () => {
+      window.removeEventListener('hc:show-skill-lab', lab);
+      window.removeEventListener('hc:show-editor', show);
+    };
   }, [setView]);
 
   const stagePlan = useCallback((plan: TransactionPlan, view: PlanView = 'files') => {
@@ -793,6 +799,7 @@ export default function App() {
         tests.run();
       },
     },
+    { id: 'skill-lab', title: L('Skill の選択を試す', 'Try skill triggers'), keywords: 'skill trigger lab description スキル 依頼文 評価 precision recall', run: () => openSkillLab() },
     { id: 'history', title: L('適用の履歴を開く', 'Show history'), keywords: 'snapshot undo restore 元に戻す スナップショット', run: () => showPanel('snapshots') },
     { id: 'trace', title: L('実行ログを開く', 'Show trace'), run: () => showPanel('trace') },
     ...(dirtyCount ? [{ id: 'changes', title: L('未適用の変更を開く', 'Show unapplied changes'), run: () => showSide('changes') }] : []),

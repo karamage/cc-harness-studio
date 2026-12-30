@@ -48,6 +48,9 @@ pub struct ModelSettings {
     /// AI パネルの会話と、エディタの選択範囲の書き換え
     #[serde(default)]
     pub composer: ModelChoice,
+    /// Skill の選択の評価（実行ごとのセレクトの初期値）
+    #[serde(default)]
+    pub skill_lab: ModelChoice,
 }
 
 fn default_sonnet() -> ModelChoice {
@@ -64,6 +67,7 @@ impl Default for ModelSettings {
             pr_review_plan: ModelChoice::Sonnet,
             doctor_fix: ModelChoice::Sonnet,
             composer: ModelChoice::Default,
+            skill_lab: ModelChoice::Default,
         }
     }
 }
@@ -130,6 +134,7 @@ fn from_value_lenient(value: &Value) -> StudioSettings {
             pr_review_plan: pick("pr_review_plan", d.pr_review_plan),
             doctor_fix: pick("doctor_fix", d.doctor_fix),
             composer: pick("composer", d.composer),
+            skill_lab: pick("skill_lab", d.skill_lab),
         };
     }
     out
@@ -176,6 +181,7 @@ mod tests {
                 pr_review_plan: ModelChoice::Haiku,
                 doctor_fix: ModelChoice::Opus,
                 composer: ModelChoice::Haiku,
+                skill_lab: ModelChoice::Sonnet,
             },
         };
         save_to(&path, &s).unwrap();

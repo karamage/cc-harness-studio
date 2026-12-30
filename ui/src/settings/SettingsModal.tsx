@@ -12,6 +12,11 @@ const FEATURES: { id: ModelFeature; en: [string, string]; ja: [string, string] }
     ja: ['エディタ — AI パネルと選択範囲の書き換え', 'AI との会話と、選択範囲の書き換えで使います。'],
   },
   {
+    id: 'skill_lab',
+    en: ['Editor — Skill triggers', 'Initial value of the model selector in the Skill triggers panel.'],
+    ja: ['エディタ — Skill の選択', '下のパネルで Skill の選択を評価するときの、モデル選択の初期値です。'],
+  },
+  {
     id: 'exec_lab',
     en: ['Execution Lab — AI task', 'Initial value of the per-run model selector.'],
     ja: ['Execution Lab — AI タスク', '実行ごとのモデル選択の初期値です。'],

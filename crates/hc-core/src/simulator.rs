@@ -7,6 +7,7 @@ use crate::ir::{
     SimulatedContextLayer, TransactionPlan,
 };
 use crate::sandbox::build_single_file_plan;
+use crate::skill_trigger::likely_hit;
 use crate::tokens::estimate_tokens;
 use anyhow::{Result, bail};
 use globset::Glob;
@@ -161,45 +162,26 @@ pub fn simulate_context_stack(
 
     // 6. タスクプロンプトによりトリガーされる Skill 本文（Progressive Disclosure 段階展開）
     let mut triggered_skills = Vec::new();
-    let task_lower = task_prompt.to_ascii_lowercase();
-    if !task_lower.trim().is_empty() {
-        let task_words: Vec<&str> = task_lower
-            .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
-            .filter(|w| w.len() >= 2)
-            .collect();
-
-        for skill in &graph.skills {
-            let name_lower = skill.name.to_ascii_lowercase();
-            let desc_lower = skill.description.to_ascii_lowercase();
-            let direct_hit = task_lower.contains(&name_lower);
-            let keyword_hits = task_words
-                .iter()
-                .filter(|w| desc_lower.contains(**w) || name_lower.contains(**w))
-                .count();
-            if direct_hit || keyword_hits >= 2 {
-                triggered_skills.push(skill.name.clone());
-                order += 1;
-                layers.push(SimulatedContextLayer {
-                    order,
-                    phase: "Triggered Skill".to_string(),
-                    label: format!("skill: {}", skill.name),
-                    rel_path: skill.skill_md_path.clone(),
-                    tokens: skill.body_tokens,
-                    reason: if direct_hit {
-                        tr(
-                            "タスク記述内でスキル名が直接一致",
-                            "Skill name directly matched in task prompt",
-                        )
-                        .to_string()
-                    } else if en {
-                        format!("Matched {keyword_hits} keywords in trigger description")
-                    } else {
-                        format!("発火条件 description と {keyword_hits} キーワード一致")
-                    },
-                    exists: true,
-                });
-            }
-        }
+    for skill in &graph.skills {
+        let Some(hit) = likely_hit(skill, task_prompt) else { continue };
+        triggered_skills.push(skill.name.clone());
+        order += 1;
+        let words = hit.words.join(", ");
+        layers.push(SimulatedContextLayer {
+            order,
+            phase: "Triggered Skill".to_string(),
+            label: format!("skill: {}", skill.name),
+            rel_path: skill.skill_md_path.clone(),
+            tokens: skill.body_tokens,
+            reason: if hit.named {
+                tr("タスク記述内でスキル名が直接一致", "Skill name directly matched in task prompt").to_string()
+            } else if en {
+                format!("Matched keywords in name or description: {words}")
+            } else {
+                format!("名前か説明とキーワードが一致: {words}")
+            },
+            exists: true,
+        });
     }
 
     let total_tokens: usize = layers.iter().map(|l| l.tokens).sum();
