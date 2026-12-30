@@ -19,15 +19,19 @@ import {
 import { useI18n } from '../i18n';
 import { useL } from '../i18n/useL';
 import type { PlannedFileChange, SnapshotMeta, TraceEvent, TransactionPlan } from '../types';
-import { useActions } from './actions';
+import { type PlanView, useActions } from './actions';
+import { summarize } from './behavior';
+import { BehaviorPanel } from './BehaviorPanel';
 import { applyHunks, countChanges, type Hunk, inlineRange, parseHunks } from './diff';
 import { fuzzy } from './fuzzy';
 import { KEYS, label, matches } from './keys';
 import { composerIntent } from './signal';
+import { useWorkbench, workbench } from './store';
 import { TestsPanel } from './TestsPanel';
 import type { Problem } from './types';
 import type { HarnessTests } from './useHarnessTests';
 import { IconButton, Resizer } from './ui';
+import { useBehaviorDiff } from './useBehaviorDiff';
 
 export type PanelTab = 'problems' | 'tests' | 'changes' | 'trace' | 'snapshots';
 
@@ -42,6 +46,8 @@ interface Props {
   onOpenProblem: (p: Problem) => void;
   tests: HarnessTests;
   plan: TransactionPlan | null;
+  planView: PlanView;
+  planDrafts: string[];
   onDismissPlan: () => void;
   onApplyPlan: (plan: TransactionPlan, paths: string[]) => void;
   onCreatePr: (plan: TransactionPlan, paths: string[]) => void;
@@ -98,7 +104,7 @@ export function BottomPanel(p: Props) {
           {p.tab === 'changes' &&
             (p.plan ? (
               // 別の変更案になったら、選び方も最初からにする
-              <PlanReview key={p.plan.id} plan={p.plan} onDismiss={p.onDismissPlan} onApply={p.onApplyPlan} onCreatePr={p.onCreatePr} applying={p.applying} />
+              <PlanReview key={p.plan.id} plan={p.plan} initialView={p.planView} drafts={p.planDrafts} onDismiss={p.onDismissPlan} onApply={p.onApplyPlan} onCreatePr={p.onCreatePr} applying={p.applying} />
             ) : (
               <Empty text={L('確認待ちの変更はありません。修正やエディタの変更を「確認」すると、ここに差分が出ます。', 'Nothing to review. Fixes and edits you choose to review show their diff here.')} />
             ))}
@@ -110,7 +116,7 @@ export function BottomPanel(p: Props) {
   );
 }
 
-const Empty = ({ text }: { text: string }) => <div className="grid h-full place-items-center px-6 text-center text-xs text-slate-400">{text}</div>;
+const Empty = ({ text }: { text: string }) => <div className="grid h-full flex-1 place-items-center px-6 text-center text-xs text-slate-400">{text}</div>;
 
 export function SeverityIcon({ s, className = 'h-3.5 w-3.5' }: { s: Problem['severity']; className?: string }) {
   if (s === 'error') return <XCircle className={`${className} shrink-0 text-rose-400`} />;
@@ -202,12 +208,16 @@ function Problems({ problems, scanning, onOpen }: { problems: Problem[]; scannin
 
 function PlanReview({
   plan,
+  initialView,
+  drafts,
   onDismiss,
   onApply,
   onCreatePr,
   applying,
 }: {
   plan: TransactionPlan;
+  initialView: PlanView;
+  drafts: string[];
   onDismiss: () => void;
   onApply: (plan: TransactionPlan, paths: string[]) => void;
   onCreatePr: (plan: TransactionPlan, paths: string[]) => void;
@@ -232,6 +242,25 @@ function PlanReview({
     ),
   });
   const apply = () => !applying && paths.length && onApply(chosen(), paths);
+  // 採用する変更だけを適用したときの挙動を比べる。MCP の定義は Hook のテストと関係しない
+  const behavior = useBehaviorDiff(
+    isMcp || !paths.length ? null : () => ({ ...chosen(), changes: chosen().changes.filter((c) => paths.includes(c.rel_path)) }),
+    JSON.stringify(picked),
+  );
+  const [view, setView] = useState<PlanView>(isMcp ? 'files' : initialView);
+  const actions = useActions();
+  // 下書きから作った案なのに、その後でエディタの内容が進んでいる
+  const outdated = useWorkbench((s) => plan.changes.some((c) => drafts.includes(c.rel_path) && s.docs[c.rel_path]?.content !== c.new_content));
+  const rebuild = async () => {
+    const dirty = workbench.dirtyPaths().filter((p) => drafts.includes(p));
+    if (!dirty.length) return onDismiss();
+    try {
+      actions.stage(await workbench.planFor(dirty, plan.title), view);
+    } catch (e) {
+      actions.notify('err', e instanceof Error ? e.message : String(e));
+    }
+  };
+  const notable = behavior.diff ? summarize(behavior.diff) : null;
   const applyRef = useMemo(() => ({ run: apply }), []);
   applyRef.run = apply;
   useEffect(() => {
@@ -248,19 +277,43 @@ function PlanReview({
   const setFile = (i: number, on: boolean) => setPicked(picked.map((x, k) => (k === i ? x.map(() => on) : x)));
   const partial = plan.changes.some((_, i) => picked[i].some((x) => !x) && picked[i].some(Boolean));
   return (
-    <div className="flex h-full flex-col">
+    <div className="@container flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-        <div className="min-w-40 flex-1">
-          <div className="truncate text-xs font-semibold text-slate-100">{plan.title}</div>
+        <div className="min-w-24 flex-1">
+          <div title={plan.title} className="truncate text-xs font-semibold text-slate-100">{plan.title}</div>
           {plan.description && (
             <div className="truncate text-[11px] text-slate-400" title={plan.description}>
               {plan.description}
             </div>
           )}
         </div>
-        <button type="button" onClick={onDismiss} className="flex h-7 items-center gap-1 rounded-md px-2.5 text-xs text-slate-300 hover:bg-hover">
+        {!isMcp && (
+          <div role="tablist" aria-label={L('差分の種類', 'Diff type')} className="flex h-7 shrink-0 items-center gap-0.5 rounded-md bg-base p-0.5 text-xs">
+            {(
+              [
+                ['files', L('ファイル差分', 'Files')],
+                ['behavior', L('挙動の差分', 'Behavior')],
+              ] as const
+            ).map(([id, name]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={view === id}
+                onClick={() => setView(id)}
+                className={`flex h-6 items-center gap-1.5 rounded px-2.5 ${view === id ? 'bg-hover text-slate-100' : 'text-slate-400 hover:text-slate-100'}`}
+              >
+                {name}
+                {id === 'behavior' && !!notable?.notable && !behavior.stale && (
+                  <span className={`rounded-full px-1.5 tabular-nums ${notable.broken ? 'bg-rose-500/25 text-rose-200' : 'bg-amber-400/20 text-amber-200'}`}>{notable.notable}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+        <button type="button" title={L('取り下げ', 'Dismiss')} aria-label={L('取り下げ', 'Dismiss')} onClick={onDismiss} className="flex h-7 items-center gap-1 rounded-md px-2.5 text-xs text-slate-300 hover:bg-hover">
           <X className="h-3.5 w-3.5" />
-          {L('取り下げ', 'Dismiss')}
+          <span className="hidden @3xl:inline">{L('取り下げ', 'Dismiss')}</span>
         </button>
         {!isMcp && (
           <button
@@ -288,7 +341,25 @@ function PlanReview({
           <span className="text-emerald-100/80">{label(KEYS.apply)}</span>
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 border-t border-line">
+      {outdated && (
+        <div role="status" className="flex shrink-0 items-center gap-2 border-t border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs text-amber-100">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span className="min-w-0 flex-1">{L('この差分を作った後に、エディタの下書きが変わりました。', 'The draft in the editor changed after this diff was made.')}</span>
+          <button type="button" onClick={() => void rebuild()} className="shrink-0 rounded bg-amber-400/20 px-2 py-0.5 font-medium hover:bg-amber-400/30">
+            {L('いまの下書きで比べ直す', 'Compare the current draft')}
+          </button>
+        </div>
+      )}
+      {view === 'behavior' && (
+        <div role="tabpanel" className="flex min-h-0 flex-1 border-t border-line">
+          {paths.length ? (
+            <BehaviorPanel state={behavior} partial={partial || paths.length < plan.changes.length} />
+          ) : (
+            <Empty text={L('適用する変更が選ばれていません。「ファイル差分」で選ぶと、その内容で比べます。', 'No changes selected. Pick some under Files to compare them.')} />
+          )}
+        </div>
+      )}
+      <div className={`min-h-0 flex-1 border-t border-line ${view === 'files' ? 'flex' : 'hidden'}`}>
         <div className="w-64 shrink-0 overflow-y-auto border-r border-line py-1">
           {plan.changes.map((c, i) => {
             const n = countChanges(hunks[i]);

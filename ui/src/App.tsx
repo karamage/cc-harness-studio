@@ -26,7 +26,7 @@ import { type Command, CommandPalette } from './components/CommandPalette';
 import { RepoSwitcher, isDesktopHost } from './components/RepoSwitcher';
 import { prReviewApi } from './pr-review/api';
 import type { PrReviewWorkspaceState } from './pr-review/types';
-import { WorkbenchActionsProvider, type WorkbenchActions } from './workbench/actions';
+import { type PlanView, WorkbenchActionsProvider, type WorkbenchActions } from './workbench/actions';
 import { BottomPanel, type PanelTab } from './workbench/BottomPanel';
 import { KEYS, label, matches } from './workbench/keys';
 import { useLayout } from './workbench/layout';
@@ -164,6 +164,9 @@ export default function App() {
   );
   const [traceEvents, setTraceEvents] = useState<TraceEvent[]>([]);
   const [pendingPlan, setPendingPlan] = useState<TransactionPlan | null>(null);
+  const [planView, setPlanView] = useState<PlanView>('files');
+  /** 保留中の案のうち、エディタの下書きから作ったファイル */
+  const [planDrafts, setPlanDrafts] = useState<string[]>([]);
   const pendingPlanPathsRef = useRef<string[]>([]);
   pendingPlanPathsRef.current = pendingPlan ? pendingPlan.changes.map((c) => c.rel_path) : [];
   const [applying, setApplying] = useState(false);
@@ -472,8 +475,11 @@ export default function App() {
     return () => window.removeEventListener('hc:show-editor', show);
   }, [setView]);
 
-  const stagePlan = useCallback((plan: TransactionPlan) => {
+  const stagePlan = useCallback((plan: TransactionPlan, view: PlanView = 'files') => {
     setPendingPlan(plan);
+    setPlanView(view);
+    const { docs } = workbench.get();
+    setPlanDrafts(plan.changes.filter((c) => isDirty(docs[c.rel_path]) && docs[c.rel_path].content === c.new_content).map((c) => c.rel_path));
     showPanel('changes');
   }, [showPanel]);
 
@@ -695,7 +701,7 @@ export default function App() {
   const actions = useMemo<WorkbenchActions>(
     () => ({
       apply: (plan, paths) => latest.current.applyPlan(plan, paths),
-      stage: (plan) => latest.current.stagePlan(plan),
+      stage: (plan, view) => latest.current.stagePlan(plan, view),
       createPr: (plan, selectedPaths) => setPrDialog({ plan, selectedPaths }),
       openCreate: (kind) => setCreateKind(kind ?? 'skill'),
       quickFix: (p) => latest.current.quickFix(p),
@@ -1264,6 +1270,8 @@ export default function App() {
               onOpenProblem={openProblem}
               tests={tests}
               plan={pendingPlan}
+              planView={planView}
+              planDrafts={planDrafts}
               onDismissPlan={() => {
                 setPendingPlan(null);
                 patchLayout({ panelOpen: false });

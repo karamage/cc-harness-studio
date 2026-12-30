@@ -22,7 +22,7 @@ scripts/bundle.sh                            # ui/dist + Release バイナリ + 
 
 ## アーキテクチャ構成
 
-- `crates/hc-core` — UI・ネットワーク非依存のコアエンジン。Unified Harness Graph IR (`ir.rs`)、高速スキャナ (`scan.rs`)、コンテキスト積層シミュレータ＆重複統合 (`simulator.rs`)、Soft-to-Hard ルール抽出＆フック生成 (`rules.rs`)、ロスレス双方向ループパーサ (`workflow.rs`)、ハーネスコンパイラ (`compiler.rs`)、アクション直結診断＆Quick Fix (`lint.rs`)、ダイレクト配線＆資産作成 (`wiring.rs`)、Scoped Harness Sandbox 書き込み＆スナップショット復元 (`sandbox.rs`)、エディタ用のファイル一覧・横断検索・複数ファイルの変更案 (`files.rs`)、ハーネス単体テストの読み込みと設定の照合 (`harness_test.rs`、外部コマンドは起動しない)。
+- `crates/hc-core` — UI・ネットワーク非依存のコアエンジン。Unified Harness Graph IR (`ir.rs`)、高速スキャナ (`scan.rs`)、コンテキスト積層シミュレータ＆重複統合 (`simulator.rs`)、Soft-to-Hard ルール抽出＆フック生成 (`rules.rs`)、ロスレス双方向ループパーサ (`workflow.rs`)、ハーネスコンパイラ (`compiler.rs`)、アクション直結診断＆Quick Fix (`lint.rs`)、ダイレクト配線＆資産作成 (`wiring.rs`)、Scoped Harness Sandbox 書き込み＆スナップショット復元 (`sandbox.rs`)、エディタ用のファイル一覧・横断検索・複数ファイルの変更案 (`files.rs`)、ハーネス単体テストの読み込みと設定の照合 (`harness_test.rs`、外部コマンドは起動しない)、変更案の適用前後の挙動の比較 (`behavior.rs`、`repo_copy.rs` の一時的な写しを使い、Hook は起動しない)。
 - `crates/hc-mcp` — デスクトップ非依存の MCP 比較・同期 CLI。Studio の `mcp` サブコマンドと同じ実装。
 - `crates/hc-runtime` — 非同期実行エンジン。模擬 JSON ペイロードによるフックテストベンチ (`hook_test.rs`)、保存したハーネステストの実行と合否判定 (`harness_test.rs`)、自律ループ検証ランナー (`loop_runner.rs`)、`claude -p --output-format stream-json` の読み取り専用隔離ストリーム実行器 (`ai_runner.rs`)、AI パネルの会話と編集ブロックの解釈 (`composer.rs`、ディスクへは書かない)。
 - `crates/hc-spec` — meta-lang（GitHub `karamage/meta-lang` の git タグ `v0.1.2` に依存）統合。ライブ解析＆証明ビュー (`analyze.rs`)、バイト→UTF-16 オフセット変換 (`offsets.rs`)、アウトライン＆決定表抽出 (`outline.rs`)、exec 系チェックを除いた静的ゲート＆エクスポート (`gate.rs`)、仕様ファイル列挙＆テンプレート＆フック配線 (`workspace.rs`)。
@@ -38,7 +38,7 @@ scripts/bundle.sh                            # ui/dist + Release バイナリ + 
 - `hc_runtime::ai_runner` の `claude -p` 実行には絶対に `Write` / `Edit` / `Bash` を付与しない（`Read,Grep,Glob` のみ + `LOCKDOWN_SETTINGS`）。
 - すべての変更操作は事前に `TransactionPlan`（ユニファイド Diff）として提示し、適用時に自動スナップショットを作成する。
 - Spec Studio・Prose Studio のゲート実行では `run` / `cases` / `forall` / `bind` など外部コマンドを起動するチェックを必ず除外する（`hc_spec::gate::run_static_gate` / `hc_prose::gate::run_static_gate`）。
-- ハーネス単体テストは、設定の照合だけを自動で行う。Hook のコマンドは利用者が実行を選んだとき（画面の「実行」と CLI の `test`）だけ起動し、未実行・判定不能を合格に数えない。
+- ハーネス単体テストは、設定の照合だけを自動で行う。Hook のコマンドは利用者が実行を選んだとき（画面の「実行」と CLI の `test`）だけ起動し、未実行・判定不能を合格に数えない。変更案の Hook は、リポジトリの写しの中で起動する。
 - AI の提案とエディタの編集は下書きとして `ui/src/workbench/store.ts` に持ち、差分を見せてから適用する。未保存の編集を再スキャンや画面の切り替えで捨てない。操作の品質基準は `docs/ux-quality.ja.md`。
 - コメントは日本語で書く。
 

@@ -14,6 +14,7 @@ import {
 import { useI18n } from '../i18n';
 import { useL } from '../i18n/useL';
 import { useActions } from './actions';
+import { summarize } from './behavior';
 import { Explorer } from './Explorer';
 import { HarnessEditor } from './HarnessEditor';
 import { estimateTokens } from './harness';
@@ -21,9 +22,11 @@ import { KEYS, label, matches } from './keys';
 import { SearchPanel } from './SearchPanel';
 import { composerIntent } from './signal';
 import { type Doc, isDirty, useWorkbench, workbench } from './store';
+import type { TransactionPlan } from '../types';
 import type { HarnessContext } from './extensions';
 import type { Problem } from './types';
 import { IconButton, Kbd, Resizer, ROLE_META } from './ui';
+import { useBehaviorDiff } from './useBehaviorDiff';
 
 export type SideTab = 'files' | 'search' | 'changes';
 
@@ -324,7 +327,7 @@ function DocPane({ doc, problems, visible }: { doc: Doc; problems: Problem[]; vi
         </div>
       )}
 
-      <div className="relative min-h-0 flex-1">
+      <div className="@container relative min-h-0 flex-1">
         {doc.status === 'error' ? (
           <div role="alert" className="grid h-full place-items-center px-8 text-center text-xs text-slate-400">
             {doc.error}
@@ -354,10 +357,13 @@ function ReviewBar({ doc, busy, onApply, onSave }: { doc: Doc; busy: boolean; on
   const L = useL();
   const actions = useActions();
   const ai = doc.review?.source === 'ai';
-  const pr = async () => {
+  const makePlan = () => workbench.planFor([doc.path], L(`編集: ${doc.path}`, `Edit ${doc.path}`));
+  // 差分を見ている間だけ、書き込んだときに変わる挙動を調べておく
+  const behavior = useBehaviorDiff(doc.review && !doc.disk ? makePlan : null, `${doc.path}\0${doc.base}\0${doc.content}`);
+  const found = behavior.diff && !behavior.stale ? summarize(behavior.diff) : null;
+  const withPlan = async (use: (plan: TransactionPlan) => void) => {
     try {
-      const plan = await workbench.planFor([doc.path], L(`編集: ${doc.path}`, `Edit ${doc.path}`));
-      actions.createPr(plan, [doc.path]);
+      use(await makePlan());
     } catch (e) {
       actions.notify('err', e instanceof Error ? e.message : String(e));
     }
@@ -365,7 +371,8 @@ function ReviewBar({ doc, busy, onApply, onSave }: { doc: Doc; busy: boolean; on
   const quiet = 'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-slate-300 hover:bg-hover hover:text-white';
   return (
     <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-xl border border-line-strong bg-float p-1.5 text-xs shadow-2xl shadow-black/60">
-      <span className="px-2 text-slate-300">
+      {/* 幅が足りないときは、ボタンを優先して残す */}
+      <span className={`px-2 text-slate-300 ${doc.review ? 'hidden @xl:inline' : ''}`}>
         {ai && !doc.review?.by
           ? L('AI の提案', 'AI suggestion')
           : doc.review?.by === 'replace'
@@ -391,7 +398,16 @@ function ReviewBar({ doc, busy, onApply, onSave }: { doc: Doc; busy: boolean; on
           <button type="button" onClick={() => workbench.review(doc.path, null)} className={quiet}>
             {ai ? L('下書きに残す', 'Keep as draft') : L('差分を閉じる', 'Hide diff')}
           </button>
-          <IconButton title={L('PR として出す', 'Open as a pull request')} onClick={() => void pr()}>
+          <button
+            type="button"
+            disabled={!!doc.disk}
+            onClick={() => void withPlan((plan) => actions.stage(plan, 'behavior'))}
+            title={L('この変更で、どの操作の扱いや読み込む指示が変わるかを見る', 'See which actions and loaded instructions this change affects')}
+            className={`${quiet} disabled:opacity-50 ${found?.broken ? 'text-rose-300!' : found?.notable ? 'text-amber-200!' : ''}`}
+          >
+            {found?.notable ? L(`挙動 ${found.notable} 件が変化`, `${found.notable} behavior change${found.notable > 1 ? 's' : ''}`) : L('挙動の差分', 'Behavior')}
+          </button>
+          <IconButton title={L('PR として出す', 'Open as a pull request')} onClick={() => void withPlan((plan) => actions.createPr(plan, [doc.path]))}>
             <GitPullRequest className="h-3.5 w-3.5" />
           </IconButton>
           <button
@@ -401,7 +417,7 @@ function ReviewBar({ doc, busy, onApply, onSave }: { doc: Doc; busy: boolean; on
             className="flex h-7 items-center gap-1.5 rounded-md bg-emerald-600 px-3 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
           >
             {busy && <Loader2 className="h-3 w-3 animate-spin" />}
-            {L('適用', 'Apply')} <span className="text-emerald-100/80">{label(KEYS.apply)}</span>
+            {L('適用', 'Apply')} <span className="hidden text-emerald-100/80 @xl:inline">{label(KEYS.apply)}</span>
           </button>
         </>
       ) : (

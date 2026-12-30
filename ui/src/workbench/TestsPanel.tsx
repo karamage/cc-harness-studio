@@ -80,7 +80,7 @@ export function TestsPanel({ tests }: { tests: HarnessTests }) {
   );
 }
 
-const ICON: Record<CaseStatus, { icon: typeof XCircle; color: string; ja: string; en: string }> = {
+export const STATUS_ICON: Record<CaseStatus, { icon: typeof XCircle; color: string; ja: string; en: string }> = {
   passed: { icon: CheckCircle2, color: 'text-emerald-400', ja: '合格', en: 'Passed' },
   failed: { icon: XCircle, color: 'text-rose-400', ja: '失敗', en: 'Failed' },
   not_run: { icon: CircleDashed, color: 'text-slate-400', ja: '未実行', en: 'Not run' },
@@ -89,7 +89,7 @@ const ICON: Record<CaseStatus, { icon: typeof XCircle; color: string; ja: string
 
 function Row({ c, settingsPath, running, onRun }: { c: TestCaseReport; settingsPath: string; running: boolean; onRun: () => void }) {
   const L = useL();
-  const { icon: Icon, color, ja, en } = ICON[c.status];
+  const { icon: Icon, color, ja, en } = STATUS_ICON[c.status];
   const { given } = c;
   const subject = [given.tool ?? given.agent ?? given.source, given.target ?? given.command ?? given.prompt].filter(Boolean).join(' ');
   // 結果が照合だけで決まるケースは、実行しても変わらない

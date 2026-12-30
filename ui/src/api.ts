@@ -19,6 +19,7 @@ import type {
   TransactionPlan,
 } from './types';
 import type { PrReviewPreflight } from './pr-review/types';
+import type { BehaviorDiff } from './workbench/behavior';
 import type { Outcome, TestGiven, TestReport } from './workbench/harnessTests';
 import { KEEP_ALIVE_HEADER, unwrapResponse } from './keepAlive';
 
@@ -244,6 +245,10 @@ export const api = {
     request<TestReport>('/api/harness-tests/run', { method: 'POST', body: JSON.stringify({ repo_root, ids }) }),
   planHarnessTest: (payload: { repo_root: string; name: string; given: TestGiven; hook_command: string; result: Outcome }) =>
     request<TransactionPlan>('/api/harness-tests/plan', { method: 'POST', body: JSON.stringify(payload) }),
+
+  /** 変更案を適用する前と後を比べる。`run` を付けたときだけ、写しの中で Hook を起動する */
+  compareBehavior: (repo_root: string, plan: TransactionPlan, opts: { run?: boolean; ids?: string[] } = {}) =>
+    request<BehaviorDiff>('/api/harness-tests/compare', { method: 'POST', body: JSON.stringify({ repo_root, plan, ...opts }) }),
 
   testHook: (payload: {
     stage: HookStage;
