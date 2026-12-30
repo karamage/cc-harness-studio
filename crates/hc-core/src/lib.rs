@@ -9,6 +9,7 @@ pub mod consolidate;
 pub mod diff;
 pub mod files;
 pub mod frontmatter;
+pub mod harness_test;
 pub mod i18n;
 pub mod ir;
 pub mod lint;

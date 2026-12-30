@@ -603,6 +603,8 @@ export interface ExecutionRun {
 export interface HookTestResult {
   run: ExecutionRun;
   verdict: string;
+  outcome: import('./workbench/harnessTests').Outcome;
+  outcome_reason: string;
   exit_code: number;
   stdout: string;
   stderr: string;

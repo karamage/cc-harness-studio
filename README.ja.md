@@ -375,6 +375,11 @@ cc-harness-studio studio [リポジトリパス] --port 4173 --open
 cc-harness-studio check examples/pocket-ledger
 cc-harness-studio check examples/pocket-ledger --json
 
+# 保存したハーネステストを実行（合格以外があれば終了コード 1）
+cc-harness-studio test examples/pocket-ledger
+cc-harness-studio test examples/pocket-ledger --no-exec   # Hook を起動せず、設定の照合だけ行う
+cc-harness-studio test examples/pocket-ledger --json
+
 # 7領域43ルールの Harness Doctor 環境診断（human / json / sarif / markdown / github / prompt）
 cc-harness-studio doctor examples/pocket-ledger
 cc-harness-studio doctor examples/pocket-ledger --format sarif --fail-on critical
@@ -392,6 +397,28 @@ cc-harness-studio compile examples/pocket-ledger --workflow feature-loop --write
 cc-harness-studio run examples/pocket-ledger --workflow feature-loop
 cc-harness-studio run examples/pocket-ledger --workflow feature-loop --execute-gates
 ```
+
+### ハーネスの単体テスト
+
+守りたい条件を `.harness/tests/*.yaml` に保存し、下のパネルの「テスト」と CI で同じケースを実行できます。スクリプト単体ではなく、**そのイベントで Hook が呼ばれるか**から確かめるので、`matcher` から `Write` が抜けたことも検出します。
+
+```yaml
+name: 生成SQLへの Write を拒否する
+given:
+  stage: PreToolUse
+  tool: Write
+  target: packages/api/drizzle/0001.sql   # 模擬イベントに渡すだけで、書き換えない
+expect:
+  hook: .harness/hooks/block-drizzle-edit.sh
+  result: blocked
+```
+
+- `result` は `blocked`（拒否）、`allowed`（Hook が呼ばれて通過）、`ask`（確認）、`not_matched`（Hook が呼ばれない）のいずれかです。`PostToolUse` の `blocked` は、実行後に問題を知らせることを指します。
+- `given` には、ツールのイベントで `tool`・`target`・`command`・`input`（`content` などの追加項目）、`UserPromptSubmit` で `prompt`、`SessionStart` で `source`、`SubagentStop` で `agent` を書けます。
+- `expect.hook` を省くと、そのイベントで呼ばれる Hook をすべて実行します。1 ファイルに一覧で複数件を書くこともできます。
+- 画面では設定の照合だけを自動で行います。Hook のコマンドは「実行」を押したときに、CLI では `--no-exec` を付けない限り、リポジトリ内で実際に起動します。信頼できないリポジトリでは実行しないでください。
+- 対象は `.claude/settings.json` です。`settings.local.json`、個人設定、`permissions` は判定に含みません。`if` 条件やコマンド以外の Hook は「判定不能」とし、合格に数えません。
+- ガードレール画面のテストベンチで試した操作は、「テストとして保存」から追加できます。
 
 ### 対応するハーネス資産
 

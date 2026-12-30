@@ -19,6 +19,7 @@ import type {
   TransactionPlan,
 } from './types';
 import type { PrReviewPreflight } from './pr-review/types';
+import type { Outcome, TestGiven, TestReport } from './workbench/harnessTests';
 import { KEEP_ALIVE_HEADER, unwrapResponse } from './keepAlive';
 
 export class ApiHttpError extends Error {
@@ -237,6 +238,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ snapshot_id }),
     }),
+
+  listHarnessTests: () => request<TestReport>('/api/harness-tests'),
+  runHarnessTests: (repo_root: string, ids?: string[]) =>
+    request<TestReport>('/api/harness-tests/run', { method: 'POST', body: JSON.stringify({ repo_root, ids }) }),
+  planHarnessTest: (payload: { repo_root: string; name: string; given: TestGiven; hook_command: string; result: Outcome }) =>
+    request<TransactionPlan>('/api/harness-tests/plan', { method: 'POST', body: JSON.stringify(payload) }),
 
   testHook: (payload: {
     stage: HookStage;

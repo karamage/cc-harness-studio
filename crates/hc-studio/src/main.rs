@@ -6,12 +6,15 @@
 //! 4. `check`: ヘッドレス静的診断 CLI
 //! 5. `compile`: ヘッドレス・ハーネスコンパイラ CLI
 //! 6. `run`: ヘッドレス・ワークフロー検証ランナー CLI
+//! 7. `test`: ハーネスの単体テスト（`.harness/tests`）CLI
 
 mod auto;
 mod desktop;
 mod doctor_ai;
 mod doctor_api;
 mod editor_api;
+mod harness_test_api;
+mod harness_test_cli;
 mod improvements;
 mod keep_alive;
 mod pr_create;
@@ -76,6 +79,8 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// `.harness/tests` に保存したハーネスの単体テストを実行（合格以外があれば終了コード 1）
+    Test(harness_test_cli::TestArgs),
     /// ワークフローグラフを実行可能なコマンド・検証スクリプトへコンパイル
     Compile {
         path: Option<PathBuf>,
@@ -123,6 +128,10 @@ fn main() -> Result<()> {
         Some(Commands::Check { path, json }) => {
             let repo = resolve_cli_repo(path.or(cli.repo))?;
             run_cli_check(repo, json)
+        }
+        Some(Commands::Test(args)) => {
+            let repo = resolve_cli_repo(args.path.clone().or(cli.repo))?;
+            harness_test_cli::run(&repo, &args)
         }
         Some(Commands::Compile {
             path,

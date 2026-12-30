@@ -37,6 +37,7 @@ import { composerIntent, selectionSignal } from './workbench/signal';
 import { StatusBar } from './workbench/StatusBar';
 import { isDirty, useWorkbench, workbench } from './workbench/store';
 import { Toasts, useToasts } from './workbench/Toasts';
+import { useHarnessTests } from './workbench/useHarnessTests';
 import type { Problem } from './workbench/types';
 import { ErrorBoundary, IconButton, Kbd, Resizer } from './workbench/ui';
 
@@ -98,6 +99,7 @@ export default function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const graph = overview?.graph ?? null;
   const doctorReport = overview?.doctor;
+  const tests = useHarnessTests(graph, locale);
   const [loading, setLoading] = useState(true);
   const [enriching, setEnriching] = useState(false);
   const [scanError, setScanError] = useState('');
@@ -760,6 +762,16 @@ export default function App() {
     },
     { id: 'search', title: L('ハーネス全体を検索', 'Search the harness'), key: KEYS.search, run: () => showSide('search') },
     { id: 'problems', title: L('問題の一覧を開く', 'Show problems'), key: KEYS.problems, run: () => showPanel('problems') },
+    { id: 'tests', title: L('ハーネステストを開く', 'Show harness tests'), keywords: 'unit test hook テスト フック', run: () => showPanel('tests') },
+    {
+      id: 'run-tests',
+      title: L('ハーネステストをすべて実行', 'Run all harness tests'),
+      keywords: 'unit test hook テスト フック',
+      run: () => {
+        showPanel('tests');
+        tests.run();
+      },
+    },
     { id: 'history', title: L('適用の履歴を開く', 'Show history'), keywords: 'snapshot undo restore 元に戻す スナップショット', run: () => showPanel('snapshots') },
     { id: 'trace', title: L('実行ログを開く', 'Show trace'), run: () => showPanel('trace') },
     ...(dirtyCount ? [{ id: 'changes', title: L('未適用の変更を開く', 'Show unapplied changes'), run: () => showSide('changes') }] : []),
@@ -1134,6 +1146,15 @@ export default function App() {
                         setRuns((prev) => [res.run, ...prev]);
                         return res;
                       }}
+                      onSaveTest={async (payload) => {
+                        try {
+                          stagePlan(await api.planHarnessTest({ repo_root: graph.repo_root, ...payload }));
+                          return true;
+                        } catch (e) {
+                          notify('err', errorText(e));
+                          return false;
+                        }
+                      }}
                       onCompileSoftRule={async (ruleId) => {
                         try {
                           const plan = await api.compileSoftRule(ruleId);
@@ -1241,6 +1262,7 @@ export default function App() {
               problems={problems}
               scanning={loading || enriching}
               onOpenProblem={openProblem}
+              tests={tests}
               plan={pendingPlan}
               onDismissPlan={() => {
                 setPendingPlan(null);

@@ -22,6 +22,8 @@ import {
   type PermissionPolicy,
 } from '../types';
 import { useI18n } from '../i18n';
+import { useL } from '../i18n/useL';
+import { expectable, type Outcome, outcomeLabel, type TestGiven } from '../workbench/harnessTests';
 
 interface EditableHook {
   id: string;
@@ -46,6 +48,8 @@ interface GuardrailsViewProps {
     file_path: string;
     shell_command?: string;
   }) => Promise<HookTestResult>;
+  /** 試した操作をテストとして保存する変更案を出す */
+  onSaveTest: (payload: { name: string; given: TestGiven; hook_command: string; result: Outcome }) => Promise<boolean>;
   onCompileSoftRule: (ruleId: string) => Promise<void>;
   onOpenCreateHook: () => void;
 }
@@ -54,6 +58,7 @@ export function GuardrailsView({
   graph,
   onSaveGuardrails,
   onTestHook,
+  onSaveTest,
   onCompileSoftRule,
   onOpenCreateHook,
 }: GuardrailsViewProps) {
@@ -70,7 +75,10 @@ export function GuardrailsView({
   );
   const [testTool, setTestTool] = useState('Edit');
   const [testFilePath, setTestFilePath] = useState('packages/api/drizzle/0001.sql');
+  const [testShell, setTestShell] = useState('git push --force');
   const [testResult, setTestResult] = useState<HookTestResult | null>(null);
+  // 結果を出したときの入力。後から入力欄を変えても、試していない組み合わせは保存しない
+  const [tested, setTested] = useState<{ given: TestGiven; command: string } | null>(null);
   const [testing, setTesting] = useState(false);
 
   useEffect(() => {
@@ -116,14 +124,23 @@ export function GuardrailsView({
   const runTestbench = async () => {
     if (!testCommand.trim()) return;
     setTesting(true);
+    const onTool = testStage === 'PreToolUse' || testStage === 'PostToolUse';
+    const bash = testTool === 'Bash';
+    const given: TestGiven = !onTool
+      ? { stage: testStage }
+      : bash
+        ? { stage: testStage, tool: testTool, command: testShell }
+        : { stage: testStage, tool: testTool, target: testFilePath };
     try {
       const res = await onTestHook({
         stage: testStage,
         command: testCommand,
         tool_name: testTool,
-        file_path: testFilePath,
+        file_path: bash ? '' : testFilePath,
+        shell_command: bash ? testShell : '',
       });
       setTestResult(res);
+      setTested({ given, command: testCommand });
     } finally {
       setTesting(false);
     }
@@ -321,11 +338,11 @@ export function GuardrailsView({
                 </div>
                 <div>
                   <label className="text-[10.5px] text-slate-400 block mb-1">
-                    {t('guardrails.testbench.filePath')}
+                    {testTool === 'Bash' ? t('guardrails.testbench.shellCommand') : t('guardrails.testbench.filePath')}
                   </label>
                   <input
-                    value={testFilePath}
-                    onChange={(e) => setTestFilePath(e.target.value)}
+                    value={testTool === 'Bash' ? testShell : testFilePath}
+                    onChange={(e) => (testTool === 'Bash' ? setTestShell : setTestFilePath)(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded bg-[#090d15] border border-[#242f47] font-mono text-xs text-amber-300"
                   />
                 </div>
@@ -351,18 +368,18 @@ export function GuardrailsView({
               {testResult && (
                 <div
                   className={`rounded-lg border p-3 space-y-2 ${
-                    testResult.exit_code === 0
+                    testResult.outcome === 'allowed'
                       ? 'bg-emerald-500/10 border-emerald-500/40'
-                      : testResult.exit_code === 2
+                      : testResult.outcome !== 'error'
                       ? 'bg-amber-500/10 border-amber-500/45'
                       : 'bg-rose-500/10 border-rose-500/45'
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs font-semibold">
                     <span className="flex items-center gap-1.5">
-                      {testResult.exit_code === 0 ? (
+                      {testResult.outcome === 'allowed' ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      ) : testResult.exit_code === 2 ? (
+                      ) : testResult.outcome !== 'error' ? (
                         <ShieldAlert className="w-4 h-4 text-amber-400" />
                       ) : (
                         <XCircle className="w-4 h-4 text-rose-400" />
@@ -397,6 +414,14 @@ export function GuardrailsView({
                       <span>{h}</span>
                     </div>
                   ))}
+                  {tested && tested.given.stage !== 'SubagentStop' && (
+                    <SaveTestForm
+                      key={testResult.run.id}
+                      given={tested.given}
+                      outcome={testResult.outcome}
+                      onSave={(name, result) => onSaveTest({ name, given: tested.given, hook_command: tested.command, result })}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -588,5 +613,84 @@ export function GuardrailsView({
         </div>
       </div>
     </div>
+  );
+}
+
+/** 試した操作に期待値を付けて `.harness/tests` に保存する。期待値は結果を写さず、利用者が確かめて決める。 */
+function SaveTestForm({
+  given,
+  outcome,
+  onSave,
+}: {
+  given: TestGiven;
+  outcome: Outcome;
+  onSave: (name: string, result: Outcome) => Promise<boolean>;
+}) {
+  const L = useL();
+  const choices = expectable(given.stage);
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<Outcome>(choices.includes(outcome) ? outcome : choices[0]);
+  const [name, setName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const what = [given.tool ?? given.stage, given.target ?? given.command].filter(Boolean).join(' ');
+  const suggested = `${what}: ${outcomeLabel(result, L)}`;
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#172033] hover:bg-[#1f2c46] text-sky-200 border border-sky-500/30 flex items-center gap-1.5"
+      >
+        <Save className="w-3.5 h-3.5" />
+        {L('テストとして保存', 'Save as test')}
+      </button>
+    );
+  }
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2 border-t border-white/10 pt-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setSaving(true);
+        void onSave(name.trim() || suggested, result)
+          .then((ok) => ok && setOpen(false))
+          .finally(() => setSaving(false));
+      }}
+    >
+      <label className="flex-1 min-w-48 text-[10.5px] text-slate-400">
+        {L('守りたい条件', 'What must hold')}
+        <input
+          autoFocus
+          value={name}
+          placeholder={suggested}
+          onChange={(e) => setName(e.target.value)}
+          className="mt-1 w-full px-2.5 py-1.5 rounded bg-[#090d15] border border-[#242f47] text-xs text-slate-100"
+        />
+      </label>
+      <label className="text-[10.5px] text-slate-400">
+        {L('期待する結果', 'Expected result')}
+        <select
+          value={result}
+          onChange={(e) => setResult(e.target.value as Outcome)}
+          className="mt-1 block px-2.5 py-1.5 rounded bg-[#090d15] border border-[#242f47] text-xs text-slate-100"
+        >
+          {choices.map((o) => (
+            <option key={o} value={o}>
+              {outcomeLabel(o, L)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="submit"
+        disabled={saving}
+        className="px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium"
+      >
+        {L('差分を確認', 'Review diff')}
+      </button>
+      <button type="button" onClick={() => setOpen(false)} className="px-2 py-1.5 text-xs text-slate-400 hover:text-slate-100">
+        {L('やめる', 'Cancel')}
+      </button>
+    </form>
   );
 }
